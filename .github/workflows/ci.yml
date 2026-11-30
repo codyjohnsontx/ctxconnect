@@ -16,7 +16,7 @@ permissions:
   contents: read
 
 env:
-  # No .nvmrc and no engines field in the repo. next@16.2.4 requires >=20.9.0
+  # No .nvmrc and no engines field in the repo. next@16.4.6 requires >=20.9.0
   # and a transitive dep requires ^20.19 || ^22.12 || >=24; 22 is what the repo
   # is developed on.
   NODE_VERSION: "22"
