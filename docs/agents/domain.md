@@ -13,7 +13,7 @@ If any of these files don't exist, **proceed silently**. Don't flag their absenc
 
 ## File structure
 
-This repo uses the single-context layout: one root `GLOSSARY.md` and one root `docs/adr/`. There is no `GLOSSARY-MAP.md`. The multi-context layout below is kept for reference only.
+This repo uses the single-context layout: one root `GLOSSARY.md` and one root `docs/adr/`. Neither exists yet; `/domain-modeling` creates them when the first term or decision is resolved. Until then, `content/decisions/` is the only existing decision source. There is no `GLOSSARY-MAP.md`. The multi-context layout below is kept for reference only.
 
 Single-context repo (most repos):
 
