@@ -530,8 +530,12 @@ export function InboxView({
               phone it is what the page scrolls to, so both land on screen
               together. See components/thread-messages.tsx. */}
           <div {...{ [CONVERSATION_PANEL_ATTRIBUTE]: "" }} className="flex min-h-0 shrink-0 flex-col bg-page">
-            <header className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-border bg-surface px-4 py-3 lg:static lg:px-5">
-              <div className="min-w-0">
+            {/* The name has first claim on the width. The consent column keeps
+                its own size and drops under the name when the thread column
+                cannot seat both on one line, which it cannot at 1024px with
+                the queue and the brief beside it. */}
+            <header className="sticky top-0 z-10 flex flex-wrap items-start gap-x-3 gap-y-2 border-b border-border bg-surface px-4 py-3 lg:static lg:px-5">
+              <div className="min-w-0 flex-1 basis-48">
                 {backTarget ? (
                   <Link href={backTarget.href} className={cn(mutedLinkClass, "mb-1")}>
                     <ArrowLeft className="size-3.5" />
@@ -551,7 +555,7 @@ export function InboxView({
                   <span className="whitespace-nowrap">{formatPhone(selectedConversation.customer.phone)}</span>
                 </p>
               </div>
-              <div className="flex shrink-0 flex-col items-end gap-2">
+              <div className="ml-auto flex shrink-0 flex-col items-end gap-2">
                 <ConsentBadge consent={describeConsent(cachedConsentState(selectedConversation.customer))} />
                 {/* The way to hand a thread back to the floor. Reading clears
                     the marker, so without this the advisor loses the only way

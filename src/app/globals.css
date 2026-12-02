@@ -120,10 +120,14 @@
   --size-thread-max: 78%;
   --size-note-max: 90%;
 
-  /* Layout */
+  /* Layout. The thread column is what is left of the viewport after the nav,
+     the queue and the brief panel, so the queue and the panel give up width
+     below 1280px rather than leave the thread 148px wide on a 1024px laptop
+     and its header too narrow to show the customer's name at 1200px. The
+     queue floor is where "All departments" still fits its select. */
   --layout-nav-width: 228px;
-  --layout-queue-width: 344px;
-  --layout-panel-width: 304px;
+  --layout-queue-width: clamp(312px, 27vw, 344px);
+  --layout-panel-width: clamp(256px, 24vw, 304px);
   --layout-bottom-nav-height: 56px;
 
   /* Motion */
