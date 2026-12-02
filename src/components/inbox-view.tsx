@@ -530,8 +530,13 @@ export function InboxView({
               phone it is what the page scrolls to, so both land on screen
               together. See components/thread-messages.tsx. */}
           <div {...{ [CONVERSATION_PANEL_ATTRIBUTE]: "" }} className="flex min-h-0 shrink-0 flex-col bg-page">
-            <header className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-border bg-surface px-4 py-3 lg:static lg:px-5">
-              <div className="min-w-0">
+            {/* The name has first claim on the width. The name block is sized
+                by the name itself, so the consent column drops under it
+                whenever the two cannot share a line in full - however long
+                the name and however narrow the column. The subject line is
+                kept out of that size (contain) and wraps instead. */}
+            <header className="sticky top-0 z-10 flex flex-wrap items-start gap-x-3 gap-y-2 border-b border-border bg-surface px-4 py-3 lg:static lg:px-5">
+              <div className="min-w-0 grow">
                 {backTarget ? (
                   <Link href={backTarget.href} className={cn(mutedLinkClass, "mb-1")}>
                     <ArrowLeft className="size-3.5" />
@@ -546,12 +551,12 @@ export function InboxView({
                   </Link>
                 )}
                 <h2 className="truncate text-500 font-semibold tracking-tight">{selectedConversation.customer.name}</h2>
-                <p className="text-text-muted">
+                <p className="text-text-muted [contain:inline-size]">
                   {selectedConversation.subject ?? labelize(selectedConversation.department)} ·{" "}
                   <span className="whitespace-nowrap">{formatPhone(selectedConversation.customer.phone)}</span>
                 </p>
               </div>
-              <div className="flex shrink-0 flex-col items-end gap-2">
+              <div className="ml-auto flex shrink-0 flex-col items-end gap-2">
                 <ConsentBadge consent={describeConsent(cachedConsentState(selectedConversation.customer))} />
                 {/* The way to hand a thread back to the floor. Reading clears
                     the marker, so without this the advisor loses the only way
