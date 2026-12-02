@@ -126,7 +126,7 @@
      and its header too narrow to show the customer's name at 1200px. The
      queue floor is where "All departments" still fits its select. */
   --layout-nav-width: 228px;
-  --layout-queue-width: clamp(312px, 27vw, 344px);
+  --layout-queue-width: clamp(320px, 27vw, 344px);
   --layout-panel-width: clamp(256px, 24vw, 304px);
   --layout-bottom-nav-height: 56px;
 
