@@ -83,7 +83,10 @@ descending so Postgres can answer it as a `DISTINCT ON` against the existing
 `@@index([conversationId, createdAt])`. The preview include could not also carry
 it, because Prisma cannot include the same relation twice with different
 arguments. It sits in the same `Promise.all` as the other queue queries, so it
-does not add a round trip.
+does not add a round trip. Superseded on 2026-12-03: that query read every reply
+in the queue to keep one per thread, so it is now one bounded lookup per row
+loaded, after the list query - see `newestRepliesQuery` in
+`src/lib/newest-reply-query.ts`.
 
 **The marker moved off the preview line.** It renders `UNDELIVERED_ROW_LABEL` -
 "Reply not delivered" - with the alert icon on its own line above the preview,
