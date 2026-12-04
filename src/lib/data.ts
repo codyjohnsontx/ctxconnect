@@ -35,6 +35,7 @@ import {
   syncOperationalNotifications,
 } from "@/lib/notifications";
 import { endOfDealershipDay } from "@/lib/dealership-day";
+import { type NewestReplyRow, newestRepliesQuery } from "@/lib/newest-reply-query";
 import { scopedTaskWhere } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import {
@@ -185,7 +186,6 @@ export async function getInboxData(user: AppUser, filters: InboxFilters, selecte
 
   const [
     conversations,
-    newestReplies,
     selectedConversation,
     users,
     tags,
@@ -226,19 +226,6 @@ export async function getInboxData(user: AppUser, filters: InboxFilters, selecte
           take: 1,
         },
       },
-    }),
-    // The newest message staff sent in each of those conversations, which is a
-    // different message from the one the row previews as soon as anyone writes
-    // anything afterwards. The row's undelivered marker has to be asked of this
-    // one - see hasUndeliveredReply - and the preview include above cannot also
-    // carry it, because one relation can only be included once.
-    prisma.message.findMany({
-      where: { conversation: where, direction: MessageDirection.OUTBOUND },
-      // `distinct` keeps the first row per conversation, so the conversation has
-      // to lead the ordering for Postgres to answer this with DISTINCT ON.
-      orderBy: [{ conversationId: "asc" }, { createdAt: "desc" }],
-      distinct: ["conversationId"],
-      select: { conversationId: true, direction: true, deliveryStatus: true },
     }),
     selectedId
       ? prisma.conversation.findFirst({
@@ -296,6 +283,20 @@ export async function getInboxData(user: AppUser, filters: InboxFilters, selecte
     // `Run pass` briefs everything this user can see, not just the rows in view.
     getQueueBriefCoverage(scopedConversationWhere(user)),
   ]);
+
+  // The newest message staff sent in each of those conversations, which is a
+  // different message from the one the row previews as soon as anyone writes
+  // anything afterwards. The row's undelivered marker has to be asked of this
+  // one - see hasUndeliveredReply - and the preview include above cannot also
+  // carry it, because one relation can only be included once. Asked by the ids
+  // just loaded, one bounded lookup each, so its cost follows the rows on
+  // screen rather than every reply ever sent - see newestRepliesQuery.
+  const newestReplies =
+    conversations.length === 0
+      ? []
+      : await prisma.$queryRaw<NewestReplyRow[]>(
+          newestRepliesQuery(conversations.map((conversation) => conversation.id)),
+        );
 
   const newestReplyByConversation = new Map(newestReplies.map((reply) => [reply.conversationId, reply]));
 
