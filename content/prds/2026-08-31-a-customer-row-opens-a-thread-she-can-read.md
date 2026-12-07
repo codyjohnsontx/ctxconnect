@@ -121,7 +121,7 @@ the second query only runs for accounts that can lose sight of a thread.
 - No live usage metrics. The signal to watch is any 404 reached from
   `?from=customers`, which should now be impossible.
 
-## Portfolio Notes
+## Feature Notes
 
 Two things made this worth writing down. The first is where the bug was: the
 guard was right, the query was wrong, and the symptom appeared at the guard.

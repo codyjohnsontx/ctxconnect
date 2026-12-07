@@ -49,6 +49,6 @@ From a task, reach the relevant conversation in one click — without losing the
 - Nesting the existing status `<form>` inside a link is invalid HTML; addressed with a stretched-link overlay so the form controls stay above the click target.
 - All seeded demo tasks have conversations, so the conversation-less path is lightly exercised in the demo.
 
-## Portfolio Notes
+## Feature Notes
 
 Small UX affordance with a real product decision underneath: the task list was a dead end, and the fix connects two existing surfaces (tasks → conversation) rather than adding new scope. Demonstrates "connect what exists before building more," plus an HTML-correctness constraint (form-inside-anchor) solved with the stretched-link pattern while preserving in-row actions.

@@ -103,7 +103,7 @@ var can become a column the day a second dealership exists, and
   a different question about a different clock, and folding it in would widen a
   defect fix into a rewrite of the analytics window.
 
-## Portfolio Notes
+## Feature Notes
 
 The interesting part is that "use the viewer's timezone" is the obvious answer
 and is wrong for two of the three surfaces. A background sweep has no viewer, so

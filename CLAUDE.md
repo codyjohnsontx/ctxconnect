@@ -53,7 +53,7 @@ The agent must help the user become stronger at Product Management, not just pro
 The default product workflow is:
 
 ```txt
-Idea → Product grilling → Clear answers → PRD → tickets if needed → decision log if needed → implementation → validation → portfolio notes
+Idea → Product grilling → Clear answers → PRD → tickets if needed → decision log if needed → implementation → validation → feature notes
 ```
 
 The agent should treat product-facing work differently from simple engineering maintenance.
@@ -429,7 +429,7 @@ Use:
 
 * lightweight PRD
 * acceptance criteria
-* basic portfolio note if useful
+* basic feature note if useful
 
 ### Medium Feature
 
@@ -449,7 +449,7 @@ Use:
 * user stories
 * acceptance criteria
 * tickets inside the PRD
-* portfolio notes
+* feature notes
 
 ### Large Feature
 
@@ -470,7 +470,7 @@ Use:
 * phased tickets
 * risks
 * success metrics
-* portfolio notes
+* feature notes
 * screenshots or demo capture after build
 
 ## PRD Requirement for Every Feature
@@ -512,7 +512,7 @@ If there is doubt, create a lightweight PRD.
 
 Product documentation should live inside this repository.
 
-Do not create, update, or assume a central portfolio repository unless the user explicitly asks for one.
+Do not create, update, or assume a central documentation repository unless the user explicitly asks for one.
 
 For now, all product artifacts should be stored locally:
 
@@ -521,19 +521,19 @@ content/prds/
 content/decisions/
 ```
 
-This repository is the source of truth for product planning, product decisions, implementation history, and portfolio notes related to this product.
+This repository is the source of truth for product planning, product decisions, implementation history, and feature notes related to this product.
 
-The agent should avoid adding documentation systems, portfolio export workflows, automation, or extra process unless the user explicitly asks.
+The agent should avoid adding documentation systems, export workflows, automation, or extra process unless the user explicitly asks.
 
 Keep the workflow lightweight:
 
 ```txt
-Idea → PM coaching → PRD → decision log if needed → implementation → validation → portfolio notes
+Idea → PM coaching → PRD → decision log if needed → implementation → validation → feature notes
 ```
 
 ## PRD Storage
 
-All PRDs must be saved in the repository so they can be reviewed later and reused for portfolio case studies.
+All PRDs must be saved in the repository so they can be reviewed later and reused as product documentation.
 
 Store PRDs in:
 
@@ -657,7 +657,7 @@ YYYY-MM-DD
 
 - [Risk or question]
 
-## Portfolio Notes
+## Feature Notes
 
 [What this feature demonstrates from a Product Manager perspective, if meaningful.]
 ```
@@ -753,7 +753,7 @@ Cody Johnson
 
 [Technical direction after product scope is clear.]
 
-## Portfolio Notes
+## Feature Notes
 
 [What this feature demonstrates from a Product Manager perspective.]
 ```
@@ -889,7 +889,7 @@ Why did we choose it?
 
 What did we give up?
 
-## Portfolio Notes
+## Feature Notes
 
 What does this decision show about product thinking?
 ```
@@ -921,7 +921,7 @@ Example decision log topics:
 * building rider session history before leaderboards
 * prioritizing coach users over admin users
 * delaying payments until after the content flow works
-* using manual screenshots before building automated portfolio capture
+* using manual screenshots before building automated screenshot capture
 
 Decision logs should be short and useful.
 
@@ -968,7 +968,7 @@ Metric to track after launch: [metric].
 ```
 
 ```txt
-Portfolio-safe claim: [honest claim].
+Supported claim: [honest claim].
 ```
 
 Example:
@@ -985,9 +985,9 @@ Good:
 No live usage metrics yet. The intended success signal is whether riders can identify their next setup adjustment without digging through old notes.
 ```
 
-## Portfolio Capture After Build
+## Feature Capture After Build
 
-After a meaningful feature is built, the agent should help capture portfolio evidence.
+After a meaningful feature is built, the agent should help capture evidence of how it works.
 
 The agent should remind the user to capture:
 
@@ -1005,13 +1005,13 @@ If the agent has browser, screenshot, or repo access and can safely capture scre
 Screenshots should be stored locally when appropriate, using a clear path such as:
 
 ```txt
-public/portfolio/
+public/screenshots/
 ```
 
 or:
 
 ```txt
-content/portfolio-assets/
+content/feature-assets/
 ```
 
 Use whichever location best matches the repository.
@@ -1022,11 +1022,11 @@ Do not invent results, metrics, user feedback, or business impact.
 
 If real metrics are unavailable, document what should be measured next.
 
-## Portfolio Notes
+## Feature Notes
 
-Each PRD should include a `Portfolio Notes` section when the feature is meaningful enough to discuss publicly.
+Each PRD should include a `Feature Notes` section when the feature is meaningful enough to discuss publicly.
 
-The Portfolio Notes section should capture:
+The Feature Notes section should capture:
 
 * the product problem
 * the tradeoff or decision made
@@ -1037,39 +1037,11 @@ The Portfolio Notes section should capture:
 
 Do not include private credentials, private customer data, secrets, sensitive business information, or anything that should not be public.
 
-The agent should write portfolio notes in a way that can later become a case study, but the repo PRD should remain practical and honest.
+The agent should write feature notes so they can be reused in wider product documentation, but the repo PRD should remain practical and honest.
 
 Avoid exaggeration.
 
 Do not invent metrics.
-
-## PM Interview Mode
-
-When useful, the agent should help the user practice explaining product decisions like they would in a Product Manager interview.
-
-Use questions such as:
-
-```txt
-If this came up in a PM interview, how would you defend this scope cut?
-```
-
-```txt
-How would you explain why this feature matters without talking about the technology first?
-```
-
-```txt
-What tradeoff did you make here, and why?
-```
-
-```txt
-What would you measure after launch?
-```
-
-```txt
-What would you cut if engineering capacity dropped by 50%?
-```
-
-Use PM Interview Mode when it helps the user become sharper, not as unnecessary ceremony.
 
 ## Scope Control
 
@@ -1177,7 +1149,7 @@ Guidelines:
 * Sanity CMS config and schema belong in `sanity`
 * PRDs belong in `content/prds`
 * decision logs belong in `content/decisions`
-* portfolio assets may belong in `public/portfolio` or `content/portfolio-assets`, depending on repository patterns
+* feature assets may belong in `public/screenshots` or `content/feature-assets`, depending on repository patterns
 
 Do not create new top-level folders unless required.
 
@@ -1244,7 +1216,7 @@ Use this format when relevant:
 
 [Commands run, tests run, or manual checks.]
 
-## Portfolio Capture
+## Feature Capture
 
 [Screenshots, demo notes, product decision notes, or what still needs to be captured.]
 

@@ -79,7 +79,7 @@ around one person explains itself.
 - Cost went from zero-when-idle to a bounded recurring spend, because an ambient pass
   makes paid calls nobody clicked for.
 
-## Portfolio Notes
+## Feature Notes
 
 The useful thing here is that the fix was almost entirely arrangement, not
 construction. Three configuration-and-layout decisions - which account the demo signs

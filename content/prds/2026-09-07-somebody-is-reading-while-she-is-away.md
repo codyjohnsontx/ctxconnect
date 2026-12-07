@@ -319,7 +319,7 @@ still switched off, because that would put them back where they started.
 
 ## Analytics / Success Metrics
 
-No live usage metrics - this is a portfolio product with seeded data. The
+No live usage metrics - this is a demo product with seeded data. The
 intended success signal is that no open conversation is assigned to an inactive
 account, which is a state Settings now makes visible on the screen that creates
 it. Metric to track after launch: the count of open conversations held by
@@ -490,7 +490,7 @@ closed-and-hers with the move rule unchanged.
   the statuses that *are* open, so a status added to the enum later has to be
   placed deliberately rather than silently joining the hand-off.
 
-## Portfolio Notes
+## Feature Notes
 
 The product decision worth talking about is the return rule. The obvious build
 is "she comes back, she gets her conversations back". That is wrong for the

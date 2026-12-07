@@ -121,7 +121,7 @@ writing nothing. So the change was held to three rules.
   writes nothing, and the race order end to end. That gap is filed as
   ctx-no-way-to-test-database-semantics.
 
-## Portfolio Notes
+## Feature Notes
 
 The product call was one sentence, "show the customer's words", and it landed on
 the one job that runs every time a manager opens the Command Center. The work was

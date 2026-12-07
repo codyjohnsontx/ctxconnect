@@ -226,7 +226,7 @@ No live usage metrics; the product has no real dealership traffic.
   and no non-client file may print a moment. All three fail on the code as it
   was before this change.
 
-## Portfolio Notes
+## Feature Notes
 
 Two defects with one symptom - an advisor reads the wrong day - and two
 different causes. The storage half was fixed first and separately; folding this

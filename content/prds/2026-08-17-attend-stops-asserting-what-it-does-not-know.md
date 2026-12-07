@@ -305,7 +305,7 @@ Metrics to track after launch:
 - Over-length refusals hit in the box versus at the route (the route figure
   should stay near zero; anything else means the box is not warning in time).
 
-Portfolio-safe claim: three customer-facing correctness defects were reproduced
+Supported claim: three customer-facing correctness defects were reproduced
 end to end, fixed, and covered by tests. No usage claims.
 
 ## Risks
@@ -342,7 +342,7 @@ This work was rebuilt deliberately from three commits on the unlanded
 which were read as reference rather than merged. The segment counter that came
 with `aa4b05e` was left out.
 
-## Portfolio Notes
+## Feature Notes
 
 The product decision worth talking about is what to do when software does not
 know something. The tempting fix for a missing appointment date is to build

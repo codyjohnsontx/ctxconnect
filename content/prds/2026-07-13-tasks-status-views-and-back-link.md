@@ -68,6 +68,6 @@ None new. `getTasks` (`src/lib/data.ts`) already returns tasks with `status`, `c
 - The `from` param must be stripped when navigating between conversations in the inbox list, or the back link would go stale (handled in `buildHref`).
 - "Both" (tabs + grouping) is more UI than a single approach; kept lean by reusing one `TaskCard` for both views.
 
-## Portfolio Notes
+## Feature Notes
 
 Demonstrates completing a navigation loop (tasks → conversation → back) with correct context rather than a naive always-back, and an informed scope call: chose tabs + grouping together, kept maintainable by extracting a single shared card component.

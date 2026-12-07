@@ -49,7 +49,7 @@ Availability was verified before the name was proposed: npm, GitHub, domain,
 existing products, and trademark.
 
 The repository name is excluded because renaming it breaks every existing link,
-including ones already pointing at it from a portfolio. That is an
+including ones already pointing at it from other sites. That is an
 outward-facing change and it is not worth the breakage to make a URL match a
 brand.
 
@@ -79,7 +79,7 @@ production blast radius, not a rebrand.
 papercut for anyone cloning the repo. It is accepted because link stability
 matters more, and the `README.md` opens with the product name.
 
-## Portfolio Notes
+## Feature Notes
 
 The interesting part of this decision is not the name. It is drawing the line
 between a rebrand and a migration, and holding it. A rename that quietly renames

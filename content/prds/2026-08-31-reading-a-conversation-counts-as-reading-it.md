@@ -128,7 +128,7 @@ adding a type is a decision somebody has to make rather than a default.
 - No live usage metrics. The signal to watch is whether the unread count ever
   goes down during a working day - before this, it structurally could not.
 
-## Portfolio Notes
+## Feature Notes
 
 The bug was not in any of the five surfaces that were wrong. All five read
 `unread` correctly; the state simply had no way to change. It is the cheapest

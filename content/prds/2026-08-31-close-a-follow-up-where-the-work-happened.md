@@ -117,7 +117,7 @@ so every follow-up on the page is compared against the same instant.
   to watch is whether the Open tab on Tasks still fills up with work that was
   finished days ago.
 
-## Portfolio Notes
+## Feature Notes
 
 The interesting decision was refusing to render a disabled button. The thread's
 follow-up list is deliberately unscoped - the advisor should see that parts is

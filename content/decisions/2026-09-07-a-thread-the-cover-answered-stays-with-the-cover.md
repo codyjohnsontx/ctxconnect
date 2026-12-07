@@ -139,7 +139,7 @@ which threads the cover took on; the messages already say.
 * Counting a failed reply is a judgement call that could go the other way. It is
   written down here and pinned by a test rather than left to be rediscovered.
 
-## Portfolio Notes
+## Feature Notes
 
 The interesting part of this decision is that the simple answer and the correct
 answer differ, and the difference is only visible if you ask what the customer

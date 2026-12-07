@@ -55,6 +55,6 @@ Acting on the brief's recommendation either adds a follow-up or shows her the on
 - The default due date is computed on the server, not in the browser: `defaultFollowUpDueDate(new Date())` runs in `src/components/inbox-view.tsx`, a Server Component, and its value is rendered into the `datetime-local` input before the browser sees the form. So the time she is handed is the server's wall clock rather than her own - on a UTC host, an advisor in Central time opens the form on 17:00 meaning noon. Accepted as-is and filed as its own open item: computing it client-side would split date defaulting across client and server and invite a hydration mismatch.
 - Whatever she submits is stored through `createTask`, which parses a bare local-time string on the server. Pre-existing and tracked separately; this change adds a default to that path but not a second writer.
 
-## Portfolio Notes
+## Feature Notes
 
 The scope decision worth defending is refusing fuzzy matching. Catching "Escalate the GS warranty claim to the service manager" as a duplicate of "Escalate GS warranty claim to service manager" is tempting and would be wrong the first time it blocks a genuinely different follow-up the advisor meant to add. Exact-words-only is a rule she can predict, and a duplicate that slips through costs her one deletion; a false block costs her the feature.

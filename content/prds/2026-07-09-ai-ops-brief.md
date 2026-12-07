@@ -181,6 +181,6 @@ Metrics to track after launch:
 - Return `502` for provider failure and `503` for missing AI configuration.
 - Store analytics internally in `ProductEvent`.
 
-## Portfolio Notes
+## Feature Notes
 
 This feature demonstrates AI as operational decision support, not decoration. The PM story is that the workflow turns messy dealership messaging into structured decisions, human-approved actions, observable events, and experiment-ready metrics without prematurely building a full experimentation platform.

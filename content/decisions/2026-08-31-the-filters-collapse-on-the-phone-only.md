@@ -103,7 +103,7 @@ ever built, it joins the form and nothing about this has to be undone.
   the form, not a hidden input - it stays unbuilt until someone can say what
   decision the advisor makes with it.
 
-## Portfolio Notes
+## Feature Notes
 
 Both calls are the same call twice: refuse to build the thing that is only
 plausible. The hidden input looks like carefulness - "do not silently drop the

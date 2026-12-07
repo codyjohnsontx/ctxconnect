@@ -137,7 +137,7 @@ nothing. See
   non-breaking space both render as something the advisor cannot see, so naming
   the glyph would be worse than describing the class.
 
-## Portfolio Notes
+## Feature Notes
 
 The interesting part is that the original limit was not a guess - it was a real
 number, from the vendor's own documentation, correct in the case everyone tests.

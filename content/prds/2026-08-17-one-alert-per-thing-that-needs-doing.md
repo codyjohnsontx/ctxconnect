@@ -64,6 +64,6 @@ An alert is counted and listed once per real thing that needs doing, wherever it
 - **Nothing retires an unanswered-message alert until the thread closes.** `NEW_INBOUND_MESSAGE` is raised per inbound text and only resolved when the conversation is closed, so answering the customer does not clear it. Collapsing the key fixes the overstatement - one answered thread no longer reads as five - but the row still stands on a thread she has already replied to. That lifecycle is a separate change.
 - **Her badge and the team column count the same unit over different sets.** Both collapse rows to facts now, which is what this change closed, but the badge counts every alert she may read, including one raised against her department and addressed to a manager, while the column counts only the alerts addressed to her. So the two totals can still differ for reasons that have nothing to do with the unit. That scope difference predates this branch and is unchanged by it; making the two the same set would be a scope change to that column and a separate product call, not something decided here.
 
-## Portfolio Notes
+## Feature Notes
 
 The interesting part is that the badge was not wrong by a bug; it was answering a different question than the one the advisor was asking. "How many alert rows match you" and "how many things do you have to do" only coincide when each fact reaches exactly one person. The fix is a definition, not a patch, which is why it belongs in one module every surface reads.

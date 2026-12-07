@@ -150,7 +150,7 @@ See [A Queue Row Says Whose Words Those Are](./2026-08-17-a-queue-row-says-whose
   its row is unmarked - it should now be impossible, and a report of it means
   a surface has stopped reading the shared module.
 
-## Portfolio Notes
+## Feature Notes
 
 The interesting part is that the shared module was already there and already
 correct. Two of the three surfaces asked it the right question, because they can

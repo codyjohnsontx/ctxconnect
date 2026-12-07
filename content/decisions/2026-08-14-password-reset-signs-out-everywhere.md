@@ -80,7 +80,7 @@ blocking it.
   password of a deactivated account therefore writes the new hash and leaves the
   record alone.
 
-## Portfolio Notes
+## Feature Notes
 
 The decision this records is not "add the two lines" - the two lines were
 available, working and tested a branch earlier. It is choosing a default for a

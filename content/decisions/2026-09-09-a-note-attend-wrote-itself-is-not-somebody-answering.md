@@ -90,7 +90,7 @@ coverage, this feature is what turns it from one thread into a whole book.
   can be executed by a test. The sweep that asks it runs on a cron with nobody
   watching, and a rule nobody can run is a rule nobody can check.
 
-## Portfolio Notes
+## Feature Notes
 
 The useful part is that the cheapest correct-sounding fix was the wrong one, and
 what exposed it was a single concrete case: the voicemail note. "Only replies

@@ -106,7 +106,7 @@ thread holds are exactly what they were before.
   seeded database and the stored rows, the distinct fact keys, the rail's
   representative rows and both badge counts came out identical.
 
-## Portfolio Notes
+## Feature Notes
 
 The decision worth defending is the one that cost more code. The simpler option
 was also the one that quietly fixed a second problem, which is exactly what

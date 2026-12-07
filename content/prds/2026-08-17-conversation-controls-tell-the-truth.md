@@ -60,6 +60,6 @@ The panel never shows a value the database does not hold, Save is offered only w
 - The controls panel became a client component, so the assignee picker's staff list crosses the server/client boundary. The query is now `select`-ed to `id` and `name` so password hashes stay out of the page payload. Two other unselected `user.findMany` calls remain server-only; tracked separately.
 - Adopting the server's values discards an in-progress edit when somebody else changes the same thread. That is the honest behaviour - the alternative is showing her a value nobody holds - but it is a real trade.
 
-## Portfolio Notes
+## Feature Notes
 
 The interesting half is that the visible symptom (a select snapping back) and the damaging one (a second press reverting real data) are the same defect, and only the second one costs anything. Proving it meant driving the app as the advisor and reading the database behind the screen, rather than trusting either on its own.

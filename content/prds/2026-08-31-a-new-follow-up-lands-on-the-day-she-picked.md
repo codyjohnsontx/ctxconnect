@@ -195,7 +195,7 @@ transition so the due date does not become the one field that disagrees.
 - No live usage metrics. The signal to watch is whether follow-ups stop coming
   due outside the hours the shop is open.
 
-## Portfolio Notes
+## Feature Notes
 
 The interesting part was that the bug had already been diagnosed and
 deliberately left alone. The reschedule work found it, proved its own path

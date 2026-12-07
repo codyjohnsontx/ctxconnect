@@ -339,7 +339,7 @@ PR 2:
   (`UNREADABLE`) rather than taking the thread page down, never as allowed.
 - `Message.consentEventId` is nullable: texts sent before PR 2 name no grant.
 
-## Portfolio Notes
+## Feature Notes
 
 A compliance rule turned into product design: the owner's "hard rule, not a
 judgement call" became a data model (an append-only ledger with evidence) and a

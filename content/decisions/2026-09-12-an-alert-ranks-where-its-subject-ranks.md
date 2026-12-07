@@ -207,7 +207,7 @@ nothing.
   `readResolvesNotificationTypes`, which is `NEW_INBOUND_MESSAGE` alone), so that
   half corrects the record rather than the rail.
 
-## Portfolio Notes
+## Feature Notes
 
 The interesting part was refusing to fix the bug as it was described. The note
 in the code named a mechanism - one row, first writer wins - and the running app

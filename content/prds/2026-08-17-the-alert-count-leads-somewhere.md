@@ -60,6 +60,6 @@ Every alert the badge counts is either in the rail or one click away, and the ra
 - Both surfaces are still bounded by a scan limit, and the Command Center's is finite too. The difference is that the gap is now stated on screen instead of invisible.
 - `syncOperationalNotifications()` still only runs when somebody loads Command Center, so the rail can be stale. Separate defect; tracked.
 
-## Portfolio Notes
+## Feature Notes
 
 This is the same underlying complaint as the per-fact counting fix - the count and the contents disagree - arriving from a different cause, and it is worth being precise about that. Counting facts instead of rows does not fix a list that was cut to three, and listing everything does not fix a count that triples. Each is independent; what they share is the answer, which is that one module should own the question so two surfaces cannot ask it differently.
