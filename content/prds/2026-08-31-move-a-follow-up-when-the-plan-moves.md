@@ -132,7 +132,7 @@ succeed. See
 - No live usage metrics. The signal to watch is whether follow-ups still get
   marked done on days nothing was actually finished.
 
-## Portfolio Notes
+## Feature Notes
 
 The feature is small. The interesting decision was refusing to copy the existing
 code. Attend already had a due-date writer, and the fastest way to ship this was

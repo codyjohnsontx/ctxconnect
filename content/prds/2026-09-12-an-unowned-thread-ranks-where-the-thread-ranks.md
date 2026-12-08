@@ -162,7 +162,7 @@ rail can be trusted.
   See the
   [decision log](../decisions/2026-09-12-the-sweep-quotes-the-customer-s-latest-text.md).
 
-## Portfolio Notes
+## Feature Notes
 
 A defect that arrived with a written diagnosis in the code, which turned out to
 be describing the wrong mechanism. Reproducing it in the running app first - a

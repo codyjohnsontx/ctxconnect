@@ -137,7 +137,7 @@ not "Sms".
 - No live usage metrics. The signal to watch is whether any customer is still
   called `Unknown ####` a day after their first text.
 
-## Portfolio Notes
+## Feature Notes
 
 The gap was found by asking what a template actually sends. `Hi {{customerName}}`
 is fine in a demo where every customer is seeded with a name, and it is a real

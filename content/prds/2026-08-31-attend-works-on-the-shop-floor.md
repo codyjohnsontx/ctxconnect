@@ -242,7 +242,7 @@ Measured in the running app rather than claimed:
   `tests/phone-layout.test.ts` for the three layout invariants that are class
   lists rather than functions.
 
-## Portfolio Notes
+## Feature Notes
 
 The product decision worth talking about is the one that was refused. The
 original attempt at the account cell bundled the deletion of an app-wide CSS

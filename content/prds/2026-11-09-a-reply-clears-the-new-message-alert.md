@@ -63,6 +63,6 @@ After a reply goes out, the rail and the Command Center stop listing that thread
 
 - The "text after the reply" check compares the reply's timestamp, taken from the app's clock, with the inbound text's timestamp, taken from the database clock. `src/lib/sla.ts` makes the same comparison. Clock drift between the two could misjudge a text that lands within that drift of the reply.
 
-## Portfolio Notes
+## Feature Notes
 
 Small change, picked from the alert-rail findings because it most directly makes the rail an accurate list of who still needs an answer. The product call was which moment counts as "answered": a reply recorded as sent, not one merely written, so a failed send never hides a waiting customer. No live usage metrics yet. Metric to track after launch: the share of new-message alerts still standing on threads whose newest message is a sent staff reply, which should be zero.

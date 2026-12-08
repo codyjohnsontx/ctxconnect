@@ -61,6 +61,6 @@ Leaving a thread is safe. The box she comes back to holds what she left in it, a
 - The draft is unsent customer-facing text sitting unencrypted in browser storage, on what is in practice a shared front-desk machine. Two things bound it: entries are keyed by user *and* conversation, and they are cleared on sign-out and expire after twelve hours. Neither covers a machine simply left signed in.
 - The stored record carries the template blanks alongside the body. Nothing produces blanks yet, so it is always empty today - but it is the field that stops a restored draft re-enabling Send on a reply still reading `[pickup time]`, and putting it in the format now avoids a stored-format change later.
 
-## Portfolio Notes
+## Feature Notes
 
 The decision worth showing is the storage life. The obvious answer is "keep it as long as possible", and it is wrong: the thing being kept is a customer's name and their unit, on a browser several people sign into across a day. A shift-length life plus a sign-out purge keeps the feature's whole benefit - nobody loses work inside a shift - and gives up only the case where losing it is the safer outcome anyway.

@@ -182,7 +182,7 @@ Signals to track once there is traffic:
 - `src/lib/ai/queue-rank.ts` - the ordering, isolated so it is readable on its own.
 - `src/app/api/ai/sweep/route.ts` - the scheduled entry point.
 
-## Portfolio Notes
+## Feature Notes
 
 The product decision worth talking about is the eligibility rule. "Reads every
 conversation" is a sentence that costs money on every run, so the interesting design

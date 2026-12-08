@@ -52,6 +52,6 @@ The seed also writes the downstream action events (`ai_recommendation_accepted`,
 `ai_follow_up_created`) for some conversations, so the demo shows a closed loop
 rather than briefs nobody acted on.
 
-## Portfolio-Safe Notes
+## Feature Notes
 
 No live usage metrics yet. These events make the workflow measurable so future analysis can compare accepted versus ignored AI suggestions, response time after brief generation, and high-risk thread resolution patterns.

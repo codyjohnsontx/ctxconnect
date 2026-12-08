@@ -35,6 +35,6 @@ Command Center exposes the product's decision layer immediately: operational sig
 - Command Center is denser than Inbox and needs clear orientation.
 - A lightweight prompt provides less hand-holding than a full tour, but carries much lower implementation and regression risk.
 
-## Portfolio Notes
+## Feature Notes
 
 This decision shows audience prioritization and scope control: optimize the first minute for a product decision-maker while preserving the real operational workflow and avoiding a rushed presentation-only subsystem.

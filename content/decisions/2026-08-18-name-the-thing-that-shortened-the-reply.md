@@ -93,7 +93,7 @@ when a send has already been refused, and it explains that refusal.
   200-character reply still triples what it costs the dealership, silently. That
   remains a manager's number, and remains unbuilt.
 
-## Portfolio Notes
+## Feature Notes
 
 The useful bit is that a prior decision was re-opened rather than either
 defended or quietly discarded. The 2026-08-17 call cut a feature for a stated

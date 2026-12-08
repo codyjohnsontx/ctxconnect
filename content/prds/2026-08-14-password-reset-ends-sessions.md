@@ -246,7 +246,7 @@ No real usage metrics - this is a single-store product with no live install.
   with the new password restored access; the audit row was written.
 - `npm test`, `npx tsc --noEmit`, `npm run lint`, `next build`.
 
-## Portfolio Notes
+## Feature Notes
 
 This document arrived carrying two phrasings that had just been corrected
 everywhere else in the repository - "predates" for a boundary that is now "at or

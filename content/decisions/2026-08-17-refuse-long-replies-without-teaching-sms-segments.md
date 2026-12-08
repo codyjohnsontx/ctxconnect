@@ -76,7 +76,7 @@ than that Attend broke.
   on screen tells the advisor how many texts a reply becomes. See
   [The Length Guard Reads the Reply](../prds/2026-08-18-the-length-guard-reads-the-reply.md).
 
-## Portfolio Notes
+## Feature Notes
 
 The interesting part is declining work that was already written and passing its
 tests. Sunk implementation is not a reason to ship something, and "technically

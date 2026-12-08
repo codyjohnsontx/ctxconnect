@@ -1,4 +1,4 @@
-# PRD: Portfolio Demo Dataset
+# PRD: Demo Dataset
 
 > Historical record. Written before the product was renamed to **Attend** on
 > 2026-08-03, and left with the name it used at the time. `CTX Chat` below means
@@ -24,15 +24,15 @@ seeded events carry. The target user also moved to the service advisor, per
 
 ## Summary
 
-Stock the seeded CTX Chat demo database with realistic dealership operations data, prebaked AI Ops Brief insights, and product analytics events so portfolio reviewers can understand the inbox and Command Center immediately.
+Stock the seeded CTX Chat demo database with realistic dealership operations data, prebaked AI Ops Brief insights, and product analytics events so demo visitors can understand the inbox and Command Center immediately.
 
 ## Problem
 
-A fresh demo can look under-instrumented or inactive unless someone manually creates AI briefs and operational follow-ups first. Portfolio viewers need the product story to be visible immediately without setup work.
+A fresh demo can look under-instrumented or inactive unless someone manually creates AI briefs and operational follow-ups first. Demo visitors need the product story to be visible immediately without setup work.
 
 ## Target User
 
-Portfolio reviewers, hiring managers, PM interviewers, and technical product leaders viewing the app through the GM / operations owner workflow.
+Demo visitors, product reviewers, and technical product leaders viewing the app through the GM / operations owner workflow.
 
 ## Goal
 
@@ -69,6 +69,6 @@ Make a freshly seeded demo database feel like an active dealership operations wo
 - Seeded analytics are demonstration data, not real usage metrics.
 - Manual QA is still needed to verify the final UI presentation after seeding.
 
-## Portfolio Notes
+## Feature Notes
 
 This demonstrates product-system thinking: the demo is not only stocked with messages, but also with measurable AI workflow events, realistic operational pressure, and a compliance-aware opt-out example that shows AI as controlled decision support rather than automation for its own sake.

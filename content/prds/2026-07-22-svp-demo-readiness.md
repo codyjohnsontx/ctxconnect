@@ -21,7 +21,7 @@ The one-click demo currently drops a reviewer into a dense shared inbox. That pr
 
 ## Target User
 
-Product executives, hiring managers, and recruiters evaluating the product and Cody's product judgment, technical execution, and AI product thinking.
+Product executives and other product reviewers evaluating the product, including its product judgment, technical execution, and AI product thinking.
 
 ## Goal
 
@@ -70,12 +70,12 @@ Help a reviewer understand the product problem and reach the strongest product-t
 
 ### Optional depth to fifteen minutes
 
-- Explain the seeded portfolio dataset and why it avoids invented outcomes.
+- Explain the seeded demo dataset and why it avoids invented outcomes.
 - Show how an AI recommendation becomes a follow-up or internal note.
 - Show Tasks as the operational system of record for follow-through.
 - Discuss the one-click demo threat model: real AI is capped, real SMS is blocked, bot protection is enabled, and demo data is reseeded.
 - Discuss what was intentionally excluded: autonomous AI actions, premature A/B testing, and notification triage before user evidence.
 
-## Portfolio Notes
+## Feature Notes
 
 This slice demonstrates audience-aware product presentation: the underlying workflow stays unchanged, but the demo entry point and orientation are aligned to the decision-maker's evaluation needs. The product decision favors a short path to operational prioritization, human-in-the-loop AI, measurable behavior, and explicit guardrails over adding another feature before the meeting.

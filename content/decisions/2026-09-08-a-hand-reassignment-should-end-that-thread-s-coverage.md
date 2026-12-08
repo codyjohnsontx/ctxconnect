@@ -78,7 +78,7 @@ orphaning whichever ending produced it. Assigning it to the returning advisor
 would have been wrong, since she is the one leaving and her account may be
 switched off; the cover is not an invented owner.
 
-## Portfolio Notes
+## Feature Notes
 
 The interesting part is the second option being shipped over the better one on
 purpose, and the reason being blast radius rather than effort. It also shows the

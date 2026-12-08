@@ -186,7 +186,7 @@ database and one of them is the value of the deployed `DEMO_USER_EMAIL`, so
 renaming them is a data migration rather than part of the rename to Attend. See
 [content/decisions/2026-08-03-product-renamed-to-attend.md](content/decisions/2026-08-03-product-renamed-to-attend.md).
 
-The local seed creates a portfolio-ready demo state with staff users, demo customers, conversations, tasks, notifications, tags, templates, AI Ops Brief insights, and product analytics events. Do not use it for production initialization.
+The local seed creates a ready-to-explore demo state with staff users, demo customers, conversations, tasks, notifications, tags, templates, AI Ops Brief insights, and product analytics events. Do not use it for production initialization.
 
 The seed uses fictional customer data. It always writes a hand-written fallback
 brief for each demo conversation so the app is never empty and never depends on a

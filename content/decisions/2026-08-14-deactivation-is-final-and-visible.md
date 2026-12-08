@@ -81,7 +81,7 @@ already on hand, on a screen that already exists.
   Last-seen shows only once an account is switched off, which is the moment it
   answers a question someone is actually asking.
 
-## Portfolio Notes
+## Feature Notes
 
 The decision worth defending is that one confirmed fact - deactivation is usually
 a firing - answered three separate design questions at once: what the screen

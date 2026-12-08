@@ -96,7 +96,7 @@ subject rank: none ranks below its subject.
   test writes that order out on its own rather than importing it, so reordering
   the enum fails the test rather than quietly changing the rule.
 
-## Portfolio Notes
+## Feature Notes
 
 The earlier decision was honest about the flaw: it pinned the replacement in both
 directions and filed the question instead of guessing at it. This is the answer.

@@ -527,7 +527,7 @@ landed at completion, and the demo provider stamps it as well. The same three
 checks were driven again afterwards and still hold - deactivate to
 `/login?reason=inactive`, reactivate to a plain `/login`, fresh sign-in to 200.
 
-## Portfolio Notes
+## Feature Notes
 
 Found by using the product rather than reading the code: an admin action that
 looked complete in the UI had no effect on anyone already signed in. The

@@ -14,18 +14,18 @@ Cody Johnson
 
 ## Summary
 
-Add a one-click "View demo" button to the login screen so recruiters and interested visitors can explore the app without typing credentials, while simultaneously closing the abuse surface that shared demo credentials create: cap paid AI calls, block real SMS sends for demo sessions, add bot protection, and restore pristine demo data nightly.
+Add a one-click "View demo" button to the login screen so visitors can explore the app without typing credentials, while simultaneously closing the abuse surface that shared demo credentials create: cap paid AI calls, block real SMS sends for demo sessions, add bot protection, and restore pristine demo data nightly.
 
 ## Problem
 
 Two problems, one feature:
 
-1. **Friction for the audience that matters.** Recruiters and portfolio reviewers hit a credentials form before seeing anything. Even with pre-filled fields, it is an extra decision point and an unclear invitation.
+1. **Friction for the audience that matters.** Demo visitors and product reviewers hit a credentials form before seeing anything. Even with pre-filled fields, it is an extra decision point and an unclear invitation.
 2. **The current "demo access" is an open abuse surface.** The login form pre-fills and publicly prints the shared password (`ctxdemo123`) for all five seeded accounts. Anyone — including bots and scrapers — can log in and hit two unthrottled cost surfaces: `POST /api/ai/ops-brief` (paid OpenAI call, no rate limiting anywhere in the repo) and `POST /api/messages/send` (real SMS from the connected Twilio number).
 
 ## Target User
 
-- Primary: recruiters and hiring managers evaluating Cody's portfolio work.
+- Primary: demo visitors and product reviewers evaluating the product.
 - Secondary: anyone interested in the product who lands on the login page.
 - Anti-user to defend against: bots/scrapers/abusers who would burn OpenAI spend or send spam SMS.
 
@@ -81,7 +81,7 @@ A visitor reaches a fully working inbox in one click, sees the flagship AI featu
 
 ## User Stories
 
-- As a recruiter, I want to open a working demo in one click, so that I can evaluate the product without friction.
+- As a demo visitor, I want to open a working demo in one click, so that I can evaluate the product without friction.
 - As the app owner, I want demo sessions to be unable to send SMS or exceed a small AI budget, so that public demo access cannot cost me meaningful money or send spam.
 - As the app owner, I want demo data restored nightly, so that every visitor gets a clean first impression.
 
@@ -117,9 +117,9 @@ A visitor reaches a fully working inbox in one click, sees the flagship AI featu
 
 No live usage metrics yet.
 
-- Expected outcome: a recruiter reaches a working inbox in one click with zero credential handling.
+- Expected outcome: a visitor reaches a working inbox in one click with zero credential handling.
 - Signals to track after launch: demo sign-ins (NextAuth logs / Vercel analytics), `AI_INSIGHT_FAILED` events with `reason: "demo_cap"` (indicates cap pressure or abuse), OpenAI daily spend staying near the cap ceiling (estimated ~$0.40/day at 20 briefs × ~$0.02). Note this is a **soft cap**: the quota count and request-event insert are not atomic, so a burst of concurrent requests can briefly exceed the limit by a few briefs.
-- Portfolio-safe claim: "Designed demo mode balancing recruiter experience against abuse of paid API surfaces; a soft daily cap keeps expected OpenAI spend to an estimated ~$0.40/day."
+- Supported claim: "Designed demo mode balancing visitor experience against abuse of paid API surfaces; a soft daily cap keeps expected OpenAI spend to an estimated ~$0.40/day."
 
 ## Risks
 
@@ -147,6 +147,6 @@ No live usage metrics yet.
 - New env vars: `DEMO_USER_EMAIL`, `DEMO_AI_DAILY_LIMIT`, `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`, `CRON_SECRET`, `SEED_PASSWORD`.
 - Deployment follow-ups: set env vars in Vercel, create the Turnstile widget in the Cloudflare dashboard, set a random `SEED_PASSWORD`, trigger one reseed to rotate the password, and set a monthly budget limit on the OpenAI API key/project as the hard spend backstop behind the soft cap.
 
-## Portfolio Notes
+## Feature Notes
 
-This feature demonstrates threat-model-driven product scoping: the ask was "a demo button," but discovery showed the login page already published credentials against two unmetered paid APIs. The product decisions — live-but-capped AI (keep the flagship feature real), hard-blocked SMS (highest blast radius, lowest demo value), full write access with nightly reseed (best recruiter experience at near-zero infra cost), and invisible CAPTCHA over IP infrastructure (friction vs. dependency tradeoff) — each traded demo fidelity against a bounded expected cost. Screenshots to capture after build: login page with demo button, SMS-blocked composer note, AI cap notice.
+This feature demonstrates threat-model-driven product scoping: the ask was "a demo button," but discovery showed the login page already published credentials against two unmetered paid APIs. The product decisions — live-but-capped AI (keep the flagship feature real), hard-blocked SMS (highest blast radius, lowest demo value), full write access with nightly reseed (best visitor experience at near-zero infra cost), and invisible CAPTCHA over IP infrastructure (friction vs. dependency tradeoff) — each traded demo fidelity against a bounded expected cost. Screenshots to capture after build: login page with demo button, SMS-blocked composer note, AI cap notice.

@@ -60,6 +60,6 @@ A row can be read correctly at a glance. She can tell a waiting customer from he
 - Labelling only the exception keeps the queue's default reading - the customer's voice - and spends no width on the common case. The trade is that "no label" now carries meaning, which is only legible once the labelled rows are visible beside it.
 - The row query now includes the sender's name. It selects only `name`, because the full `User` row carries a password hash and the row is rendered from data sent to the browser.
 
-## Portfolio Notes
+## Feature Notes
 
 The decision worth defending is labelling the exception rather than everything. Labelling every row is more consistent and reads worse: it spends the preview's two-line clamp restating the name already in bold above it, on the majority case, to disambiguate the minority one.

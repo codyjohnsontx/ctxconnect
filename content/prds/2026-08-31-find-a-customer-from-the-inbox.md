@@ -143,7 +143,7 @@ nothing behind a filter she forgot about is the one dead end an advisor reads as
   digits or with words - if it is mostly digits, the caller-ID case is the one
   to optimise.
 
-## Portfolio Notes
+## Feature Notes
 
 The feature is table stakes; the interesting part was in the two places it could
 have been quietly wrong.

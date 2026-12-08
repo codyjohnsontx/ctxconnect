@@ -60,7 +60,7 @@ textable.
   already has one keeps it exactly as it stands; only a customer with no
   history gets the seed's events.
 
-## Portfolio Notes
+## Feature Notes
 
 Turning a legal requirement into a data model: the question "may we text this
 person?" became a pure function over an evidence ledger, so the answer can be
