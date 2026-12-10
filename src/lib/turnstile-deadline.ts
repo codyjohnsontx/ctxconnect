@@ -12,6 +12,11 @@ export type TurnstileWait = {
   token: string | null;
   /** Whether the visitor is already being told the check did not complete. */
   failed: boolean;
+  /**
+   * Whether Turnstile is showing an interactive challenge that waits on the
+   * visitor. That is not a check that never completes, so no clock runs.
+   */
+  interactive: boolean;
 };
 
 /**
@@ -24,7 +29,7 @@ export function awaitTurnstileToken(
   onMissed: () => void,
   ms: number = TURNSTILE_DEADLINE_MS,
 ): () => void {
-  if (!wait.active || wait.token !== null || wait.failed) {
+  if (!wait.active || wait.token !== null || wait.failed || wait.interactive) {
     return () => {};
   }
 

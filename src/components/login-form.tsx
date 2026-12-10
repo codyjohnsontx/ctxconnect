@@ -13,6 +13,7 @@ type TurnstileRenderOptions = {
   callback?: (token: string) => void;
   "expired-callback"?: () => void;
   "error-callback"?: () => void;
+  "before-interactive-callback"?: () => void;
 };
 
 declare global {
@@ -37,6 +38,7 @@ export function LoginForm({ demoEnabled, turnstileSiteKey }: LoginFormProps) {
   const [demoLoading, setDemoLoading] = useState(false);
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
   const [turnstileFailed, setTurnstileFailed] = useState(false);
+  const [turnstileInteractive, setTurnstileInteractive] = useState(false);
   const turnstileRef = useRef<HTMLDivElement | null>(null);
   const widgetIdRef = useRef<string | null>(null);
 
@@ -65,7 +67,16 @@ export function LoginForm({ demoEnabled, turnstileSiteKey }: LoginFormProps) {
         setTurnstileToken(token);
         setTurnstileFailed(false);
       },
-      "expired-callback": () => setTurnstileToken(null),
+      "expired-callback": () => {
+        setTurnstileToken(null);
+        setTurnstileInteractive(false);
+      },
+      // A challenge waiting on the visitor's click has not failed, so stop the
+      // deadline and drop a line it may already have shown.
+      "before-interactive-callback": () => {
+        setTurnstileInteractive(true);
+        setTurnstileFailed(false);
+      },
       "error-callback": () => {
         setTurnstileToken(null);
         setTurnstileFailed(true);
@@ -81,15 +92,21 @@ export function LoginForm({ demoEnabled, turnstileSiteKey }: LoginFormProps) {
   useEffect(
     () =>
       awaitTurnstileToken(
-        { active: turnstileActive, token: turnstileToken, failed: turnstileFailed },
+        {
+          active: turnstileActive,
+          token: turnstileToken,
+          failed: turnstileFailed,
+          interactive: turnstileInteractive,
+        },
         () => setTurnstileFailed(true),
       ),
-    [turnstileActive, turnstileToken, turnstileFailed],
+    [turnstileActive, turnstileToken, turnstileFailed, turnstileInteractive],
   );
 
   function resetTurnstile() {
     setTurnstileToken(null);
     setTurnstileFailed(false);
+    setTurnstileInteractive(false);
 
     if (turnstileActive && window.turnstile && widgetIdRef.current !== null) {
       window.turnstile.reset(widgetIdRef.current);

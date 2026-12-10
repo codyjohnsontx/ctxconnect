@@ -7,7 +7,7 @@ import { awaitTurnstileToken, TURNSTILE_DEADLINE_MS } from "../src/lib/turnstile
 // nothing else. The page now waits about 15 seconds for a token and then tells
 // the visitor the check did not complete. These pin when that clock runs.
 
-const waiting = { active: true, token: null, failed: false };
+const waiting = { active: true, token: null, failed: false, interactive: false };
 
 describe("the login page's deadline for a Turnstile token", () => {
   beforeEach(() => mock.timers.enable({ apis: ["setTimeout"] }));
@@ -64,5 +64,13 @@ describe("the login page's deadline for a Turnstile token", () => {
 
     mock.timers.tick(60_000);
     assert.equal(missed, 0);
+  });
+
+  it("does not run while an interactive challenge is waiting on the visitor, because she has not failed anything yet", () => {
+    let missed = 0;
+    awaitTurnstileToken({ ...waiting, interactive: true }, () => missed++);
+
+    mock.timers.tick(60_000);
+    assert.equal(missed, 0, "the visitor was told to reload beside a checkbox she had not clicked");
   });
 });
