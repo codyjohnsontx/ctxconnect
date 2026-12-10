@@ -6,6 +6,7 @@ import { signIn } from "next-auth/react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/field";
+import { awaitTurnstileToken } from "@/lib/turnstile-deadline";
 
 type TurnstileRenderOptions = {
   sitekey: string;
@@ -75,6 +76,16 @@ export function LoginForm({ demoEnabled, turnstileSiteKey }: LoginFormProps) {
   useEffect(() => {
     renderTurnstile();
   }, [renderTurnstile]);
+
+  // A check that never completes fires no callback, so give it a deadline.
+  useEffect(
+    () =>
+      awaitTurnstileToken(
+        { active: turnstileActive, token: turnstileToken, failed: turnstileFailed },
+        () => setTurnstileFailed(true),
+      ),
+    [turnstileActive, turnstileToken, turnstileFailed],
+  );
 
   function resetTurnstile() {
     setTurnstileToken(null);
@@ -182,6 +193,7 @@ export function LoginForm({ demoEnabled, turnstileSiteKey }: LoginFormProps) {
                 src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit"
                 strategy="afterInteractive"
                 onLoad={renderTurnstile}
+                onError={() => setTurnstileFailed(true)}
               />
             </>
           ) : null}
