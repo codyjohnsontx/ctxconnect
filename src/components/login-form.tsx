@@ -35,6 +35,7 @@ export function LoginForm({ demoEnabled, turnstileSiteKey }: LoginFormProps) {
   const [loading, setLoading] = useState(false);
   const [demoLoading, setDemoLoading] = useState(false);
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileFailed, setTurnstileFailed] = useState(false);
   const turnstileRef = useRef<HTMLDivElement | null>(null);
   const widgetIdRef = useRef<string | null>(null);
 
@@ -59,9 +60,15 @@ export function LoginForm({ demoEnabled, turnstileSiteKey }: LoginFormProps) {
 
     widgetIdRef.current = window.turnstile.render(turnstileRef.current, {
       sitekey: turnstileSiteKey,
-      callback: (token: string) => setTurnstileToken(token),
+      callback: (token: string) => {
+        setTurnstileToken(token);
+        setTurnstileFailed(false);
+      },
       "expired-callback": () => setTurnstileToken(null),
-      "error-callback": () => setTurnstileToken(null),
+      "error-callback": () => {
+        setTurnstileToken(null);
+        setTurnstileFailed(true);
+      },
     });
   }, [turnstileActive, turnstileSiteKey]);
 
@@ -71,6 +78,7 @@ export function LoginForm({ demoEnabled, turnstileSiteKey }: LoginFormProps) {
 
   function resetTurnstile() {
     setTurnstileToken(null);
+    setTurnstileFailed(false);
 
     if (turnstileActive && window.turnstile && widgetIdRef.current !== null) {
       window.turnstile.reset(widgetIdRef.current);
@@ -159,6 +167,11 @@ export function LoginForm({ demoEnabled, turnstileSiteKey }: LoginFormProps) {
           >
             {demoLoading ? "Opening demo..." : "View demo"}
           </Button>
+          {turnstileFailed ? (
+            <p role="alert" className="text-200 text-critical">
+              The security check did not complete. Reload the page or try another browser.
+            </p>
+          ) : null}
           <p className="text-200 text-text-muted">
             Signs you in as a service advisor and opens her ranked inbox. Seeded data; no account needed.
           </p>
