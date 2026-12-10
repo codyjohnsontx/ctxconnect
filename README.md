@@ -12,7 +12,8 @@ simply by which message arrived last.
 
 **Live:** <https://ctxconnect.vercel.app>. The `View demo` button on the login
 page signs in as the demo service advisor in one click once the Cloudflare
-Turnstile bot check passes; the button stays disabled until it does.
+Turnstile bot check passes; the button stays disabled until it does, and a line
+under it says so if the check errors or stalls.
 
 ## What it includes
 
