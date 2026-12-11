@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import { runInNewContext } from "node:vm";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { BriefLines, BriefText } from "../src/components/brief-text";
 import { MessageBubble } from "../src/components/message-bubble";
 import {
   PREVIEW_ROWS,
@@ -82,6 +83,23 @@ describe("briefLineDelay", () => {
   it("starts a single line, and the first of any brief, at once", () => {
     assert.equal(briefLineDelay(0, 1), 0);
     assert.equal(briefLineDelay(0, 50), 0);
+  });
+});
+
+describe("a brief's text", () => {
+  const text = "Ninth day on an unpaid claim. She asked for the manager. Call her today.";
+
+  it("starts every line hidden and waiting its turn while it writes itself in", () => {
+    const html = renderToStaticMarkup(createElement(BriefLines, { text }));
+    const opacities = [...html.matchAll(/opacity:\s*([\d.]+)/g)].map((match) => Number(match[1]));
+
+    assert.equal(opacities.length, 3, html);
+    // Motion writes a hidden start as 0.001 rather than 0.
+    assert.ok(opacities.every((opacity) => opacity < 0.01), `lines start at opacity ${opacities.join(", ")}`);
+  });
+
+  it("is printed whole, nothing waiting, when it is not new", () => {
+    assert.equal(renderToStaticMarkup(createElement(BriefText, { text, arriving: false })), text);
   });
 });
 
