@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Sparkles } from "lucide-react";
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from "motion/react";
 import { PriorityDot, type PriorityTone } from "@/components/ui/priority-dot";
+import { useHydrated } from "@/components/use-hydrated";
 import {
   PREVIEW_STEPS,
   PREVIEW_STEP_MS,
@@ -32,10 +33,12 @@ const tone: Record<PreviewPriority, PriorityTone> = {
  * The only loop in Attend, and it runs only while the preview is on screen:
  * a phone lays it out as `display: none`, and nothing should tick there.
  * Under reduced motion it stands still, fully ranked, so the picture is
- * still the point.
+ * still the point - once hydrated, because the server cannot know the
+ * setting and sends the queue as the ranks first stand.
  */
 export function InboxPreview() {
   const reduced = useReducedMotion() ?? false;
+  const hydrated = useHydrated();
   const [completed, setCompleted] = useState(0);
   const [onScreen, setOnScreen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -63,7 +66,7 @@ export function InboxPreview() {
     return () => window.clearInterval(timer);
   }, [reduced, onScreen]);
 
-  const rows = previewQueueAfter(reduced ? PREVIEW_STEPS.length : completed);
+  const rows = previewQueueAfter(reduced && hydrated ? PREVIEW_STEPS.length : completed);
 
   return (
     <div ref={root} aria-hidden="true" className="overflow-hidden rounded-lg border border-border bg-surface shadow-mid">

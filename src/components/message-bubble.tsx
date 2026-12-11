@@ -1,30 +1,13 @@
 "use client";
 
-import { useSyncExternalStore, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { motion, useReducedMotion } from "motion/react";
+import { useHydrated } from "@/components/use-hydrated";
 import { ENTER_SECONDS, transitionFor } from "@/lib/motion";
 
 /** How many of the newest bubbles arrive one after another rather than together. */
 const STAGGERED_BUBBLES = 6;
 const BUBBLE_STAGGER_SECONDS = 0.03;
-
-function subscribeToNothing() {
-  return () => {};
-}
-
-/**
- * False on the server and while React hydrates what the server sent, true for
- * anything rendered afterwards. Motion writes `initial` into the server HTML
- * as an inline style, so a bubble that entered from `opacity: 0` there would
- * leave a hard-loaded thread blank until the bundle arrived.
- */
-function useHydrated() {
-  return useSyncExternalStore(
-    subscribeToNothing,
-    () => true,
-    () => false,
-  );
-}
 
 type MessageBubbleProps = {
   /** How many messages come after this one; the newest is 0. */
@@ -38,7 +21,10 @@ type MessageBubbleProps = {
  * message, so the last few arrive in order with the newest landing last, and
  * everything older - off screen above - settles at once. A message that
  * arrives later mounts on its own and gets the same entrance. A thread that
- * arrives in the server's first paint is already in place and does not enter.
+ * arrives in the server's first paint is already in place and does not enter:
+ * Motion writes `initial` into the server HTML as an inline style, so a bubble
+ * entering from `opacity: 0` there would leave a hard-loaded thread blank
+ * until the bundle arrived.
  *
  * A transform rather than a height, so the entrance never changes where the
  * conversation ends and the scroll rule in src/lib/thread-scroll.ts keeps
