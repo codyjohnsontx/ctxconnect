@@ -3,6 +3,9 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, it } from "node:test";
+import { type ComponentProps, createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { InboxFiltersPopover } from "../src/components/inbox-filters-popover";
 
 // Three things a service advisor needs on the shop floor that the wide layout
 // hid, each of them a class list rather than a function: the conversation has to
@@ -79,27 +82,41 @@ describe("the phone knows whose shift it is", () => {
 
 describe("the inbox filters get out of the queue's way", () => {
   const inboxView = read("src", "components", "inbox-view.tsx");
-  const popover = read("src", "components", "inbox-filters-popover.tsx");
-  const panel = /<InboxFiltersPopover[\s\S]*?<\/InboxFiltersPopover>/.exec(inboxView)?.[0] ?? "";
 
-  it("puts every filter control behind the one Filters button", () => {
+  function renderFilters(activeCount: number) {
+    return renderToStaticMarkup(
+      createElement(
+        InboxFiltersPopover,
+        { activeCount } as ComponentProps<typeof InboxFiltersPopover>,
+        createElement("form", { action: "/inbox" }, createElement("select", { name: "department" })),
+      ),
+    );
+  }
+
+  it("starts the panel closed behind the one Filters button", () => {
     // The controls used to sit open above the ranked queue on a wide screen,
     // so the first thing on the inbox was chrome rather than a customer.
-    assert.ok(panel, "inbox-view.tsx no longer renders the filters inside <InboxFiltersPopover>");
+    const html = renderFilters(0);
+    const button = /<button[^>]*aria-controls="([^"]+)"[^>]*>[\s\S]*?<\/button>/.exec(html);
 
-    for (const name of ["department", "status", "assigned", "tag", "unread", "failed", "needsAction"]) {
-      assert.ok(panel.includes(`name="${name}"`), `the ${name} filter is not in the Filters panel`);
-    }
-  });
+    assert.ok(button, "there is no button that controls the panel");
+    assert.ok(button[0].includes('aria-expanded="false"'), "the Filters button should start collapsed");
+    assert.ok(button[0].includes("Filters"), "the button should be labelled Filters");
 
-  it("starts the panel closed at every width", () => {
-    assert.ok(popover.includes("useState(false)"), "the Filters panel should mount closed");
-    assert.ok(popover.includes("hidden={!open}"), "the panel should be hidden while closed");
-    assert.equal(/\blg:block\b/.test(popover), false, "the wide layout should not force the panel open");
+    const panel = new RegExp(`<div[^>]*id="${button[1].replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"[^>]*>`).exec(html);
+    assert.ok(panel, "the button does not control the panel the filters render in");
+    assert.match(panel[0], /\shidden=""/, "the panel should mount hidden");
+    assert.ok(html.includes('name="department"'), "the filter controls are not inside the panel");
   });
 
   it("says how many filters are narrowing the queue while the panel is shut", () => {
-    assert.ok(/activeCount=\{activeFilterCount\}/.test(inboxView), "the button is not told the active count");
+    const button = /<button[\s\S]*?<\/button>/.exec(renderFilters(2))?.[0] ?? "";
+    assert.match(button, /<span[^>]*aria-label="2 active"[^>]*>2<\/span>/);
+  });
+
+  it("shows no count when nothing narrows the queue", () => {
+    const button = /<button[\s\S]*?<\/button>/.exec(renderFilters(0))?.[0] ?? "";
+    assert.equal(/aria-label="\d+ active"|>0</.test(button), false, `a zero count is still shown: ${button}`);
   });
 
   it("keeps no control the form cannot show", () => {

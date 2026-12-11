@@ -66,7 +66,7 @@ function anchorFor(step: number) {
 const isShowable = (step: number) => anchorFor(step) !== null;
 
 function topThreadHref() {
-  return document.querySelector<HTMLAnchorElement>('[data-tour="queue"] a[href]')?.getAttribute("href") ?? null;
+  return document.querySelector<HTMLAnchorElement>('[data-tour="queue"] a[data-tour-row]')?.getAttribute("href") ?? null;
 }
 
 type Placement = { step: number; style: CSSProperties; opensThread: boolean };

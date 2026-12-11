@@ -391,10 +391,10 @@ export function InboxView({
               const previewAuthor = previewAttribution(lastMessage, currentUser.id);
               const selected = selectedConversation?.id === conversation.id;
               const insight = conversation.aiInsights[0];
-              // The freshness rule the header counter uses, read from the one
+              // The freshness rule the brief panel uses, read from the one
               // place that defines it. A row that presented a brief older than
               // the thread's newest message as the current read would contradict
-              // the counter that already excluded it.
+              // the panel that marks the same brief as earlier.
               const briefIsCurrent = hasCurrentBrief(conversation);
 
               return (
@@ -403,6 +403,7 @@ export function InboxView({
                 <Link
                   key={conversation.id}
                   href={buildHref(conversation.id, searchParams)}
+                  data-tour-row
                   className={cn(
                     "block border-b border-l-2 border-border border-l-transparent px-4 py-3 transition-colors hover:bg-surface-raised",
                     selected && "border-l-accent bg-accent-surface hover:bg-accent-surface",
