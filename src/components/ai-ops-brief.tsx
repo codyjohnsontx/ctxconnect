@@ -103,7 +103,8 @@ export function AiOpsBrief({
   const router = useRouter();
   const [insight, setInsight] = useState<AiOpsBriefInsight | null>(initialInsight);
   const [error, setError] = useState<{ message: string; status?: number } | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  // A notice is about the brief it was raised on, like a tick below.
+  const [notice, setNotice] = useState<{ text: string; insightId: string } | null>(null);
   const [isPending, startTransition] = useTransition();
   // The brief that arrived while this panel was open, if any. Only that one
   // writes itself in; a brief already there when the thread opened is printed.
@@ -193,7 +194,7 @@ export function AiOpsBrief({
           router.refresh();
 
           if (payload.current) {
-            setNotice("Brief is up to date.");
+            setNotice({ text: "Brief is up to date.", insightId: payload.insight.id });
           }
         }
       } catch {
@@ -262,7 +263,9 @@ export function AiOpsBrief({
             ? { ...current, acceptedAt: null, dismissedAt: new Date().toISOString() }
             : current,
         );
-        setNotice("Recommendation dismissed.");
+        if (requestedId) {
+          setNotice({ text: "Recommendation dismissed.", insightId: requestedId });
+        }
       }
     });
   }
@@ -305,8 +308,10 @@ export function AiOpsBrief({
       aiInsightInput.value = insight.id;
     }
 
-    setNotice(null);
-    setNotice(textarea ? "Internal note draft filled." : insight.suggestedNextAction);
+    setNotice({
+      text: textarea ? "Internal note draft filled." : insight.suggestedNextAction,
+      insightId: insight.id,
+    });
   }
 
   function useAsFollowUp() {
@@ -327,14 +332,14 @@ export function AiOpsBrief({
       aiInsightInput.value = insight.id;
     }
 
-    setNotice(null);
-    setNotice(input ? "Follow-up title filled." : insight.suggestedTaskTitle ?? null);
+    setNotice({ text: input ? "Follow-up title filled." : insight.suggestedTaskTitle, insightId: insight.id });
   }
 
   const reasons = insight ? riskReasons(insight.riskReasons) : [];
   const arriving = insight !== null && insight.id === arrivedId;
   // A tick belongs to the brief it was earned on.
   const ticking = confirmed && insight && confirmed.insightId === insight.id ? confirmed.action : null;
+  const shownNotice = notice && insight && notice.insightId === insight.id ? notice.text : null;
   const summaryLines = insight ? briefLineCount(insight.summary) : 0;
   const nextAction = insight
     ? insight.suggestedDepartment
@@ -517,9 +522,9 @@ export function AiOpsBrief({
           ) : null}
         </div>
         <div role="status" aria-live="polite">
-          {notice ? (
+          {shownNotice ? (
             <Alert variant="success" inline className="mt-3">
-              {notice}
+              {shownNotice}
             </Alert>
           ) : null}
           {/* Spoken, not shown: the tick on the button is the visible half. */}

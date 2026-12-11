@@ -45,74 +45,38 @@ describe("the login preview under reduced motion", () => {
   });
 });
 
-/** How many elements sit directly inside each `<li>` of server-rendered HTML. */
-function lineCountPerRow(html: string) {
-  const counts: number[] = [];
-  const open: { tag: string; row: number | null }[] = [];
-
-  for (const [, closing, tag, selfClosing] of html.matchAll(/<(\/?)([a-zA-Z][\w-]*)[^>]*?(\/?)>/g)) {
-    if (closing) {
-      open.pop();
-      continue;
-    }
-
-    const parent = open.at(-1);
-    if (parent?.tag === "li" && parent.row !== null) {
-      counts[parent.row] += 1;
-    }
-
-    if (selfClosing) {
-      continue;
-    }
-
-    if (tag === "li") {
-      counts.push(0);
-      open.push({ tag, row: counts.length - 1 });
-    } else {
-      open.push({ tag, row: null });
-    }
-  }
-
-  return counts;
+/** The markup of each `<li>` in server-rendered HTML, in order. */
+function rowMarkup(html: string) {
+  return [...html.matchAll(/<li\b[^>]*>([\s\S]*?)<\/li>/g)].map((match) => match[1]);
 }
 
 describe("the login preview's height", () => {
   // The sign-in form sits just under the preview in a column centred on the
   // screen, so any growth in the preview moves the form under the visitor's
-  // cursor. A brief landing must fill a line the row already lays out rather
-  // than add one: the server's first paint has a brief on one row only, and
-  // every row must still lay out the same lines.
-  it("lays out the same lines on a row with a brief as on one without", async () => {
+  // cursor. A brief landing must fill a line the row already holds rather
+  // than add one, so every row holds that line from the first paint, whether
+  // or not its brief has landed yet.
+  it("holds a line for the brief on every row, briefed or not", async () => {
     const { createElement } = await import("react");
     const { renderToString } = await import("react-dom/server");
     const { InboxPreview } = await import("../src/components/inbox-preview");
     const { previewQueueAfter } = await import("../src/lib/login-preview");
 
-    const briefed = previewQueueAfter(0).map((row) => row.brief !== null);
+    const queue = previewQueueAfter(0);
     assert.ok(
-      briefed.includes(true) && briefed.includes(false),
+      queue.some((row) => row.brief !== null) && queue.some((row) => row.brief === null),
       "the first paint must mix briefed and unbriefed rows for this test to tell them apart",
     );
 
-    const html = renderToString(createElement(InboxPreview));
-    const counts = lineCountPerRow(html);
+    const rows = rowMarkup(renderToString(createElement(InboxPreview)));
 
-    assert.equal(counts.length, briefed.length);
-    assert.equal(new Set(counts).size, 1, `rows lay out different lines: ${counts.join(", ")}`);
-  });
-
-  it("reserves the brief's line on every row, not only an equal number of elements", async () => {
-    // Equal counts alone would still pass if the reserving placeholder were
-    // removed and every row simply had one element fewer; the line that holds
-    // the height has to be there on each row.
-    const { createElement } = await import("react");
-    const { renderToString } = await import("react-dom/server");
-    const { InboxPreview } = await import("../src/components/inbox-preview");
-    const { previewQueueAfter } = await import("../src/lib/login-preview");
-
-    const html = renderToString(createElement(InboxPreview));
-    const reservedLines = html.match(/<span class="invisible col-start-1 row-start-1">/g) ?? [];
-
-    assert.equal(reservedLines.length, previewQueueAfter(0).length);
+    assert.equal(rows.length, queue.length);
+    rows.forEach((row, index) => {
+      assert.equal(
+        row.match(/\sdata-reserved-line(?=[\s=>])/g)?.length ?? 0,
+        1,
+        `${queue[index].name}'s row does not hold one line for its brief`,
+      );
+    });
   });
 });

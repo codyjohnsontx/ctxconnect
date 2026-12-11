@@ -95,7 +95,7 @@ export function InboxPreview() {
                   landed, so a brief fills it in place: the card never grows,
                   and the sign-in form under it never moves. */}
               <div className="grid grid-cols-1 text-200">
-                <span className="invisible col-start-1 row-start-1">&nbsp;</span>
+                <span data-reserved-line className="invisible col-start-1 row-start-1">&nbsp;</span>
                 <AnimatePresence initial={false}>
                   {row.brief ? (
                     <motion.p
