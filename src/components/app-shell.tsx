@@ -1,14 +1,14 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { AlertTriangle, ArrowRightLeft, Clock3, Inbox, UserRoundCheck } from "lucide-react";
+import { AlertTriangle, ArrowRightLeft, Clock3, Inbox, Settings, UserRoundCheck } from "lucide-react";
 import { AccountMenu } from "@/components/account-menu";
 import { NavLinks } from "@/components/nav-links";
 import { SignOutButton } from "@/components/sign-out-button";
-import { ThemeToggle } from "@/components/theme-toggle";
 import { Badge } from "@/components/ui/badge";
 import type { NotificationType } from "@/generated/prisma/client";
 import { accountInitials } from "@/lib/account-identity";
 import type { getShellData } from "@/lib/data";
+import { settingsInNav } from "@/lib/task-access";
 import { cn, labelize } from "@/lib/utils";
 
 type ShellData = Awaited<ReturnType<typeof getShellData>>;
@@ -26,6 +26,10 @@ const alertIcons: Record<NotificationType, { icon: typeof Inbox; tone: string }>
   SLA_MISSED: { icon: AlertTriangle, tone: "text-critical" },
   UNASSIGNED_CONVERSATION: { icon: Inbox, tone: "text-warning" },
 };
+
+// The one style for a link in the account block.
+const accountLinkClass =
+  "inline-flex items-center gap-1 text-200 font-medium text-text-muted underline-offset-2 transition-colors hover:text-text hover:underline";
 
 type AppShellProps = {
   children: ReactNode;
@@ -125,16 +129,21 @@ export function AppShell({ children, user, shellData }: AppShellProps) {
           {/* Not in the navigation: arranging cover is something an advisor does
               on her last day before a holiday, not a place she works from, and
               the phone bar is already at six cells. It lives with the account it
-              is about instead. */}
-          <Link
-            href="/coverage"
-            className="inline-flex items-center gap-1 self-start text-200 font-medium text-text-muted underline-offset-2 transition-colors hover:text-text hover:underline"
-          >
-            <UserRoundCheck className="size-3.5" />
-            Coverage
-          </Link>
+              is about instead - as does Settings for the roles whose nav does
+              not carry it, where the theme now lives. */}
+          <div className="flex flex-wrap gap-x-3 gap-y-1">
+            <Link href="/coverage" className={accountLinkClass}>
+              <UserRoundCheck className="size-3.5" />
+              Coverage
+            </Link>
+            {settingsInNav(user) ? null : (
+              <Link href="/settings" className={accountLinkClass}>
+                <Settings className="size-3.5" />
+                Settings
+              </Link>
+            )}
+          </div>
           <div className="flex gap-2">
-            <ThemeToggle />
             <SignOutButton userId={user.id} />
           </div>
         </div>

@@ -2,11 +2,14 @@
 
 import type { MouseEvent } from "react";
 import Link from "next/link";
-import { UserRoundCheck } from "lucide-react";
+import { Settings, UserRoundCheck } from "lucide-react";
 import { SignOutButton } from "@/components/sign-out-button";
-import { ThemeToggle } from "@/components/theme-toggle";
 import { accountFullName, accountInitials, accountShortName } from "@/lib/account-identity";
+import { settingsInNav } from "@/lib/task-access";
 import { labelize } from "@/lib/utils";
+
+const menuLinkClass =
+  "inline-flex items-center gap-1 text-200 font-medium text-text-muted underline-offset-2 transition-colors hover:text-text hover:underline";
 
 type AccountMenuProps = {
   userId: string;
@@ -24,9 +27,7 @@ type AccountMenuProps = {
  * just opened.
  *
  * Handled on the panel rather than on any one link, so every entry the menu
- * grows behaves the same. Only anchors close it: the theme toggle deliberately
- * leaves it open, so the advisor can see the choice she just made against the
- * panel's own background. Sign out is a full document navigation and unmounts
+ * grows behaves the same. Sign out is a full document navigation and unmounts
  * everything either way.
  */
 function closeWhenFollowingALink(event: MouseEvent<HTMLDivElement>) {
@@ -99,15 +100,21 @@ export function AccountMenu({ userId, name, role }: AccountMenuProps) {
               <span className="block text-200 text-text-muted">{labelize(role)}</span>
             </span>
           </div>
-          <Link
-            href="/coverage"
-            className="inline-flex items-center gap-1 self-start text-200 font-medium text-text-muted underline-offset-2 transition-colors hover:text-text hover:underline"
-          >
-            <UserRoundCheck className="size-3.5" />
-            Coverage
-          </Link>
+          <div className="flex flex-wrap gap-x-3 gap-y-1">
+            <Link href="/coverage" className={menuLinkClass}>
+              <UserRoundCheck className="size-3.5" />
+              Coverage
+            </Link>
+            {/* The roles whose bar has no Settings cell reach it here; the
+                theme lives there now. */}
+            {settingsInNav({ role }) ? null : (
+              <Link href="/settings" className={menuLinkClass}>
+                <Settings className="size-3.5" />
+                Settings
+              </Link>
+            )}
+          </div>
           <div className="flex gap-2">
-            <ThemeToggle />
             <SignOutButton userId={userId} />
           </div>
         </div>

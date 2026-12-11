@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Inter } from "next/font/google";
+import { MotionProvider } from "@/components/motion-provider";
 import "./globals.css";
 
 const inter = Inter({
@@ -30,13 +31,20 @@ export default function RootLayout({
       className={`${inter.variable} h-full antialiased`}
     >
       <head>
+        {/* Before first paint, so a dark browser never flashes light. Nothing
+            stored is light: the product starts light by decision, and the
+            system's preference is not consulted - the control at the top of
+            the login page, and Appearance on Settings, are the only ways to
+            dark. The key is a retained identifier (tests/product-name.test.ts). */}
         <script
           dangerouslySetInnerHTML={{
-            __html: `try{const theme=localStorage.getItem("ctx-theme");const prefersDark=window.matchMedia("(prefers-color-scheme: dark)").matches;if(theme==="dark"||(!theme&&prefersDark)){document.documentElement.classList.add("dark")}else{document.documentElement.classList.remove("dark")}}catch{}`,
+            __html: `try{document.documentElement.classList.toggle("dark",localStorage.getItem("ctx-theme")==="dark")}catch{}`,
           }}
         />
       </head>
-      <body className="flex min-h-full flex-col">{children}</body>
+      <body className="flex min-h-full flex-col">
+        <MotionProvider>{children}</MotionProvider>
+      </body>
     </html>
   );
 }

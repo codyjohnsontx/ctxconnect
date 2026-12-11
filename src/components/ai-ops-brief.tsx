@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useState, useTransition } from "react";
+import { type ReactNode, useEffect, useState, useTransition } from "react";
 import {
   Check,
   ChevronRight,
@@ -12,12 +12,15 @@ import {
   ThumbsDown,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
+import { BriefText, briefLineCount } from "@/components/brief-text";
+import { ConfirmationTick } from "@/components/confirmation-tick";
 import { Alert } from "@/components/ui/alert";
-import { Badge, type BadgeVariant } from "@/components/ui/badge";
 import { Button, ButtonLink } from "@/components/ui/button";
+import { PriorityDot, type PriorityTone } from "@/components/ui/priority-dot";
 import { SectionHeader } from "@/components/ui/section-header";
 import { Department, Priority } from "@/generated/prisma/client";
 import { findMatchingFollowUp } from "@/lib/follow-ups";
+import { CONFIRMATION_MS } from "@/lib/motion";
 import { labelize } from "@/lib/utils";
 
 type AiInsightAction = "ACCEPTED" | "DISMISSED" | "REPLY_COPIED";
@@ -74,7 +77,7 @@ type AiOpsBriefProps = {
 
 // The AI speaks in the info tone, so a Normal risk is info rather than neutral:
 // neutral is for a brief that no longer describes the thread.
-const riskTone: Record<Priority, BadgeVariant> = {
+const riskTone: Record<Priority, PriorityTone> = {
   LOW: "success",
   NORMAL: "info",
   HIGH: "warning",
@@ -102,6 +105,34 @@ export function AiOpsBrief({
   const [error, setError] = useState<{ message: string; status?: number } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
+  // The brief that arrived while this panel was open, if any. Only that one
+  // writes itself in; a brief already there when the thread opened is printed.
+  const [arrivedId, setArrivedId] = useState<string | null>(null);
+  // Which button is showing its tick, and for how long.
+  const [confirmed, setConfirmed] = useState<"accept" | "copy" | null>(null);
+  // A pass can land a brief on this thread while the panel is open; the server
+  // render then hands down a brief this panel has never seen. Adopt it as an
+  // arrival rather than keeping the older one until the thread is reopened.
+  const [seenInitialId, setSeenInitialId] = useState(initialInsight?.id ?? null);
+
+  if ((initialInsight?.id ?? null) !== seenInitialId) {
+    setSeenInitialId(initialInsight?.id ?? null);
+
+    if (initialInsight && initialInsight.id !== insight?.id) {
+      setInsight(initialInsight);
+      setArrivedId(initialInsight.id);
+    }
+  }
+
+  useEffect(() => {
+    if (!confirmed) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => setConfirmed(null), CONFIRMATION_MS);
+
+    return () => window.clearTimeout(timer);
+  }, [confirmed]);
   // The verdict describes the brief the server rendered. A brief generated here
   // has just read the whole thread, so it is current until the next server
   // render says otherwise.
@@ -139,6 +170,8 @@ export function AiOpsBrief({
           // A new brief invalidates any insight attribution staged in the
           // note / follow-up forms; clear it so stale IDs cannot be submitted.
           if (payload.insight.id !== insight?.id) {
+            setArrivedId(payload.insight.id);
+
             for (const selector of ["input[data-ai-note-insight]", "input[data-ai-follow-up-insight]"]) {
               const staged = document.querySelector<HTMLInputElement>(selector);
 
@@ -193,7 +226,9 @@ export function AiOpsBrief({
         setInsight((current) =>
           current ? { ...current, acceptedAt: new Date().toISOString(), dismissedAt: null } : current,
         );
-        setNotice("Recommendation accepted.");
+        // The tick on the button is the confirmation; the live region below
+        // still announces it for a screen reader.
+        setConfirmed("accept");
       }
     });
   }
@@ -225,7 +260,7 @@ export function AiOpsBrief({
       }
 
       if (await recordAction("REPLY_COPIED")) {
-        setNotice("Suggested reply copied.");
+        setConfirmed("copy");
       }
     });
   }
@@ -275,6 +310,14 @@ export function AiOpsBrief({
   }
 
   const reasons = insight ? riskReasons(insight.riskReasons) : [];
+  const arriving = insight !== null && insight.id === arrivedId;
+  const summaryLines = insight ? briefLineCount(insight.summary) : 0;
+  const nextAction = insight
+    ? insight.suggestedDepartment
+      ? `${labelize(insight.suggestedDepartment)}: ${insight.suggestedNextAction}`
+      : insight.suggestedNextAction
+    : "";
+  const nextActionLines = briefLineCount(nextAction);
 
   return (
     <div className="flex flex-col gap-3" data-tour={insight ? "brief" : undefined}>
@@ -287,9 +330,9 @@ export function AiOpsBrief({
         }
         trailing={
           insight ? (
-            <Badge variant={showsEarlierBrief ? "neutral" : riskTone[insight.riskLevel]}>
+            <PriorityDot tone={showsEarlierBrief ? "neutral" : riskTone[insight.riskLevel]}>
               {showsEarlierBrief ? `${labelize(insight.riskLevel)} · earlier brief` : labelize(insight.riskLevel)}
-            </Badge>
+            </PriorityDot>
           ) : null
         }
       />
@@ -318,26 +361,45 @@ export function AiOpsBrief({
           {/* What she needs to act, up front: what is going on, what to do,
               and what to say. The reasoning behind it is one press away under
               More, for when she wants to check the AI's working. */}
-          <dl className="flex flex-col gap-3">
-            <BriefField label="Summary">{insight.summary}</BriefField>
+          {/* A brief that has just arrived writes itself in, one line after
+              the next, the three fields following on from each other. Keyed by
+              the brief so a second arrival starts over. */}
+          <dl key={insight.id} className="flex flex-col gap-3">
+            <BriefField label="Summary">
+              <BriefText text={insight.summary} arriving={arriving} />
+            </BriefField>
             <BriefField label="Next action">
-              {insight.suggestedDepartment
-                ? `${labelize(insight.suggestedDepartment)}: ${insight.suggestedNextAction}`
-                : insight.suggestedNextAction}
+              <BriefText text={nextAction} arriving={arriving} linesBefore={summaryLines} />
             </BriefField>
             <BriefField label="Suggested reply" tour={insight.suggestedReply ? "suggested-reply" : undefined}>
-              {insight.suggestedReply ?? "No customer reply recommended."}
+              <BriefText
+                text={insight.suggestedReply ?? "No customer reply recommended."}
+                arriving={arriving}
+                linesBefore={summaryLines + nextActionLines}
+              />
             </BriefField>
           </dl>
 
           <div className="flex flex-wrap gap-1">
             <Button onClick={accept} disabled={isPending || Boolean(insight.acceptedAt)} variant="secondary" size="sm">
-              <Check className="size-3.5" />
-              Accept
+              {confirmed === "accept" ? (
+                <ConfirmationTick label="Accepted" />
+              ) : (
+                <>
+                  <Check className="size-3.5" />
+                  Accept
+                </>
+              )}
             </Button>
             <Button onClick={copyReply} disabled={isPending || !insight.suggestedReply} variant="secondary" size="sm">
-              <Copy className="size-3.5" />
-              Copy reply
+              {confirmed === "copy" ? (
+                <ConfirmationTick label="Copied" />
+              ) : (
+                <>
+                  <Copy className="size-3.5" />
+                  Copy reply
+                </>
+              )}
             </Button>
             <Button onClick={useAsNote} disabled={isPending} variant="secondary" size="sm">
               <StickyNote className="size-3.5" />
@@ -435,6 +497,12 @@ export function AiOpsBrief({
             <Alert variant="success" inline className="mt-3">
               {notice}
             </Alert>
+          ) : null}
+          {/* Spoken, not shown: the tick on the button is the visible half. */}
+          {confirmed ? (
+            <span className="sr-only">
+              {confirmed === "accept" ? "Recommendation accepted." : "Suggested reply copied."}
+            </span>
           ) : null}
         </div>
       </div>

@@ -27,16 +27,18 @@ under it says so if the check errors or stalls.
 
 ## Screenshots
 
-Screens below show the local demo UI, signed in as the service advisor.
+Screens below show the local demo UI, signed in as the service advisor. The
+login page starts light with a Light / Dark control at the top; once signed in
+the choice lives on Settings under Appearance, remembered per browser.
 
 | Login | Ranked inbox | Tasks |
 | --- | --- | --- |
-| ![Attend login screen](public/screenshots/login.png) | ![Attend inbox ranked by AI risk, with a conversation open and its AI ops brief](public/screenshots/inbox.png) | ![Attend follow-up task queue](public/screenshots/tasks.png) |
+| ![Attend login screen, with the pitch beside a small inbox preview re-ranking itself](public/screenshots/login.png) | ![Attend inbox ranked by AI risk, with a conversation open and its AI ops brief](public/screenshots/inbox.png) | ![Attend follow-up task queue](public/screenshots/tasks.png) |
 
 ### Regenerating the screenshots
 
 The images are not produced by a script, so a UI change leaves them quietly
-stale. To recapture them the same way (last done 2026-12-10):
+stale. To recapture them the same way (last done 2026-12-11):
 
 1. Point both `DATABASE_URL` and `DIRECT_URL` at an empty local Postgres, run
    `pnpm prisma:migrate:deploy` and `pnpm prisma:seed` with `SEED_AI_BRIEFS=false`.
@@ -56,7 +58,9 @@ stale. To recapture them the same way (last done 2026-12-10):
    are 2880x1800) with a light color scheme, and remove the `nextjs-portal`
    element before capturing so the dev-tools bubble stays out of the frame. Set
    `localStorage["attend-tour"] = "done"` first, or the first-visit tour sits over
-   the queue.
+   the queue. The login preview loops, so a capture of `/login` lands on whichever
+   step it is on; wait for the one where Renee Whitlock's row has just reached the
+   top, which is the picture above.
 4. Capture `/login` signed out, then press `View demo` and capture
    `/inbox/<id>` for Renee Whitlock's conversation (the first row in the ranked
    queue) and `/tasks`.
@@ -68,6 +72,7 @@ Keep the filenames, so the links above keep working.
 - `Next.js` App Router
 - `TypeScript`
 - `Tailwind CSS`
+- `Motion` for the queue re-ranking, the brief writing itself in, and the rest of the product's motion, all of it off under the system's reduced-motion setting
 - `Prisma 7`
 - `Neon Postgres`
 - `Auth.js` credentials login
@@ -85,7 +90,7 @@ pnpm prisma:generate
 pnpm test
 ```
 
-`pnpm test` runs the 36 `tests/*.test.ts` files with Node's built-in test runner.
+`pnpm test` runs the `tests/*.test.ts` files with Node's built-in test runner.
 The Prisma client has to be generated first, because the tests import it; no
 database is needed. Suites that need a real Postgres read `TEST_DATABASE_URL` and
 skip when it is unset.
@@ -369,7 +374,7 @@ Local and preview webhook setup:
 
 ## Operations Notes
 
-- `/settings` is available to `ADMIN` and `MANAGER`.
+- `/settings` opens for every role and holds Appearance (the Light / Dark choice, remembered per browser). The staff, dealership and integration sections on it are for `ADMIN` and `MANAGER`, whose navigation carries the page; everyone else reaches it from the account block beside Coverage.
 - `ADMIN` can create staff users, deactivate/reactivate them, reset passwords, and update dealership defaults.
 - Deactivating records a cutoff on the account (`User.accessEndedAt`). Existing sign-in cookies are not destroyed - they stay in the browser and stop resolving, so every session minted at or before that moment is refused from its next request on, on every device. A session that carries no sign-in timestamp is refused too, whether or not its account has a cutoff, because it cannot show when it began - so the deploy that ships this signs everyone out once, on purpose. The cutoff is never cleared, so a reactivated staff member signs in again. A deactivated account's row on `/settings` shows when access ended and when the account was last granted a request; refused requests are not recorded.
 - Resetting a password stamps the same cutoff without deactivating the account, so every session that existed before the reset is refused on every device while the account stays usable - the person signs in once with the new password. Every reset of an active account moves the cutoff, including a repeat one. Resetting the password of an already-deactivated account writes the new hash but leaves the cutoff where deactivation put it, so the "Access ended" time on that row stays the moment access actually ended. An admin may reset their own password and is signed out by it; that request lands on the login page with a notice saying so, while their other devices, and everyone else, get the plain login page.

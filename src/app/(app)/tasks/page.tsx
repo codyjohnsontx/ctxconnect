@@ -5,6 +5,7 @@ import { RescheduleFollowUp } from "@/components/reschedule-follow-up";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/field";
+import { PriorityDot } from "@/components/ui/priority-dot";
 import { SectionHeader } from "@/components/ui/section-header";
 import { TaskStatus } from "@/generated/prisma/client";
 import { getTasks } from "@/lib/data";
@@ -60,9 +61,9 @@ function TaskCard({ task, now }: { task: TaskListItem; now: number }) {
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="font-medium">{task.title}</h2>
-            <Badge variant={task.priority === "URGENT" || task.priority === "HIGH" ? "critical" : "neutral"}>
+            <PriorityDot tone={task.priority === "URGENT" ? "critical" : task.priority === "HIGH" ? "warning" : "neutral"}>
               {labelize(task.priority)}
-            </Badge>
+            </PriorityDot>
             <Badge>{labelize(task.status)}</Badge>
             {isOverdue ? <Badge variant="critical">Overdue</Badge> : null}
           </div>

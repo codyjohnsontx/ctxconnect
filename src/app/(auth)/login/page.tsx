@@ -1,9 +1,15 @@
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import Link from "next/link";
+import { InboxPreview } from "@/components/inbox-preview";
 import { LoginForm } from "@/components/login-form";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { Alert } from "@/components/ui/alert";
 import { getActiveSessionUser, INACTIVE_ACCOUNT_REASON, PASSWORD_CHANGED_REASON } from "@/lib/session";
+
+const PITCH = "Attend reads every conversation a service advisor has and tells them what to do next.";
+const PITCH_DETAIL =
+  "Every thread arrives already read, ranked by risk, with the next action on it. The rest of the store works the same threads, so nothing has to be handed over twice.";
 
 export default async function LoginPage({
   searchParams,
@@ -39,33 +45,42 @@ export default async function LoginPage({
       : null;
 
   return (
-    <main className="grid min-h-dvh bg-page text-text lg:grid-cols-[1fr_460px]">
-      {/* The pitch sits on the raised surface the side nav uses, so the two
-          columns read as one tool rather than a poster beside a form. */}
-      <section className="hidden min-h-dvh flex-col justify-between gap-8 border-r border-border bg-surface-raised p-8 lg:flex">
+    <main className="relative grid min-h-dvh bg-page text-text lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
+      {/* The one place the theme is chosen before sign-in: at the top, out of
+          the way of the form. After sign-in it lives on Settings. */}
+      <div className="absolute top-4 right-4 z-10">
+        <ThemeToggle />
+      </div>
+
+      {/* The pitch, large and on its own, on the raised surface the side nav
+          uses so the two columns read as one tool rather than a poster beside
+          a form. */}
+      <section className="hidden min-h-dvh flex-col justify-between gap-8 border-r border-border bg-surface-raised p-10 lg:flex">
         <Brand />
-        <div className="max-w-xl">
-          <h1 className="text-700 font-semibold tracking-tight">
-            Attend reads every conversation a service advisor has and tells them what to do next.
-          </h1>
-          <p className="mt-3 max-w-lg text-400 text-text-muted">
-            Every thread arrives already read, ranked by risk, with the next action on it. The rest
-            of the store works the same threads, so nothing has to be handed over twice.
-          </p>
+        <div className="max-w-2xl">
+          <h1 className="text-800 font-semibold tracking-tight text-balance xl:text-900">{PITCH}</h1>
+          <p className="mt-6 max-w-lg text-500 text-text-muted">{PITCH_DETAIL}</p>
         </div>
         <div />
       </section>
-      <section className="flex min-h-dvh items-center justify-center p-4">
-        <div className="w-full max-w-sm">
-          <div className="mb-6 lg:hidden">
+
+      {/* The product explaining itself before anyone signs in: a small inbox
+          re-ranking as briefs land, with the way in just under it. The
+          preview is left off a phone so the form stays in reach. Centred with
+          auto margins rather than justify-center, so a column taller than a
+          short screen scrolls instead of losing its top. */}
+      <section className="flex min-h-dvh flex-col items-center px-4 pt-16 pb-6 lg:px-8 lg:pt-12 lg:pb-4">
+        <div className="my-auto flex w-full max-w-sm flex-col gap-5">
+          <div className="flex flex-col gap-4 lg:hidden">
             <Brand nameAs="h1" />
+            <p className="text-500 font-semibold tracking-tight text-balance">{PITCH}</p>
           </div>
-          {notice ? (
-            <Alert variant="info" className="mb-4">
-              {notice}
-            </Alert>
-          ) : null}
-          <div className="rounded-md border border-border bg-surface p-5">
+          <div className="hidden lg:block">
+            <InboxPreview />
+            <p className="sr-only">{PITCH}</p>
+          </div>
+          {notice ? <Alert variant="info">{notice}</Alert> : null}
+          <div className="rounded-lg border border-border bg-surface p-5 shadow-low">
             <h2 className="mb-4 text-500 font-semibold tracking-tight">Sign in</h2>
             <Suspense>
               <LoginForm
@@ -74,7 +89,7 @@ export default async function LoginPage({
               />
             </Suspense>
           </div>
-          <div className="mt-4 flex items-center justify-center gap-3 text-200 text-text-muted">
+          <div className="flex items-center justify-center gap-3 text-200 text-text-muted">
             <Link href="/privacy-policy" className="hover:text-text hover:underline">
               Privacy Policy
             </Link>

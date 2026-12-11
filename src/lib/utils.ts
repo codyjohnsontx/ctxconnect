@@ -4,7 +4,7 @@ import { extendTailwindMerge } from "tailwind-merge";
 const twMerge = extendTailwindMerge({
   extend: {
     theme: {
-      text: ["100", "200", "300", "400", "500", "600", "700"],
+      text: ["100", "200", "300", "400", "500", "600", "700", "800", "900"],
       shadow: ["low", "mid"],
     },
   },
