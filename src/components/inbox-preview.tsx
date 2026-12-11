@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from "react";
 import { Sparkles } from "lucide-react";
 import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import { PriorityDot, type PriorityTone } from "@/components/ui/priority-dot";
-import { useHydrated } from "@/components/use-hydrated";
 import { usePrefersReducedMotion } from "@/components/use-prefers-reduced-motion";
 import {
   PREVIEW_STEPS,
@@ -40,7 +39,6 @@ const tone: Record<PreviewPriority, PriorityTone> = {
  */
 export function InboxPreview() {
   const reduced = usePrefersReducedMotion();
-  const hydrated = useHydrated();
   const [completed, setCompleted] = useState(0);
   const [onScreen, setOnScreen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -68,7 +66,7 @@ export function InboxPreview() {
     return () => window.clearInterval(timer);
   }, [reduced, onScreen]);
 
-  const rows = previewQueueAfter(reduced && hydrated ? PREVIEW_STEPS.length : completed);
+  const rows = previewQueueAfter(reduced ? PREVIEW_STEPS.length : completed);
 
   return (
     <div ref={root} aria-hidden="true" className="overflow-hidden rounded-lg border border-border bg-surface shadow-mid">
