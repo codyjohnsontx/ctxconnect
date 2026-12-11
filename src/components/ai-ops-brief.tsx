@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { BriefText, briefLineCount } from "@/components/brief-text";
-import { ConfirmationTick } from "@/components/confirmation-tick";
+import { TickButtonLabel } from "@/components/confirmation-tick";
 import { Alert } from "@/components/ui/alert";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { PriorityDot, type PriorityTone } from "@/components/ui/priority-dot";
@@ -411,24 +411,16 @@ export function AiOpsBrief({
 
           <div className="flex flex-wrap gap-1">
             <Button onClick={accept} disabled={isPending || Boolean(insight.acceptedAt)} variant="secondary" size="sm">
-              {ticking === "accept" ? (
-                <ConfirmationTick label="Accepted" />
-              ) : (
-                <>
-                  <Check className="size-3.5" />
-                  {insight.acceptedAt ? "Accepted" : "Accept"}
-                </>
-              )}
+              <TickButtonLabel ticking={ticking === "accept"} tickLabel="Accepted">
+                <Check className="size-3.5" />
+                {insight.acceptedAt ? "Accepted" : "Accept"}
+              </TickButtonLabel>
             </Button>
             <Button onClick={copyReply} disabled={isPending || !insight.suggestedReply} variant="secondary" size="sm">
-              {ticking === "copy" ? (
-                <ConfirmationTick label="Copied" />
-              ) : (
-                <>
-                  <Copy className="size-3.5" />
-                  Copy reply
-                </>
-              )}
+              <TickButtonLabel ticking={ticking === "copy"} tickLabel="Copied">
+                <Copy className="size-3.5" />
+                Copy reply
+              </TickButtonLabel>
             </Button>
             <Button onClick={useAsNote} disabled={isPending} variant="secondary" size="sm">
               <StickyNote className="size-3.5" />
