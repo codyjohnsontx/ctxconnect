@@ -167,22 +167,6 @@ export function FirstVisitTour() {
     };
   }, [progress]);
 
-  useEffect(() => {
-    if (progress === TOUR_DONE) {
-      return;
-    }
-
-    function skipOnEscape(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        writeProgress(TOUR_DONE);
-      }
-    }
-
-    window.addEventListener("keydown", skipOnEscape);
-
-    return () => window.removeEventListener("keydown", skipOnEscape);
-  }, [progress]);
-
   if (progress === TOUR_DONE || !placement) {
     return null;
   }
@@ -209,6 +193,11 @@ export function FirstVisitTour() {
       role="dialog"
       aria-labelledby="first-visit-tour-title"
       style={style}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          writeProgress(TOUR_DONE);
+        }
+      }}
       className="fixed z-50 w-auto max-w-[calc(100vw-1rem)] rounded-md border border-border bg-surface p-3 text-text shadow-mid lg:w-72"
     >
       <div className="flex items-start justify-between gap-2">

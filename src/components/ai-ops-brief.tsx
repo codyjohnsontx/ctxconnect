@@ -318,7 +318,7 @@ export function AiOpsBrief({
                 ? `${labelize(insight.suggestedDepartment)}: ${insight.suggestedNextAction}`
                 : insight.suggestedNextAction}
             </BriefField>
-            <BriefField label="Suggested reply" tour="suggested-reply">
+            <BriefField label="Suggested reply" tour={insight.suggestedReply ? "suggested-reply" : undefined}>
               {insight.suggestedReply ?? "No customer reply recommended."}
             </BriefField>
           </dl>
