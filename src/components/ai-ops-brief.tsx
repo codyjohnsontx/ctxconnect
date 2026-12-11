@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useEffect, useRef, useState, useTransition } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState, useTransition } from "react";
 import {
   Check,
   ChevronRight,
@@ -124,9 +124,12 @@ export function AiOpsBrief({
   // the refresh the generation itself asked for brings the newer brief back.
   const [seenInitialId, setSeenInitialId] = useState(initialInsight?.id ?? null);
   // The brief on show, readable from a request that finishes after a re-render.
+  // Kept in a layout effect, which runs in the same commit as the render that
+  // changed the brief: a passive effect waits for paint, and a generation
+  // answer landing in that gap would be judged against a brief no longer shown.
   const shownRef = useRef<AiOpsBriefInsight | null>(insight);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     shownRef.current = insight;
   }, [insight]);
 
@@ -197,20 +200,24 @@ export function AiOpsBrief({
         }
 
         if (payload?.insight) {
+          const arrived = payload.insight;
           const shown = shownRef.current;
 
           // A newer brief adopted while this request ran stays; the server's
           // answer is still refreshed into the row and the panel's next render.
-          if (!mayReplace(payload.insight, shown, requestedFromId)) {
+          // Decided against the brief in state, which is the one on show
+          // whatever the ref has caught up with; the ref only decides whether
+          // the answer reads as an arrival.
+          setInsight((current) => (mayReplace(arrived, current, requestedFromId) ? arrived : current));
+
+          if (!mayReplace(arrived, shown, requestedFromId)) {
             router.refresh();
             return;
           }
 
-          setInsight(payload.insight);
-
           // The effect above clears the staged ids once the new brief is shown.
-          if (payload.insight.id !== shown?.id) {
-            setArrivedId(payload.insight.id);
+          if (arrived.id !== shown?.id) {
+            setArrivedId(arrived.id);
           }
 
           router.refresh();
