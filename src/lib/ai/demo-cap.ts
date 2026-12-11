@@ -79,12 +79,11 @@ export async function remainingDemoBriefQuota(userId: string) {
  * when a new one should be written.
  *
  * A brief that is still current has already read everything in the thread, so
- * writing another would spend the shared hourly allowance on nothing new. Real
- * accounts always generate: they are not sharing a cap with strangers.
+ * writing another would spend the shared hourly allowance on nothing new.
  */
-export function storedBriefToServe<Insight extends { createdAt: Date }>(
-  isDemo: boolean,
-  conversation: { lastMessageAt: Date; aiInsights: Insight[] },
-): Insight | null {
-  return isDemo && hasCurrentBrief(conversation) ? conversation.aiInsights[0] : null;
+export function storedBriefToServe<Insight extends { createdAt: Date }>(conversation: {
+  lastMessageAt: Date;
+  aiInsights: Insight[];
+}): Insight | null {
+  return hasCurrentBrief(conversation) ? conversation.aiInsights[0] : null;
 }

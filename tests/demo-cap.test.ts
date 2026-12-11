@@ -100,24 +100,18 @@ describe("storedBriefToServe", () => {
   it("hands the demo account the stored brief when nothing has been said since it was written", async () => {
     const storedBriefToServe = await loadStoredBriefToServe();
 
-    assert.equal(storedBriefToServe(true, { lastMessageAt, aiInsights: [currentBrief] }), currentBrief);
+    assert.equal(storedBriefToServe({ lastMessageAt, aiInsights: [currentBrief] }), currentBrief);
   });
 
   it("lets the demo account brief a thread the customer has written in since", async () => {
     const storedBriefToServe = await loadStoredBriefToServe();
 
-    assert.equal(storedBriefToServe(true, { lastMessageAt, aiInsights: [earlierBrief] }), null);
+    assert.equal(storedBriefToServe({ lastMessageAt, aiInsights: [earlierBrief] }), null);
   });
 
   it("lets the demo account brief a thread that has never been briefed", async () => {
     const storedBriefToServe = await loadStoredBriefToServe();
 
-    assert.equal(storedBriefToServe(true, { lastMessageAt, aiInsights: [] }), null);
-  });
-
-  it("always generates for a real account, current brief or not", async () => {
-    const storedBriefToServe = await loadStoredBriefToServe();
-
-    assert.equal(storedBriefToServe(false, { lastMessageAt, aiInsights: [currentBrief] }), null);
+    assert.equal(storedBriefToServe({ lastMessageAt, aiInsights: [] }), null);
   });
 });

@@ -47,7 +47,7 @@ export async function POST(request: Request) {
       where: { id: parsed.data.conversationId },
       select: { lastMessageAt: true, aiInsights: { orderBy: { createdAt: "desc" }, take: 1 } },
     });
-    const storedBrief = conversation ? storedBriefToServe(user.isDemo, conversation) : null;
+    const storedBrief = conversation ? storedBriefToServe(conversation) : null;
 
     if (storedBrief) {
       return NextResponse.json({ insight: storedBrief, current: true });
