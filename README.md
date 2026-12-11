@@ -36,7 +36,7 @@ Screens below show the local demo UI, signed in as the service advisor.
 ### Regenerating the screenshots
 
 The images are not produced by a script, so a UI change leaves them quietly
-stale. To recapture them the same way (last done 2026-11-21):
+stale. To recapture them the same way (last done 2026-12-10):
 
 1. Point both `DATABASE_URL` and `DIRECT_URL` at an empty local Postgres, run
    `pnpm prisma:migrate:deploy` and `pnpm prisma:seed` with `SEED_AI_BRIEFS=false`.
@@ -46,7 +46,7 @@ stale. To recapture them the same way (last done 2026-11-21):
    The seed's written briefs are what the screens show; no `OPENAI_API_KEY` is
    needed for the content. Set the
    key to any placeholder value anyway, because the inbox checks only that one is
-   present and otherwise shows a "not configured" banner where `Run pass` belongs.
+   present and otherwise leaves `Run pass` and `Generate new brief` off the screen.
 2. Start `pnpm dev` with `DEMO_USER_EMAIL=service@ctxchat.local`, so `View demo`
    signs in as the seeded service advisor with the demo SMS cap in place, and with
    `NEXTAUTH_URL` set to the URL that server is listening on (`http://localhost:3000`
@@ -54,7 +54,9 @@ stale. To recapture them the same way (last done 2026-11-21):
    another port turns a successful `View demo` into an unreachable page.
 3. In Chrome, emulate a 1440x900 viewport at a device scale factor of 2 (the PNGs
    are 2880x1800) with a light color scheme, and remove the `nextjs-portal`
-   element before capturing so the dev-tools bubble stays out of the frame.
+   element before capturing so the dev-tools bubble stays out of the frame. Set
+   `localStorage["attend-tour"] = "done"` first, or the first-visit tour sits over
+   the queue.
 4. Capture `/login` signed out, then press `View demo` and capture
    `/inbox/<id>` for Renee Whitlock's conversation (the first row in the ranked
    queue) and `/tasks`.
@@ -70,7 +72,7 @@ Keep the filenames, so the links above keep working.
 - `Neon Postgres`
 - `Auth.js` credentials login
 - `Twilio` SMS/MMS route structure
-- `OpenAI` for the AI ops briefs
+- Any OpenAI-compatible chat completions provider for the AI ops briefs (OpenAI by default, Google Gemini for the demo)
 - `node:test` (run through `tsx`) for the test suite
 - `Vercel` for local/preview/production deployment targets
 
@@ -125,8 +127,9 @@ Twilio env:
 
 AI env:
 
-- `OPENAI_API_KEY`
-- `OPENAI_MODEL` defaults to `gpt-4.1-mini` when unset
+- `OPENAI_API_KEY` is the provider's key, whichever provider `OPENAI_BASE_URL` names
+- `OPENAI_BASE_URL` points the brief at any provider that speaks OpenAI's chat completions format, defaults to OpenAI itself when unset or blank. The demo runs on Google Gemini's free tier: `https://generativelanguage.googleapis.com/v1beta/openai/` with an AI Studio key as `OPENAI_API_KEY`
+- `OPENAI_MODEL` defaults to `gpt-4.1-mini` when unset; set it to the provider's model id, such as `gemini-3.8-flash` for Gemini
 - `AI_PASS_MAX_BRIEFS` caps how many conversations one ambient pass will brief, defaults to `12`
 - `SEED_AI_BRIEFS` set to `false` to stop the seed regenerating its briefs through the real model
 
@@ -137,7 +140,7 @@ Dealership env:
 Demo and cron env:
 
 - `DEMO_USER_EMAIL` names the demo account, see `Demo Mode`
-- `DEMO_AI_DAILY_LIMIT` caps how many briefs the demo account can generate per rolling 24h, defaults to `20`. An explicit `0` is honoured and turns live demo AI off; blank, unset, or unparseable falls back to the default rather than to zero
+- `DEMO_AI_HOURLY_LIMIT` caps how many new briefs the demo account can generate per rolling hour, defaults to `5`. Briefs already written are stored and shown without counting against it. An explicit `0` is honoured and turns live demo AI off; blank, unset, or unparseable falls back to the default rather than to zero. It replaced `DEMO_AI_DAILY_LIMIT`, which is no longer read
 - `CRON_SECRET` authorizes the scheduled `GET /api/demo/reseed` and `GET /api/ai/sweep` routes
 - `SEED_PASSWORD` is required before demo data can be seeded in production
 - `NEXT_PUBLIC_TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` gate the `View demo` button; without the secret, verification is skipped outside production and refused in production
@@ -227,8 +230,9 @@ Entry points:
 - `Run pass` in the inbox header, which runs the same pass scoped to the
   conversations the signed-in user can see, and reports what it did.
 
-Each brief is a paid model call. `AI_PASS_MAX_BRIEFS` bounds a single run, and the
-shared demo account is additionally bounded by `DEMO_AI_DAILY_LIMIT`.
+Each brief is a model call, paid unless the provider's free tier covers it.
+`AI_PASS_MAX_BRIEFS` bounds a single run, and the shared demo account is additionally
+bounded by `DEMO_AI_HOURLY_LIMIT`.
 
 `Run pass` is a Server Action, so it runs inside the serverless invocation that
 rendered the page it was clicked on, and its time budget has to cover the same
@@ -252,7 +256,7 @@ invocation budget and the provider timeout rather than typed, so raising
 Still hand-maintained: `INVOCATION_BUDGET_MS` in that file has to match `maxDuration`
 in those four routes.
 
-Known limit: `DEMO_AI_DAILY_LIMIT` is read and then spent, with no reservation in
+Known limit: `DEMO_AI_HOURLY_LIMIT` is read and then spent, with no reservation in
 between, so two people who click `Run pass` on the shared demo account at the same
 moment both see the full remaining quota and both run a full pass. Before the ambient
 pass existed the same race could overspend by one brief; a pass can now overspend by
@@ -263,16 +267,12 @@ clicks to happen at all.
 
 Known limit: the staleness check runs in application code, so picking candidates means
 loading every non-closed conversation that has an inbound message and filtering them
-in memory. That candidate scan is unbounded, and it does not run only on a pass: the
-inbox header's `N of M briefed` line is counted over exactly the same candidate set,
-so the scan also runs on every `/inbox` load, every filter change, and every thread
-open. It is a second query of a shape the inbox already runs, since the conversation
-list itself is loaded unbounded on every render, rather than a new kind of cost. It is
-fine at dealership volume and would need bounding if conversation volume grew
-materially.
+in memory. That candidate scan is unbounded, and it runs on every pass. It is fine at
+dealership volume and would need bounding if conversation volume grew materially.
 
-Without `OPENAI_API_KEY` the pass writes nothing, the inbox says AI is not
-configured, and no brief is ever fabricated.
+Without `OPENAI_API_KEY` the pass writes nothing and no brief is ever fabricated. The
+inbox keeps showing the briefs already written and says nothing about the missing key:
+`Run pass` and `Generate new brief` are simply not offered.
 
 ## Demo Mode
 
@@ -282,6 +282,11 @@ advisor is the product's primary user - the demo has to land inside her work, no
 a manager's dashboard. The demo session lands on `/inbox`.
 
 Leaving `DEMO_USER_EMAIL` unset hides the button and disables the demo provider.
+
+The demo account sees one quiet strip at the top of every screen, `Demo dealership.
+Texts are not sent.`, and nothing else announcing the demo. The strip is only the
+notice: `POST /api/messages/send` refuses the demo account before it reaches any send
+logic, whatever the screen says. New AI briefs are capped by `DEMO_AI_HOURLY_LIMIT`.
 
 Required on deploy: `.env.example` is a template, not configuration. An environment
 deployed before this value changed keeps whatever `DEMO_USER_EMAIL` it was given,

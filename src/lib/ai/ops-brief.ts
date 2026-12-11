@@ -87,7 +87,12 @@ const responseJsonSchema = {
     },
     escalationRecommended: { type: "boolean" },
     escalationReason: { type: ["string", "null"] },
-    suggestedDepartment: { type: ["string", "null"], enum: [...Object.values(Department), null] },
+    // anyOf rather than a nullable string carrying `null` in its enum: Gemini's
+    // schema subset reads `enum` as a list of strings, while both providers
+    // accept a union of an enum and a null.
+    suggestedDepartment: {
+      anyOf: [{ type: "string", enum: Object.values(Department) }, { type: "null" }],
+    },
     suggestedNextAction: { type: "string" },
     suggestedReply: { type: ["string", "null"] },
     suggestedTaskTitle: { type: ["string", "null"] },
@@ -205,6 +210,16 @@ export function isAiOpsBriefConfigured() {
 }
 
 /**
+ * Where the brief is sent. Unset is OpenAI itself; any provider that speaks the
+ * OpenAI chat completions format plugs in here, such as Gemini's
+ * `https://generativelanguage.googleapis.com/v1beta/openai/`. Blank is unset, so
+ * a variable left empty in a dashboard does not point the client at "".
+ */
+export function getAiOpsBriefBaseUrl() {
+  return process.env.OPENAI_BASE_URL?.trim() || undefined;
+}
+
+/**
  * Per-call ceiling on the provider request.
  *
  * The longest a single brief can hold an invocation, which is why
@@ -272,44 +287,37 @@ export async function generateAiOpsBrief(input: AiOpsBriefInput): Promise<AiOpsB
     throw new Error("OPENAI_API_KEY is required to generate an AI ops brief.");
   }
 
-  const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+  const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY, baseURL: getAiOpsBriefBaseUrl() });
   const model = getAiOpsBriefModel();
 
-  const response = await client.responses.create(
+  // Chat completions rather than the Responses API, because it is the format
+  // every OpenAI-compatible provider implements; the json_schema response
+  // format is the structured-output form Gemini's compatibility layer accepts.
+  const completion = await client.chat.completions.create(
     {
       model,
-      input: [
+      messages: [
         {
           role: "system",
           content: [
-            {
-              type: "input_text",
-              text: [
-                "You are an operations assistant for a motorcycle dealership service advisor.",
-                "Use only facts present in the supplied conversation context.",
-                "Do not invent facts, promised actions, staff contact, customer contact, or outcomes.",
-                "Do not claim the customer was contacted unless a message shows it.",
-                "If the customer's smsConsent is not GRANTED, suggestedReply must be null and suggestedNextAction must not recommend SMS.",
-                "Treat failed messages, SLA misses, urgent priority, high priority, and overdue follow-ups as risk signals.",
-                "Keep recommendations operational, specific, and human-approved.",
-                "Return structured output only.",
-              ].join(" "),
-            },
-          ],
+            "You are an operations assistant for a motorcycle dealership service advisor.",
+            "Use only facts present in the supplied conversation context.",
+            "Do not invent facts, promised actions, staff contact, customer contact, or outcomes.",
+            "Do not claim the customer was contacted unless a message shows it.",
+            "If the customer's smsConsent is not GRANTED, suggestedReply must be null and suggestedNextAction must not recommend SMS.",
+            "Treat failed messages, SLA misses, urgent priority, high priority, and overdue follow-ups as risk signals.",
+            "Keep recommendations operational, specific, and human-approved.",
+            "Return structured output only.",
+          ].join(" "),
         },
         {
           role: "user",
-          content: [
-            {
-              type: "input_text",
-              text: JSON.stringify(normalizeInput(input), null, 2),
-            },
-          ],
+          content: JSON.stringify(normalizeInput(input), null, 2),
         },
       ],
-      text: {
-        format: {
-          type: "json_schema",
+      response_format: {
+        type: "json_schema",
+        json_schema: {
           name: "ai_ops_brief",
           strict: true,
           schema: responseJsonSchema,
@@ -319,10 +327,10 @@ export async function generateAiOpsBrief(input: AiOpsBriefInput): Promise<AiOpsB
     { timeout: AI_BRIEF_TIMEOUT_MS },
   );
 
-  const outputText = response.output_text;
+  const outputText = completion.choices[0]?.message?.content;
 
   if (!outputText) {
-    throw new Error("OpenAI returned an empty AI ops brief.");
+    throw new Error("The AI provider returned an empty AI ops brief.");
   }
 
   // The model sometimes returns "" where the schema expects null; don't

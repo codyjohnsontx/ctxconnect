@@ -1559,11 +1559,11 @@ export async function runAiBriefPass(): Promise<string> {
     const { remaining } = await remainingDemoBriefQuota(user.id);
 
     if (remaining <= 0) {
-      return "Demo limit reached: live AI briefs are capped for the shared demo and reset within 24 hours.";
+      return "Demo limit reached: the shared demo writes a few new briefs an hour. Try again later.";
     }
 
     // Both bounds apply: the per-run ceiling still holds for the demo account,
-    // the daily quota only tightens it further.
+    // the hourly quota only tightens it further.
     maxBriefs = Math.min(remaining, maxBriefsPerPass());
   }
 

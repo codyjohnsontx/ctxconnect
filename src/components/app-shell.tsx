@@ -33,6 +33,7 @@ type AppShellProps = {
     id: string;
     name?: string | null;
     role: string;
+    isDemo?: boolean;
   };
   shellData: ShellData;
 };
@@ -139,7 +140,24 @@ export function AppShell({ children, user, shellData }: AppShellProps) {
         </div>
       </aside>
 
-      <main className="min-h-dvh pb-16 lg:pl-(--layout-nav-width) lg:pb-0">{children}</main>
+      {/* The demo says what it is once, quietly, at the top of every screen,
+          instead of a notice on each surface it changes. Its height is a
+          variable because the inbox fills the viewport exactly and has to
+          leave room for it. Texts are refused by the send route whatever
+          this says; the strip only tells the visitor so. */}
+      <main
+        className={cn(
+          "min-h-dvh pb-16 lg:pl-(--layout-nav-width) lg:pb-0",
+          user.isDemo && "[--demo-strip:1.75rem]",
+        )}
+      >
+        {user.isDemo ? (
+          <p className="flex h-(--demo-strip) items-center justify-center border-b border-border bg-surface-raised px-4 text-200 text-text-muted">
+            Demo dealership. Texts are not sent.
+          </p>
+        ) : null}
+        {children}
+      </main>
 
       {/* One equal column per cell, however many the role is shown. */}
       <nav className="fixed inset-x-0 bottom-0 z-40 grid h-14 auto-cols-fr grid-flow-col border-t border-border bg-surface lg:hidden">

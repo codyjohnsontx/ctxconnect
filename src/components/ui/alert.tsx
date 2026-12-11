@@ -35,7 +35,7 @@ type AlertProps = Omit<HTMLAttributes<HTMLDivElement>, "title"> & {
 };
 
 /**
- * A notice that stays on the page: a hand-off, demo mode, a failed send. The
+ * A notice that stays on the page: a hand-off, a blocked send, a failed send. The
  * tone names what happened, the left edge carries it, and the text stays the
  * page's own colour so the notice reads as a sentence rather than a banner.
  */

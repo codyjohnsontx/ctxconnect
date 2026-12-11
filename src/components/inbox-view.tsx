@@ -1,16 +1,18 @@
 import Link from "next/link";
 import { formatDistanceToNow } from "date-fns";
-import { AlertTriangle, ArrowLeft, ChevronRight, Clock3, MessageCircle, Search, Sparkles, StickyNote } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Clock3, MessageCircle, Search, Sparkles, StickyNote } from "lucide-react";
 import { addInternalNote, createTask, markConversationUnread, updateTaskStatus } from "@/app/actions";
 import { AiOpsBrief } from "@/components/ai-ops-brief";
 import { ConsentBadge } from "@/components/consent-badge";
 import { ConversationControls } from "@/components/conversation-controls";
 import { CustomerProfile } from "@/components/customer-profile";
+import { FirstVisitTour } from "@/components/first-visit-tour";
 import { FollowUpDueDate } from "@/components/follow-up-due-date";
+import { InboxFiltersPopover } from "@/components/inbox-filters-popover";
 import { MarkReadOnOpen } from "@/components/mark-read-on-open";
 import { MessageComposer } from "@/components/message-composer";
-import { QueueStatus } from "@/components/queue-status";
 import { RescheduleFollowUp } from "@/components/reschedule-follow-up";
+import { RunBriefPass } from "@/components/run-brief-pass";
 import { ThreadMessages } from "@/components/thread-messages";
 import { Alert } from "@/components/ui/alert";
 import { Badge, type BadgeVariant } from "@/components/ui/badge";
@@ -64,6 +66,15 @@ const authorTone: Record<PreviewAuthor, string> = {
 const aiRiskTone: Record<Priority, BadgeVariant> = {
   LOW: "success",
   NORMAL: "info",
+  HIGH: "warning",
+  URGENT: "critical",
+};
+
+// The rank staff set, on a row the AI is not currently rating. Ordinary ranks
+// stay neutral so that colour on a row still means something needs her.
+const priorityTone: Record<Priority, BadgeVariant> = {
+  LOW: "neutral",
+  NORMAL: "neutral",
   HIGH: "warning",
   URGENT: "critical",
 };
@@ -126,7 +137,7 @@ export function InboxView({
   tags,
   templates,
   dealershipSettings,
-  queueStatus,
+  aiConfigured,
   search,
   searchParams,
   isDemo,
@@ -184,28 +195,27 @@ export function InboxView({
   }));
   const activeFilterCount = countActiveFilters(searchParams);
   const clearFiltersTarget = clearFiltersHref(searchParams, selectedConversation?.id);
-  // Remounts the controls whenever the URL's filters change. They are
-  // uncontrolled, so React reuses the existing DOM nodes across a same-page
-  // navigation and `defaultValue` and `defaultChecked` would keep showing the
-  // filters she just left - including the fold, which would stay shut over a
-  // queue that is now narrowed, or hang open after Clear filters.
+  const inboxHeading = <h1 className="text-600 font-semibold tracking-tight">Inbox</h1>;
   const filterControlsKey = INBOX_FILTER_KEYS.map((key) => searchParams[key] ?? "").join("|");
   // The thread is rendered oldest message first, so its newest is the last one.
   const latestMessage = selectedConversation?.messages.at(-1) ?? null;
 
+  // Exactly the space between the demo strip and the phone's bottom bar (4rem,
+  // the shell's own padding for it), so neither the page nor the strip scrolls:
+  // the queue and the thread scroll inside it.
   return (
-    <div className="grid h-dvh min-h-0 grid-rows-[minmax(0,1fr)] lg:grid-cols-[var(--layout-queue-width)_minmax(0,1fr)] lg:grid-rows-1">
+    <div className="grid h-[calc(100dvh-var(--demo-strip,0px)-4rem)] min-h-0 lg:h-[calc(100dvh-var(--demo-strip,0px))] grid-rows-[minmax(0,1fr)] lg:grid-cols-[var(--layout-queue-width)_minmax(0,1fr)] lg:grid-rows-1">
       <section className={cn("min-h-0 flex-col border-r border-border bg-surface", selectedConversation ? "hidden lg:flex" : "flex")}>
         <div className="relative z-10 flex shrink-0 flex-col gap-2 border-b border-border bg-surface px-4 py-3">
-          <div className="flex items-baseline justify-between gap-2">
-            <h1 className="text-600 font-semibold tracking-tight">Inbox</h1>
-            <Badge variant="info">Shared</Badge>
-          </div>
-          <p className="text-text-muted">
-            {searchTerm
-              ? `${conversations.length} ${conversations.length === 1 ? "match" : "matches"} for “${searchTerm}”`
-              : `${conversations.length} conversations, ranked by what the AI flagged`}
-          </p>
+          {/* No status lines under the heading: the order of the queue is the
+              status. What the pass has covered is the pass's business, and it
+              reports that itself when someone runs it. */}
+          {aiConfigured ? <RunBriefPass heading={inboxHeading} /> : inboxHeading}
+          {searchTerm ? (
+            <p className="text-text-muted">
+              {`${conversations.length} ${conversations.length === 1 ? "match" : "matches"} for “${searchTerm}”`}
+            </p>
+          ) : null}
           {/* Set by a save that moved a thread out of this advisor's reach.
               Without it the save silently swaps her open conversation for a bare
               404, which reads like the app lost her place. It says which of the
@@ -219,16 +229,16 @@ export function InboxView({
                 : "That conversation was taken off you. It has left your inbox."}
             </Alert>
           ) : null}
-          <QueueStatus status={queueStatus} />
-          {/* Above the filters rather than among them: a customer on the phone
-              is the one moment the advisor cannot scroll a queue, and the
-              filters cannot narrow to a person at all. */}
-          <div>
-            {/* Keyed by the term for the same reason the controls below are:
+          {/* The search leads, because a customer on the phone is the one
+              moment the advisor cannot scroll a queue, and the filters cannot
+              narrow to a person at all. Everything else that narrows the queue
+              waits behind one button beside it. */}
+          <div className="flex items-start gap-2">
+            {/* Keyed by the term for the same reason the filter panel is keyed:
                 the box is uncontrolled, so across a same-page navigation React
                 would keep showing the term she has just cleared. Enter submits
                 it; the glyph says what the box is for. */}
-            <form key={`search-${searchTerm}`} className="relative" action="/inbox">
+            <form key={`search-${searchTerm}`} className="relative min-w-0 flex-1" action="/inbox">
               {/* The filters she already set survive a search, the same way the
                   search survives pressing Filter. */}
               {INBOX_FILTER_KEYS.map((key) =>
@@ -244,114 +254,96 @@ export function InboxView({
                 type="search"
                 name="q"
                 defaultValue={searchTerm}
-                placeholder="Search name, phone, or text"
+                placeholder="Name, phone, or text"
                 aria-label="Search conversations"
                 className="pl-8"
               />
             </form>
-            {searchTerm ? (
-              <div className="mt-1 flex justify-end">
+            {/* Remounted whenever the URL's filters change. The controls are
+                uncontrolled, so React would otherwise reuse the existing DOM
+                nodes across a same-page navigation and `defaultValue` and
+                `defaultChecked` would keep showing the filters she just left. */}
+            <InboxFiltersPopover key={filterControlsKey} activeCount={activeFilterCount}>
+              <form className="flex flex-col gap-2" action="/inbox">
+                {/* Same reason the search carries the filters: filtering while a
+                    search is in effect must narrow those results, not abandon the
+                    customer she was looking for. */}
+                {searchTerm ? <input type="hidden" name="q" value={searchTerm} /> : null}
+                <Select name="department" defaultValue={searchParams.department ?? ""} aria-label="Department filter">
+                  <option value="">All departments</option>
+                  {departments.map((department) => (
+                    <option key={department} value={department}>
+                      {labelize(department)}
+                    </option>
+                  ))}
+                </Select>
+                <Select name="status" defaultValue={searchParams.status ?? ""} aria-label="Status filter">
+                  <option value="">All statuses</option>
+                  {statuses.map((status) => (
+                    <option key={status} value={status}>
+                      {labelize(status)}
+                    </option>
+                  ))}
+                </Select>
+                <Select name="assigned" defaultValue={searchParams.assigned ?? ""} aria-label="Assignee filter">
+                  <option value="">Anyone</option>
+                  <option value="unassigned">Unassigned</option>
+                  {users.map((user) => (
+                    <option key={user.id} value={user.id}>
+                      {user.name}
+                    </option>
+                  ))}
+                </Select>
+                <Select name="tag" defaultValue={searchParams.tag ?? ""} aria-label="Tag filter">
+                  <option value="">Any tag</option>
+                  {tags.map((tag) => (
+                    <option key={tag.id} value={tag.id}>
+                      {tag.name}
+                    </option>
+                  ))}
+                </Select>
+                <div className="flex flex-wrap gap-x-3 gap-y-2">
+                  <Checkbox name="unread" value="true" defaultChecked={searchParams.unread === "true"} label="Unread" />
+                  <Checkbox name="failed" value="true" defaultChecked={searchParams.failed === "true"} label="Failed" />
+                  <Checkbox
+                    name="needsAction"
+                    value="true"
+                    defaultChecked={searchParams.needsAction === "true"}
+                    label="Needs action"
+                  />
+                </div>
+                <Button type="submit" variant="secondary">
+                  Apply filters
+                </Button>
+              </form>
+            </InboxFiltersPopover>
+          </div>
+          {/* The ways back out sit under the row, not inside the panel: with the
+              controls out of sight, a narrowed queue has to say so where she
+              is looking. Clear filters only shows while the filters left
+              something to look at - a queue filtered to nothing carries its own
+              way out in the empty state just below, and two of them together
+              read as two different exits. */}
+          {searchTerm || (activeFilterCount > 0 && conversations.length > 0) ? (
+            <div className="flex justify-end gap-3">
+              {searchTerm ? (
                 <Link href={clearSearchTarget} className={linkClass}>
                   Clear search
                 </Link>
-              </div>
-            ) : null}
-          </div>
-          {/* On a phone the ranked queue is what she opened the app for, and the
-              controls that narrow it were pushing the first row most of the way
-              down the screen, so below `lg` they fold away behind their own
-              summary. The wide layout has a rail with room for both and is left
-              as it was.
-
-              A checkbox rather than <details>: only CSS can collapse the same
-              markup at one breakpoint and leave it open at the other, and no
-              author style can reopen a closed <details>. It starts open whenever
-              a filter is in effect, so a narrowed queue always shows what
-              narrowed it. The checkbox is hidden rather than merely off-screen
-              from `lg` up, so the wide layout does not offer assistive
-              technology a control for a fold it does not have. */}
-          <input
-            key={filterControlsKey}
-            id="inbox-filters-toggle"
-            aria-controls="inbox-filters"
-            type="checkbox"
-            className="peer sr-only lg:hidden"
-            defaultChecked={activeFilterCount > 0}
-          />
-          <label
-            htmlFor="inbox-filters-toggle"
-            className="flex h-7 cursor-pointer items-center gap-1 text-text-muted peer-checked:[&>svg]:rotate-90 lg:hidden"
-          >
-            <ChevronRight className="size-4 shrink-0 transition-transform" />
-            Filters
-            {activeFilterCount > 0 ? <Badge variant="accent">{activeFilterCount} active</Badge> : null}
-          </label>
-          <div id="inbox-filters" className="hidden peer-checked:block lg:block">
-            <form key={filterControlsKey} className="grid grid-cols-2 gap-2" action="/inbox">
-              {/* Same reason the search carries the filters: filtering while a
-                  search is in effect must narrow those results, not abandon the
-                  customer she was looking for. */}
-              {searchTerm ? <input type="hidden" name="q" value={searchTerm} /> : null}
-              <Select name="department" defaultValue={searchParams.department ?? ""} aria-label="Department filter">
-                <option value="">All departments</option>
-                {departments.map((department) => (
-                  <option key={department} value={department}>
-                    {labelize(department)}
-                  </option>
-                ))}
-              </Select>
-              <Select name="status" defaultValue={searchParams.status ?? ""} aria-label="Status filter">
-                <option value="">All statuses</option>
-                {statuses.map((status) => (
-                  <option key={status} value={status}>
-                    {labelize(status)}
-                  </option>
-                ))}
-              </Select>
-              <Select name="assigned" defaultValue={searchParams.assigned ?? ""} aria-label="Assignee filter">
-                <option value="">Anyone</option>
-                <option value="unassigned">Unassigned</option>
-                {users.map((user) => (
-                  <option key={user.id} value={user.id}>
-                    {user.name}
-                  </option>
-                ))}
-              </Select>
-              <Select name="tag" defaultValue={searchParams.tag ?? ""} aria-label="Tag filter">
-                <option value="">Any tag</option>
-                {tags.map((tag) => (
-                  <option key={tag.id} value={tag.id}>
-                    {tag.name}
-                  </option>
-                ))}
-              </Select>
-              <Checkbox name="unread" value="true" defaultChecked={searchParams.unread === "true"} label="Unread" />
-              <Checkbox name="failed" value="true" defaultChecked={searchParams.failed === "true"} label="Failed" />
-              <Checkbox
-                name="needsAction"
-                value="true"
-                defaultChecked={searchParams.needsAction === "true"}
-                label="Needs action"
-              />
-              <Button type="submit" variant="secondary">
-                Filter
-              </Button>
-            </form>
-            {/* Only when the filters left something to look at. A queue filtered
-                to nothing carries its own way out in the empty state a few
-                pixels below, and two of them together read as two different
-                exits. */}
-            {activeFilterCount > 0 && conversations.length > 0 ? (
-              <div className="mt-2 flex justify-end">
+              ) : null}
+              {activeFilterCount > 0 && conversations.length > 0 ? (
                 <Link href={clearFiltersTarget} className={linkClass}>
-                  Clear filters
+                  Clear {activeFilterCount === 1 ? "filter" : `${activeFilterCount} filters`}
                 </Link>
-              </div>
-            ) : null}
-          </div>
+              ) : null}
+            </div>
+          ) : null}
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto pb-16 lg:pb-0">
+        {/* Relative so the rows' screen-reader-only labels, which are
+            absolutely positioned, scroll with the queue instead of stretching
+            the page past the phone's bottom bar. */}
+        <div className="relative min-h-0 flex-1 overflow-y-auto" data-tour="queue">
           {conversations.length === 0 ? (
             <div className="p-6 text-text-muted">
               {searchTerm ? (
@@ -397,13 +389,12 @@ export function InboxView({
               // the customer's voice is what a row is read as by default, and
               // her name is already in bold on the line above.
               const previewAuthor = previewAttribution(lastMessage, currentUser.id);
-              const hasOpenTask = conversation.tasks.length > 0;
               const selected = selectedConversation?.id === conversation.id;
               const insight = conversation.aiInsights[0];
-              // The freshness rule the header counter uses, read from the one
+              // The freshness rule the brief panel uses, read from the one
               // place that defines it. A row that presented a brief older than
               // the thread's newest message as the current read would contradict
-              // the counter that already excluded it.
+              // the panel that marks the same brief as earlier.
               const briefIsCurrent = hasCurrentBrief(conversation);
 
               return (
@@ -412,6 +403,7 @@ export function InboxView({
                 <Link
                   key={conversation.id}
                   href={buildHref(conversation.id, searchParams)}
+                  data-tour-row
                   className={cn(
                     "block border-b border-l-2 border-border border-l-transparent px-4 py-3 transition-colors hover:bg-surface-raised",
                     selected && "border-l-accent bg-accent-surface hover:bg-accent-surface",
@@ -472,50 +464,38 @@ export function InboxView({
                       </span>
                     </p>
                   ) : null}
+                  {/* Two tags at most, always in the same two places: how much
+                      the thread matters, then the one state it is in. Department,
+                      tags and follow-ups are in the thread, where there is room
+                      to read them. */}
                   <div className="mt-2 flex flex-wrap items-center gap-1">
-                    {insight ? (
-                      insight.dismissedAt ? (
-                        <Badge>Dismissed</Badge>
-                      ) : (
-                        <Badge variant={briefIsCurrent ? aiRiskTone[insight.riskLevel] : "neutral"}>
-                          <Sparkles className="size-3" aria-hidden="true" />
-                          {briefIsCurrent
-                            ? labelize(insight.riskLevel)
-                            : `${labelize(insight.riskLevel)} · earlier brief`}
-                        </Badge>
-                      )
+                    {insight && !insight.dismissedAt ? (
+                      <Badge variant={briefIsCurrent ? aiRiskTone[insight.riskLevel] : "neutral"}>
+                        <Sparkles className="size-3" aria-hidden="true" />
+                        {briefIsCurrent
+                          ? labelize(insight.riskLevel)
+                          : `${labelize(insight.riskLevel)} · earlier brief`}
+                      </Badge>
                     ) : (
-                      <Badge>Not briefed</Badge>
+                      // No current opinion from the AI, so the rank on the row is
+                      // what staff set. Dismissing the AI's opinion must not erase
+                      // the human's.
+                      <Badge variant={priorityTone[conversation.priority]}>
+                        {conversation.priority === Priority.HIGH || conversation.priority === Priority.URGENT ? (
+                          <AlertTriangle className="size-3" aria-hidden="true" />
+                        ) : null}
+                        {labelize(conversation.priority)}
+                      </Badge>
                     )}
+                    {/* Escalation is the strongest thing the brief can say, so it
+                        takes the status slot while the brief stands behind it. */}
                     {insight?.escalationRecommended && !insight.dismissedAt ? (
                       <Badge variant={briefIsCurrent ? "critical" : "neutral"}>
                         {briefIsCurrent ? "Escalate" : "Escalate · earlier brief"}
                       </Badge>
-                    ) : null}
-                    <Badge>{labelize(conversation.department)}</Badge>
-                    <Badge variant={statusTone[conversation.status]}>{labelize(conversation.status)}</Badge>
-                    {/* The staff-set priority is only worth a badge where the AI is not
-                        currently rating the thread; otherwise the two say the same word
-                        twice. A dismissed brief counts as not rating it: dismissing the
-                        AI's opinion must not erase the human's. */}
-                    {(!insight || insight.dismissedAt) &&
-                    (conversation.priority === Priority.HIGH || conversation.priority === Priority.URGENT) ? (
-                      <Badge variant="critical">
-                        <AlertTriangle className="size-3" aria-hidden="true" />
-                        {labelize(conversation.priority)}
-                      </Badge>
-                    ) : null}
-                    {hasOpenTask ? (
-                      <Badge variant="warning">
-                        <Clock3 className="size-3" aria-hidden="true" />
-                        Follow-up
-                      </Badge>
-                    ) : null}
-                    {/* A tag is a label, not a status, so it takes the neutral
-                        badge rather than a colour of its own. */}
-                    {conversation.tags.map(({ tag }) => (
-                      <Badge key={tag.id}>{tag.name}</Badge>
-                    ))}
+                    ) : (
+                      <Badge variant={statusTone[conversation.status]}>{labelize(conversation.status)}</Badge>
+                    )}
                   </div>
                 </Link>
               );
@@ -525,7 +505,7 @@ export function InboxView({
       </section>
 
       {selectedConversation ? (
-        <section className="flex min-h-0 flex-col overflow-y-auto pb-16 lg:grid lg:grid-cols-[minmax(0,1fr)_var(--layout-panel-width)] lg:overflow-hidden lg:pb-0">
+        <section className="flex min-h-0 flex-col overflow-y-auto lg:grid lg:grid-cols-[minmax(0,1fr)_var(--layout-panel-width)] lg:overflow-hidden">
           {/* The conversation and the box she answers it in, as one panel: on a
               phone it is what the page scrolls to, so both land on screen
               together. See components/thread-messages.tsx. */}
@@ -552,9 +532,27 @@ export function InboxView({
                 )}
                 <h2 className="truncate text-500 font-semibold tracking-tight">{selectedConversation.customer.name}</h2>
                 <p className="text-text-muted [contain:inline-size]">
-                  {selectedConversation.subject ?? labelize(selectedConversation.department)} ·{" "}
+                  {/* The department is a badge just below, so a thread with no
+                      subject does not repeat it here. */}
+                  {selectedConversation.subject ? `${selectedConversation.subject} · ` : null}
                   <span className="whitespace-nowrap">{formatPhone(selectedConversation.customer.phone)}</span>
                 </p>
+                {/* What the queue row leaves out to stay at two tags. */}
+                <div className="mt-1 flex flex-wrap items-center gap-1">
+                  <Badge>{labelize(selectedConversation.department)}</Badge>
+                  <Badge variant={statusTone[selectedConversation.status]}>{labelize(selectedConversation.status)}</Badge>
+                  {selectedConversation.tasks.length > 0 ? (
+                    <Badge variant="warning">
+                      <Clock3 className="size-3" aria-hidden="true" />
+                      Follow-up
+                    </Badge>
+                  ) : null}
+                  {/* A tag is a label, not a status, so it takes the neutral
+                      badge rather than a colour of its own. */}
+                  {selectedConversation.tags.map(({ tag }) => (
+                    <Badge key={tag.id}>{tag.name}</Badge>
+                  ))}
+                </div>
               </div>
               <div className="ml-auto flex shrink-0 flex-col items-end gap-2">
                 <ConsentBadge consent={describeConsent(cachedConsentState(selectedConversation.customer))} />
@@ -691,6 +689,7 @@ export function InboxView({
                 initialInsight={selectedConversation.aiInsights[0] ?? null}
                 openFollowUps={openFollowUps}
                 briefIsCurrent={selectedBriefIsCurrent}
+                aiConfigured={aiConfigured}
               />
             </section>
 
@@ -866,6 +865,7 @@ export function InboxView({
           </div>
         </section>
       )}
+      <FirstVisitTour />
     </div>
   );
 }
