@@ -224,5 +224,6 @@ the thread after on a 390px phone in both themes, Settings for the advisor, and 
 recordings - `login-preview.gif`, one loop of the login preview, and
 `rerank-and-brief.gif`, `Generate new brief` on a thread with the row sliding up the
 queue as the brief writes itself in. The recordings were made against a freshly seeded
-demo and a local stand-in AI provider whose scripted brief matches the thread it was
-recorded on, so the brief text in them is illustrative rather than model output.
+demo and a local stand-in AI provider whose one scripted brief was only ever generated
+on the thread being recorded, so the brief text in them is illustrative rather than
+model output.
