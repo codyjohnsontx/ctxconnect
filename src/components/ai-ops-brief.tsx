@@ -138,11 +138,13 @@ export function AiOpsBrief({
 
           // A new brief invalidates any insight attribution staged in the
           // note / follow-up forms; clear it so stale IDs cannot be submitted.
-          for (const selector of ["input[data-ai-note-insight]", "input[data-ai-follow-up-insight]"]) {
-            const staged = document.querySelector<HTMLInputElement>(selector);
+          if (payload.insight.id !== insight?.id) {
+            for (const selector of ["input[data-ai-note-insight]", "input[data-ai-follow-up-insight]"]) {
+              const staged = document.querySelector<HTMLInputElement>(selector);
 
-            if (staged) {
-              staged.value = "";
+              if (staged) {
+                staged.value = "";
+              }
             }
           }
 
