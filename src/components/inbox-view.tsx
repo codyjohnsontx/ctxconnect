@@ -329,8 +329,10 @@ export function InboxView({
 
         {/* Relative so the rows' screen-reader-only labels, which are
             absolutely positioned, scroll with the queue instead of stretching
-            the page past the phone's bottom bar. */}
-        <div className="relative min-h-0 flex-1 overflow-y-auto" data-tour="queue">
+            the page past the phone's bottom bar. The list itself is the scroll
+            box, so the rows' motion is measured through it: see
+            components/queue-motion.tsx. */}
+        <QueueList className="relative min-h-0 flex-1 overflow-y-auto">
           {conversations.length === 0 ? (
             <div className="p-6 text-text-muted">
               {searchTerm ? (
@@ -363,7 +365,7 @@ export function InboxView({
             // Each row keeps its conversation id as its key across a refresh,
             // which is what lets a re-ranked row slide to its new place
             // rather than appear there. See components/queue-motion.tsx.
-            <QueueList>
+            <>
               {conversations.map((conversation) => {
                 // The newest message somebody's voice is in: the query loads
                 // one message and leaves out the notes Attend wrote itself, so
@@ -482,9 +484,9 @@ export function InboxView({
                   </QueueRow>
                 );
               })}
-            </QueueList>
+            </>
           )}
-        </div>
+        </QueueList>
       </section>
 
       {selectedConversation ? (

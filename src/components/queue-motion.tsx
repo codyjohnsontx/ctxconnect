@@ -13,8 +13,15 @@ import { REORDER_SECONDS, transitionFor } from "@/lib/motion";
  * Motion can measure where a row was and slide it to where it is now instead
  * of letting it appear there. A row that keeps its place does not move.
  */
-export function QueueList({ children }: { children: ReactNode }) {
-  return <LayoutGroup>{children}</LayoutGroup>;
+export function QueueList({ className, children }: { className?: string; children: ReactNode }) {
+  // The list is the element that scrolls, and it says so: Motion measures a
+  // row's old and new place through this box, and without `layoutScroll` a
+  // re-rank while the queue is scrolled would slide rows from the wrong spot.
+  return (
+    <motion.div layoutScroll className={className} data-tour="queue">
+      <LayoutGroup>{children}</LayoutGroup>
+    </motion.div>
+  );
 }
 
 export function QueueRow({ children }: { children: ReactNode }) {

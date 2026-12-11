@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useEffect, useState, useTransition } from "react";
+import { type ReactNode, useEffect, useRef, useState, useTransition } from "react";
 import {
   Check,
   ChevronRight,
@@ -39,9 +39,35 @@ type AiOpsBriefInsight = {
   suggestedReply: string | null;
   suggestedTaskTitle: string | null;
   confidence: number;
+  /** When the brief was written; the server row carries it, and a stand-in may not. */
+  createdAt?: string | Date | null;
   acceptedAt?: string | Date | null;
   dismissedAt?: string | Date | null;
 };
+
+/**
+ * Whether a brief that has just come back may take the place of the one on
+ * show. A pass can save a newer brief while a generation request is in
+ * flight; the panel adopts that newer one from the server render, and the
+ * earlier request's answer then arrives late. Decided on the server's own
+ * clock when both briefs carry it, and otherwise only against the brief the
+ * request was made from, so a late answer never drops a newer brief.
+ */
+function mayReplace(
+  arrived: AiOpsBriefInsight,
+  shown: AiOpsBriefInsight | null,
+  requestedFromId: string | null,
+) {
+  if (!shown || shown.id === arrived.id) {
+    return true;
+  }
+
+  if (arrived.createdAt && shown.createdAt) {
+    return new Date(arrived.createdAt).getTime() >= new Date(shown.createdAt).getTime();
+  }
+
+  return shown.id === requestedFromId;
+}
 
 type OpenFollowUp = {
   id: string;
@@ -117,6 +143,12 @@ export function AiOpsBrief({
   // render then hands down a brief this panel has never seen. Adopt it as an
   // arrival rather than keeping the older one until the thread is reopened.
   const [seenInitialId, setSeenInitialId] = useState(initialInsight?.id ?? null);
+  // The brief on show, readable from a request that finishes after a re-render.
+  const shownRef = useRef<AiOpsBriefInsight | null>(insight);
+
+  useEffect(() => {
+    shownRef.current = insight;
+  }, [insight]);
 
   if ((initialInsight?.id ?? null) !== seenInitialId) {
     setSeenInitialId(initialInsight?.id ?? null);
@@ -159,6 +191,7 @@ export function AiOpsBrief({
   const trackedFollowUp = findMatchingFollowUp(insight?.suggestedTaskTitle, openFollowUps);
 
   async function generateBrief() {
+    const requestedFromId = insight?.id ?? null;
     setError(null);
     setNotice(null);
     startTransition(async () => {
@@ -184,10 +217,19 @@ export function AiOpsBrief({
         }
 
         if (payload?.insight) {
+          const shown = shownRef.current;
+
+          // A newer brief adopted while this request ran stays; the server's
+          // answer is still refreshed into the row and the panel's next render.
+          if (!mayReplace(payload.insight, shown, requestedFromId)) {
+            router.refresh();
+            return;
+          }
+
           setInsight(payload.insight);
 
           // The effect above clears the staged ids once the new brief is shown.
-          if (payload.insight.id !== insight?.id) {
+          if (payload.insight.id !== shown?.id) {
             setArrivedId(payload.insight.id);
           }
 
