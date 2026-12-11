@@ -151,15 +151,42 @@ describe("createTourProgressStore", () => {
     assert.equal(createTourProgressStore(storage).read(), TOUR_DONE);
   });
 
-  it("picks up a value another tab stored once refreshed", () => {
+  it("sees another tab finish the tour without being told", () => {
+    // The page store outlives the component that listens for storage events,
+    // so a tab that was elsewhere when the other one finished never hears it.
     const { storage, values } = fakeStorage();
     const store = createTourProgressStore(storage);
 
     store.write(1);
     values.set(TOUR_STORAGE_KEY, TOUR_DONE);
-    assert.equal(store.read(), 1, "the in-memory copy stands until told otherwise");
+    assert.equal(store.read(), TOUR_DONE);
+  });
+
+  it("keeps a refused write until refreshed, then reads storage again", () => {
+    const writes = { fail: true };
+    const values = new Map<string, string>();
+    const store = createTourProgressStore(() => ({
+      getItem: (key) => values.get(key) ?? null,
+      setItem: (key, value) => {
+        if (writes.fail) {
+          throw new Error("QuotaExceededError: storage is full");
+        }
+        values.set(key, value);
+      },
+    }));
+
+    store.write(2);
+    values.set(TOUR_STORAGE_KEY, "1");
+    assert.equal(store.read(), 2, "the refused write stands in for storage");
 
     store.refresh();
-    assert.equal(store.read(), TOUR_DONE);
+    assert.equal(store.read(), 1);
+
+    // A write storage accepts drops the stand-in.
+    store.write(2);
+    writes.fail = false;
+    store.write(TOUR_DONE);
+    values.set(TOUR_STORAGE_KEY, "0");
+    assert.equal(store.read(), 0);
   });
 });

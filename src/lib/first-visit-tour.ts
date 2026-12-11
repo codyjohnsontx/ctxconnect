@@ -60,7 +60,7 @@ export type TourStorage = Pick<Storage, "getItem" | "setItem">;
 export type TourProgressStore = {
   read(): TourProgress;
   write(progress: TourProgress): void;
-  /** Drops the in-memory copy, for when another tab changed what is stored. */
+  /** Drops any stand-in for a refused write, for when another tab changed what is stored. */
   refresh(): void;
   subscribe(listener: () => void): () => void;
 };
@@ -68,12 +68,14 @@ export type TourProgressStore = {
 /**
  * Where the tour's progress lives in the browser.
  *
- * Storage is for remembering it across visits; the in-memory copy is what
- * keeps the tour working within this one. A write that throws - storage full,
- * or switched off - must not leave Skip, Close and Next doing nothing, so every
- * write lands in memory first and the store reads that back. Storage that
- * cannot be read at all reports finished, because a dismissal it cannot
- * remember would otherwise bring the tour back on every visit.
+ * Storage is the source of truth, read afresh every time, so another tab
+ * finishing the tour finishes it here too - even for a store that outlived
+ * the component listening for that tab's storage event. The in-memory copy is
+ * only a stand-in for a write storage refused - storage full, or switched off
+ * - so Skip, Close and Next still work within this visit. A later write that
+ * lands drops the stand-in again. Storage that cannot be read at all reports
+ * finished, because a dismissal it cannot remember would otherwise bring the
+ * tour back on every visit.
  */
 export function createTourProgressStore(storage: () => TourStorage): TourProgressStore {
   let remembered: TourProgress | undefined;
@@ -93,12 +95,12 @@ export function createTourProgressStore(storage: () => TourStorage): TourProgres
       }
     },
     write(progress) {
-      remembered = progress;
-
       try {
         storage().setItem(TOUR_STORAGE_KEY, String(progress));
+        remembered = undefined;
       } catch {
         // Remembered for this visit only.
+        remembered = progress;
       }
 
       notify();
