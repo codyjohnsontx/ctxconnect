@@ -94,8 +94,9 @@ async function loadStoredBriefToServe() {
 
 describe("storedBriefToServe", () => {
   const lastMessageAt = new Date("2026-12-10T15:00:00Z");
-  const currentBrief = { id: "current", createdAt: new Date("2026-12-10T15:05:00Z") };
-  const earlierBrief = { id: "earlier", createdAt: new Date("2026-12-10T14:55:00Z") };
+  const currentBrief = { id: "current", createdAt: new Date("2026-12-10T15:05:00Z"), dismissedAt: null };
+  const earlierBrief = { id: "earlier", createdAt: new Date("2026-12-10T14:55:00Z"), dismissedAt: null };
+  const dismissedCurrentBrief = { ...currentBrief, dismissedAt: new Date("2026-12-10T15:10:00Z") };
 
   it("hands the demo account the stored brief when nothing has been said since it was written", async () => {
     const storedBriefToServe = await loadStoredBriefToServe();
@@ -113,5 +114,11 @@ describe("storedBriefToServe", () => {
     const storedBriefToServe = await loadStoredBriefToServe();
 
     assert.equal(storedBriefToServe({ lastMessageAt, aiInsights: [] }), null);
+  });
+
+  it("lets the demo account replace a current brief it has dismissed", async () => {
+    const storedBriefToServe = await loadStoredBriefToServe();
+
+    assert.equal(storedBriefToServe({ lastMessageAt, aiInsights: [dismissedCurrentBrief] }), null);
   });
 });

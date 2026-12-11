@@ -79,11 +79,14 @@ export async function remainingDemoBriefQuota(userId: string) {
  * when a new one should be written.
  *
  * A brief that is still current has already read everything in the thread, so
- * writing another would spend the shared hourly allowance on nothing new.
+ * writing another would spend the shared hourly allowance on nothing new. A
+ * dismissed one is not served: the visitor has already rejected it.
  */
-export function storedBriefToServe<Insight extends { createdAt: Date }>(conversation: {
+export function storedBriefToServe<Insight extends { createdAt: Date; dismissedAt: Date | null }>(conversation: {
   lastMessageAt: Date;
   aiInsights: Insight[];
 }): Insight | null {
-  return hasCurrentBrief(conversation) ? conversation.aiInsights[0] : null;
+  const latest = conversation.aiInsights[0];
+
+  return latest && !latest.dismissedAt && hasCurrentBrief(conversation) ? latest : null;
 }
