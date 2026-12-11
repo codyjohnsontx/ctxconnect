@@ -151,7 +151,7 @@ an 8px rhythm, and priority as a dot rather than a pill.
 - A rank that does not change when a brief lands: no row moves.
 - A theme stored before this change (`ctx-theme`) is honoured unchanged.
 - A browser that refuses storage: the control still switches the page for this visit.
-- Reduced motion on: the login preview shows its list in its first order and stays
+- Reduced motion on: the login preview shows its list fully ranked and stays
   still.
 
 ## Data Requirements

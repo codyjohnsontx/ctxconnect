@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Sparkles } from "lucide-react";
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from "motion/react";
 import { PriorityDot, type PriorityTone } from "@/components/ui/priority-dot";
@@ -27,29 +27,46 @@ const tone: Record<PreviewPriority, PriorityTone> = {
  * the customer's words - and the row slides to where that brief ranks it. It
  * is the product's one sentence drawn: Attend reads the conversation and puts
  * the one that most needs the advisor at the top. Decorative to a screen
- * reader, which gets the sentence itself beside it.
+ * reader, which reads the sentence itself as the page's heading.
  *
- * The only loop in Attend. Under reduced motion it stands still, fully
- * ranked, so the picture is still the point.
+ * The only loop in Attend, and it runs only while the preview is on screen:
+ * a phone lays it out as `display: none`, and nothing should tick there.
+ * Under reduced motion it stands still, fully ranked, so the picture is
+ * still the point.
  */
 export function InboxPreview() {
   const reduced = useReducedMotion() ?? false;
   const [completed, setCompleted] = useState(0);
+  const [onScreen, setOnScreen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (reduced) {
+    const node = root.current;
+
+    if (!node) {
+      return;
+    }
+
+    const observer = new IntersectionObserver(([entry]) => setOnScreen(entry.isIntersecting));
+    observer.observe(node);
+
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (reduced || !onScreen) {
       return;
     }
 
     const timer = window.setInterval(() => setCompleted((count) => count + 1), PREVIEW_STEP_MS);
 
     return () => window.clearInterval(timer);
-  }, [reduced]);
+  }, [reduced, onScreen]);
 
   const rows = previewQueueAfter(reduced ? PREVIEW_STEPS.length : completed);
 
   return (
-    <div aria-hidden="true" className="overflow-hidden rounded-lg border border-border bg-surface shadow-mid">
+    <div ref={root} aria-hidden="true" className="overflow-hidden rounded-lg border border-border bg-surface shadow-mid">
       <div className="flex items-center justify-between border-b border-border px-4 py-2">
         <span className="text-300 font-semibold">Inbox</span>
         <span className="text-200 text-text-muted">Ranked by what needs you</span>

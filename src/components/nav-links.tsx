@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ClipboardList, ContactRound, Inbox, LayoutDashboard, MessageSquareText, Settings } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { settingsInNav } from "@/lib/task-access";
+import { isManagerOrAdmin } from "@/lib/task-access";
 import { cn } from "@/lib/utils";
 
 export type NavCounts = { inbox: number; tasks: number; command: number };
@@ -24,7 +24,7 @@ const navItems: Array<{
 ];
 
 function showsTo(href: string, role: string) {
-  return href !== "/settings" || settingsInNav({ role });
+  return href !== "/settings" || isManagerOrAdmin({ role });
 }
 
 /**

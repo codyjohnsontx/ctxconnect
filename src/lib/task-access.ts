@@ -15,18 +15,15 @@ import { type Department, type Prisma } from "@/generated/prisma/client";
 import { Role } from "@/generated/prisma/enums";
 import type { AppUser } from "@/lib/data";
 
-export function isManagerOrAdmin(user: AppUser) {
-  return user.role === Role.ADMIN || user.role === Role.MANAGER;
-}
-
 /**
- * Whose navigation carries Settings. Every role can open the page - the
- * theme lives there - but only the roles that manage staff and the
- * dealership work from it, so only their nav shows it; everyone else reaches
- * it from the account block beside Coverage. The side nav, the phone bar and
- * both account blocks read this, so the link is always in exactly one place.
+ * The roles that manage staff and the dealership. Also whose navigation
+ * carries Settings: every role can open the page - the theme lives there - but
+ * only these work from it, so only their nav shows it and everyone else
+ * reaches it from the account block beside Coverage. The Settings page, the
+ * side nav, the phone bar and both account blocks read this one rule, so the
+ * link is always in exactly one place.
  */
-export function settingsInNav(user: Pick<AppUser, "role">) {
+export function isManagerOrAdmin(user: Pick<AppUser, "role">) {
   return user.role === Role.ADMIN || user.role === Role.MANAGER;
 }
 

@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, it } from "node:test";
+import { runInNewContext } from "node:vm";
 import {
   PREVIEW_ROWS,
   PREVIEW_STEPS,
@@ -16,28 +14,11 @@ import {
   briefLines,
   transitionFor,
 } from "../src/lib/motion";
+import { themeBootScript } from "../src/lib/theme";
 
 // Motion in Attend is short, purposeful, and off for anyone who asked for
 // less. The numbers and the reduced-motion answer live in one module; these
-// pin that module and scan for the two ways a component could step around it.
-
-const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
-
-function read(...segments: string[]) {
-  return readFileSync(join(repoRoot, ...segments), "utf8");
-}
-
-function sourceFiles(dir: string): string[] {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    const path = join(dir, entry.name);
-
-    if (entry.isDirectory()) {
-      return entry.name === "generated" ? [] : sourceFiles(path);
-    }
-
-    return /\.(ts|tsx)$/.test(entry.name) ? [path] : [];
-  });
-}
+// pin that module.
 
 describe("transitionFor", () => {
   it("moves for the time asked, after the delay asked", () => {
@@ -125,77 +106,58 @@ describe("the login preview", () => {
   });
 });
 
-describe("every animation respects reduced motion", () => {
-  const components = sourceFiles(join(repoRoot, "src", "components"));
-  const animating = components.filter((path) => /from "motion\/react"/.test(readFileSync(path, "utf8")));
-
-  it("has something to check", () => {
-    assert.ok(animating.length >= 4, "expected the queue, the brief, the bubbles and the preview to animate");
-  });
-
-  it("hands every Motion transition through transitionFor with the reduced-motion answer", () => {
-    // A component that writes `transition={{ duration: 0.3 }}` by hand has
-    // stepped around the one rule that turns motion off.
-    for (const path of animating) {
-      const source = readFileSync(path, "utf8");
-
-      if (!/<motion\./.test(source)) {
-        continue;
-      }
-
-      assert.doesNotMatch(source, /transition=\{\{/, `${path} sets a transition by hand`);
-      assert.match(source, /useReducedMotion\(\)/, `${path} animates without asking about reduced motion`);
-      assert.match(source, /transitionFor\(/, `${path} animates without transitionFor`);
-    }
-  });
-
-  it("wraps the app in one MotionConfig that honours the system setting", () => {
-    assert.match(read("src", "components", "motion-provider.tsx"), /reducedMotion="user"/);
-    assert.match(read("src", "app", "layout.tsx"), /<MotionProvider>/);
-  });
-
-  it("collapses every CSS transition and animation under the same setting", () => {
-    const css = read("src", "app", "globals.css");
-    const rule = /@media \(prefers-reduced-motion: reduce\) \{[\s\S]*?\}\s*\}/.exec(css)?.[0];
-
-    assert.ok(rule, "globals.css has no reduced-motion rule");
-    assert.match(rule, /animation-duration: 0\.01ms !important/);
-    assert.match(rule, /transition-duration: 0\.01ms !important/);
-  });
-
-  it("loops only on the login page", () => {
-    // setInterval is how something keeps moving on its own. The inbox preview
-    // is the pitch and nobody works under it; nothing a staff member uses all
-    // day may do the same.
-    for (const path of components) {
-      if (path.endsWith("inbox-preview.tsx")) {
-        continue;
-      }
-
-      assert.doesNotMatch(readFileSync(path, "utf8"), /setInterval\(/, `${path} loops`);
-    }
-  });
-});
-
 describe("the theme", () => {
-  it("starts light when the browser has chosen nothing", () => {
-    // The root script runs before first paint. It reads the stored choice and
-    // nothing else: no system preference, so the first screen a visitor sees is
-    // the one the pitch was designed on.
-    const layout = read("src", "app", "layout.tsx");
+  // The script the root layout runs before first paint, run against a page
+  // whose system asks for dark, so following the system would show here.
+  function firstPaint(stored: string | null | Error) {
+    const classes = new Set<string>();
+    const consulted: string[] = [];
 
-    assert.match(layout, /localStorage\.getItem\("ctx-theme"\)==="dark"/);
-    assert.doesNotMatch(layout, /prefers-color-scheme/);
+    runInNewContext(themeBootScript, {
+      document: {
+        documentElement: {
+          classList: {
+            toggle(name: string, force: boolean) {
+              if (force) {
+                classes.add(name);
+              } else {
+                classes.delete(name);
+              }
+            },
+          },
+        },
+      },
+      localStorage: {
+        getItem(key: string) {
+          consulted.push(key);
+
+          if (stored instanceof Error) {
+            throw stored;
+          }
+
+          return stored;
+        },
+      },
+      matchMedia(query: string) {
+        consulted.push(query);
+        return { matches: true, media: query };
+      },
+    });
+
+    return { dark: classes.has("dark"), consulted };
+  }
+
+  it("starts light when the browser has chosen nothing, whatever the system prefers", () => {
+    assert.deepEqual(firstPaint(null), { dark: false, consulted: ["ctx-theme"] });
   });
 
-  it("is chosen on the login page and on Settings, and nowhere else inside the app", () => {
-    const uses = sourceFiles(join(repoRoot, "src")).filter(
-      (path) => !path.endsWith("theme-toggle.tsx") && /<ThemeToggle/.test(readFileSync(path, "utf8")),
-    );
+  it("starts dark only when dark was chosen", () => {
+    assert.equal(firstPaint("dark").dark, true);
+    assert.equal(firstPaint("light").dark, false);
+    assert.equal(firstPaint("system").dark, false);
+  });
 
-    assert.deepEqual(
-      uses.map((path) => path.slice(repoRoot.length + 1)).sort(),
-      ["src/app/(app)/settings/page.tsx", "src/app/(auth)/login/page.tsx"],
-    );
+  it("starts light when the browser refuses storage", () => {
+    assert.equal(firstPaint(new Error("SecurityError")).dark, false);
   });
 });

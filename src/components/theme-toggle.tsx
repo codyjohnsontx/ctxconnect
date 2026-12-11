@@ -68,7 +68,7 @@ export function ThemeToggle({ className }: { className?: string }) {
 
   return (
     <div
-      role="radiogroup"
+      role="group"
       aria-label="Theme"
       className={cn("inline-flex rounded-md border border-border bg-surface-raised p-0.5", className)}
     >
@@ -79,8 +79,7 @@ export function ThemeToggle({ className }: { className?: string }) {
           <button
             key={value}
             type="button"
-            role="radio"
-            aria-checked={selected}
+            aria-pressed={selected}
             onClick={() => applyTheme(value)}
             className={cn(
               "inline-flex h-7 items-center gap-1 rounded-sm px-2 transition-colors focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-focus-ring",

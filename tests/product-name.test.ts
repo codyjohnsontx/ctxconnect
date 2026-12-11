@@ -66,7 +66,7 @@ describe("product name", () => {
   // deployed DEMO_USER_EMAIL guardrail.
   describe("the deliberately retained identifiers are still in place", () => {
     it("keeps the ctx-theme persistence contract", () => {
-      assert.ok(read("src", "app", "layout.tsx").includes('localStorage.getItem("ctx-theme")'));
+      assert.ok(read("src", "lib", "theme.ts").includes('localStorage.getItem("ctx-theme")'));
 
       const toggle = read("src", "components", "theme-toggle.tsx");
       assert.ok(toggle.includes('window.localStorage.setItem("ctx-theme"'));

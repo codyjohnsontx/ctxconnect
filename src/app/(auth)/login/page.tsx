@@ -77,7 +77,6 @@ export default async function LoginPage({
           </div>
           <div className="hidden lg:block">
             <InboxPreview />
-            <p className="sr-only">{PITCH}</p>
           </div>
           {notice ? <Alert variant="info">{notice}</Alert> : null}
           <div className="rounded-lg border border-border bg-surface p-5 shadow-low">

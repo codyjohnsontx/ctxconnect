@@ -5,11 +5,37 @@ import Link from "next/link";
 import { Settings, UserRoundCheck } from "lucide-react";
 import { SignOutButton } from "@/components/sign-out-button";
 import { accountFullName, accountInitials, accountShortName } from "@/lib/account-identity";
-import { settingsInNav } from "@/lib/task-access";
+import { isManagerOrAdmin } from "@/lib/task-access";
 import { labelize } from "@/lib/utils";
 
-const menuLinkClass =
+const accountLinkClass =
   "inline-flex items-center gap-1 text-200 font-medium text-text-muted underline-offset-2 transition-colors hover:text-text hover:underline";
+
+/**
+ * The links in the account block, in the sidebar and in the phone menu alike.
+ *
+ * Coverage is not in the navigation: arranging cover is something an advisor
+ * does on her last day before a holiday, not a place she works from, and the
+ * phone bar is already at six cells. It lives with the account it is about
+ * instead - as does Settings for the roles whose nav does not carry it, where
+ * the theme now lives.
+ */
+export function AccountLinks({ role }: { role: string }) {
+  return (
+    <div className="flex flex-wrap gap-x-3 gap-y-1">
+      <Link href="/coverage" className={accountLinkClass}>
+        <UserRoundCheck className="size-3.5" />
+        Coverage
+      </Link>
+      {isManagerOrAdmin({ role }) ? null : (
+        <Link href="/settings" className={accountLinkClass}>
+          <Settings className="size-3.5" />
+          Settings
+        </Link>
+      )}
+    </div>
+  );
+}
 
 type AccountMenuProps = {
   userId: string;
@@ -100,20 +126,7 @@ export function AccountMenu({ userId, name, role }: AccountMenuProps) {
               <span className="block text-200 text-text-muted">{labelize(role)}</span>
             </span>
           </div>
-          <div className="flex flex-wrap gap-x-3 gap-y-1">
-            <Link href="/coverage" className={menuLinkClass}>
-              <UserRoundCheck className="size-3.5" />
-              Coverage
-            </Link>
-            {/* The roles whose bar has no Settings cell reach it here; the
-                theme lives there now. */}
-            {settingsInNav({ role }) ? null : (
-              <Link href="/settings" className={menuLinkClass}>
-                <Settings className="size-3.5" />
-                Settings
-              </Link>
-            )}
-          </div>
+          <AccountLinks role={role} />
           <div className="flex gap-2">
             <SignOutButton userId={userId} />
           </div>
