@@ -44,3 +44,59 @@ describe("the login preview under reduced motion", () => {
     assert.deepEqual(names, firstOrder);
   });
 });
+
+/** How many elements sit directly inside each `<li>` of server-rendered HTML. */
+function lineCountPerRow(html: string) {
+  const counts: number[] = [];
+  const open: { tag: string; row: number | null }[] = [];
+
+  for (const [, closing, tag, selfClosing] of html.matchAll(/<(\/?)([a-zA-Z][\w-]*)[^>]*?(\/?)>/g)) {
+    if (closing) {
+      open.pop();
+      continue;
+    }
+
+    const parent = open.at(-1);
+    if (parent?.tag === "li" && parent.row !== null) {
+      counts[parent.row] += 1;
+    }
+
+    if (selfClosing) {
+      continue;
+    }
+
+    if (tag === "li") {
+      counts.push(0);
+      open.push({ tag, row: counts.length - 1 });
+    } else {
+      open.push({ tag, row: null });
+    }
+  }
+
+  return counts;
+}
+
+describe("the login preview's height", () => {
+  // The sign-in form sits just under the preview in a column centred on the
+  // screen, so any growth in the preview moves the form under the visitor's
+  // cursor. A brief landing must fill a line the row already lays out rather
+  // than add one: the server's first paint has a brief on one row only, and
+  // every row must still lay out the same lines.
+  it("lays out the same lines on a row with a brief as on one without", async () => {
+    const { createElement } = await import("react");
+    const { renderToString } = await import("react-dom/server");
+    const { InboxPreview } = await import("../src/components/inbox-preview");
+    const { previewQueueAfter } = await import("../src/lib/login-preview");
+
+    const briefed = previewQueueAfter(0).map((row) => row.brief !== null);
+    assert.ok(
+      briefed.includes(true) && briefed.includes(false),
+      "the first paint must mix briefed and unbriefed rows for this test to tell them apart",
+    );
+
+    const counts = lineCountPerRow(renderToString(createElement(InboxPreview)));
+
+    assert.equal(counts.length, briefed.length);
+    assert.equal(new Set(counts).size, 1, `rows lay out different lines: ${counts.join(", ")}`);
+  });
+});

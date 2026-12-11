@@ -91,21 +91,27 @@ export function InboxPreview() {
                 ) : null}
               </div>
               <p className="truncate text-200 text-text-muted">{row.preview}</p>
-              <AnimatePresence initial={false}>
-                {row.brief ? (
-                  <motion.p
-                    key={row.brief}
-                    initial={{ opacity: 0, y: 4 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0 }}
-                    transition={transitionFor(reduced, ENTER_SECONDS)}
-                    className="flex gap-1 text-200 text-info"
-                  >
-                    <Sparkles className="mt-px size-3 shrink-0" aria-hidden="true" />
-                    <span className="truncate">{row.brief}</span>
-                  </motion.p>
-                ) : null}
-              </AnimatePresence>
+              {/* Every row keeps the brief's line whether or not one has
+                  landed, so a brief fills it in place: the card never grows,
+                  and the sign-in form under it never moves. */}
+              <div className="grid grid-cols-1 text-200">
+                <span className="invisible col-start-1 row-start-1">&nbsp;</span>
+                <AnimatePresence initial={false}>
+                  {row.brief ? (
+                    <motion.p
+                      key={row.brief}
+                      initial={{ opacity: 0, y: 4 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0 }}
+                      transition={transitionFor(reduced, ENTER_SECONDS)}
+                      className="col-start-1 row-start-1 flex min-w-0 gap-1 text-info"
+                    >
+                      <Sparkles className="mt-px size-3 shrink-0" aria-hidden="true" />
+                      <span className="truncate">{row.brief}</span>
+                    </motion.p>
+                  ) : null}
+                </AnimatePresence>
+              </div>
               <PriorityDot tone={tone[row.priority]} className="mt-1">
                 {labelize(row.priority.toUpperCase())}
               </PriorityDot>
