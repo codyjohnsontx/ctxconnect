@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { Children, createElement, type ReactElement } from "react";
+import { Children, createElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { TickButtonLabel } from "../src/components/confirmation-tick";
 
@@ -13,14 +13,14 @@ import { TickButtonLabel } from "../src/components/confirmation-tick";
 // not showing is hidden. A label that is unmounted instead of hidden no
 // longer holds its width, and fails here.
 
-type Cell = ReactElement<{ className?: string; children?: unknown }>;
+type Cell = ReactElement<{ className?: string; children?: ReactNode }>;
 
 function cellsOf(ticking: boolean) {
   const root = TickButtonLabel({
     ticking,
     tickLabel: "Copied",
     children: ["Copy reply"],
-  }) as ReactElement<{ className?: string; children?: unknown }>;
+  }) as ReactElement<{ className?: string; children?: ReactNode }>;
   const cells = Children.toArray(root.props.children) as Cell[];
 
   return {
