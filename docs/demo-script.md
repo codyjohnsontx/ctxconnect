@@ -62,7 +62,7 @@ honest and useful answer - the pass skips what it cannot assess rather than inve
 a rating for it.
 
 One more label to expect, for the same reason. Nina Caldwell's row carries an
-`earlier brief` marker on its risk badge, because a staff note landed in her thread
+`earlier brief` marker beside its AI rank, because a staff note landed in her thread
 after her brief was written. The app says so rather than presenting an out-of-date
 read as current. The scheduled pass leaves that one thread alone so the marker is on
 screen whenever you present. If the room wants to see the pass move, Nina's thread is

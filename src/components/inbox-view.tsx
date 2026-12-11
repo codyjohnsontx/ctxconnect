@@ -10,7 +10,10 @@ import { FirstVisitTour } from "@/components/first-visit-tour";
 import { FollowUpDueDate } from "@/components/follow-up-due-date";
 import { InboxFiltersPopover } from "@/components/inbox-filters-popover";
 import { MarkReadOnOpen } from "@/components/mark-read-on-open";
+import { MessageBubble } from "@/components/message-bubble";
 import { MessageComposer } from "@/components/message-composer";
+import { QueueList, QueueRow } from "@/components/queue-motion";
+import { RowRank } from "@/components/row-rank";
 import { RescheduleFollowUp } from "@/components/reschedule-follow-up";
 import { RunBriefPass } from "@/components/run-brief-pass";
 import { ThreadMessages } from "@/components/thread-messages";
@@ -61,22 +64,6 @@ const statusTone: Record<ConversationStatus, BadgeVariant> = {
 const authorTone: Record<PreviewAuthor, string> = {
   staff: "text-text-muted",
   note: "text-warning",
-};
-
-const aiRiskTone: Record<Priority, BadgeVariant> = {
-  LOW: "success",
-  NORMAL: "info",
-  HIGH: "warning",
-  URGENT: "critical",
-};
-
-// The rank staff set, on a row the AI is not currently rating. Ordinary ranks
-// stay neutral so that colour on a row still means something needs her.
-const priorityTone: Record<Priority, BadgeVariant> = {
-  LOW: "neutral",
-  NORMAL: "neutral",
-  HIGH: "warning",
-  URGENT: "critical",
 };
 
 // The one link style for leaving a search or a filter behind.
@@ -342,8 +329,10 @@ export function InboxView({
 
         {/* Relative so the rows' screen-reader-only labels, which are
             absolutely positioned, scroll with the queue instead of stretching
-            the page past the phone's bottom bar. */}
-        <div className="relative min-h-0 flex-1 overflow-y-auto" data-tour="queue">
+            the page past the phone's bottom bar. The list itself is the scroll
+            box, so the rows' motion is measured through it: see
+            components/queue-motion.tsx. */}
+        <QueueList className="relative min-h-0 flex-1 overflow-y-auto">
           {conversations.length === 0 ? (
             <div className="p-6 text-text-muted">
               {searchTerm ? (
@@ -373,135 +362,131 @@ export function InboxView({
               )}
             </div>
           ) : (
-            conversations.map((conversation) => {
-              // The newest message somebody's voice is in: the query loads
-              // one message and leaves out the notes Attend wrote itself, so
-              // a book just handed over does not arrive as rows all
-              // previewing the same sentence about the hand-off.
-              const lastMessage = conversation.messages[0] ?? null;
-              // Asked of the last reply staff sent, not of the message being
-              // previewed. A note or a customer message written afterwards
-              // takes over the preview without undoing the failure, and a row
-              // that goes quiet then is worse than one that never spoke: this
-              // is the surface she scans to decide what to skip.
-              const undeliveredReply = hasUndeliveredReply(conversation.newestReply);
-              // Whose words the preview is. An inbound message gets nothing:
-              // the customer's voice is what a row is read as by default, and
-              // her name is already in bold on the line above.
-              const previewAuthor = previewAttribution(lastMessage, currentUser.id);
-              const selected = selectedConversation?.id === conversation.id;
-              const insight = conversation.aiInsights[0];
-              // The freshness rule the brief panel uses, read from the one
-              // place that defines it. A row that presented a brief older than
-              // the thread's newest message as the current read would contradict
-              // the panel that marks the same brief as earlier.
-              const briefIsCurrent = hasCurrentBrief(conversation);
+            // Each row keeps its conversation id as its key across a refresh,
+            // which is what lets a re-ranked row slide to its new place
+            // rather than appear there. See components/queue-motion.tsx.
+            <>
+              {conversations.map((conversation) => {
+                // The newest message somebody's voice is in: the query loads
+                // one message and leaves out the notes Attend wrote itself, so
+                // a book just handed over does not arrive as rows all
+                // previewing the same sentence about the hand-off.
+                const lastMessage = conversation.messages[0] ?? null;
+                // Asked of the last reply staff sent, not of the message being
+                // previewed. A note or a customer message written afterwards
+                // takes over the preview without undoing the failure, and a row
+                // that goes quiet then is worse than one that never spoke: this
+                // is the surface she scans to decide what to skip.
+                const undeliveredReply = hasUndeliveredReply(conversation.newestReply);
+                // Whose words the preview is. An inbound message gets nothing:
+                // the customer's voice is what a row is read as by default, and
+                // her name is already in bold on the line above.
+                const previewAuthor = previewAttribution(lastMessage, currentUser.id);
+                const selected = selectedConversation?.id === conversation.id;
+                const insight = conversation.aiInsights[0];
+                // The freshness rule the brief panel uses, read from the one
+                // place that defines it. A row that presented a brief older than
+                // the thread's newest message as the current read would contradict
+                // the panel that marks the same brief as earlier.
+                const briefIsCurrent = hasCurrentBrief(conversation);
 
-              return (
-                // The selected row is the one place the queue uses the accent:
-                // a two-pixel left edge and the accent surface.
-                <Link
-                  key={conversation.id}
-                  href={buildHref(conversation.id, searchParams)}
-                  data-tour-row
-                  className={cn(
-                    "block border-b border-l-2 border-border border-l-transparent px-4 py-3 transition-colors hover:bg-surface-raised",
-                    selected && "border-l-accent bg-accent-surface hover:bg-accent-surface",
-                  )}
-                >
-                  <div className="flex items-baseline justify-between gap-2">
-                    <span className="flex min-w-0 items-center gap-2 font-semibold">
-                      {conversation.unread ? (
-                        <>
-                          <span className="size-2 shrink-0 rounded-full bg-accent" aria-hidden="true" />
-                          <span className="sr-only">Unread</span>
-                        </>
+                return (
+                  <QueueRow key={conversation.id}>
+                    {/* The selected row is the one place the queue uses the accent:
+                        a two-pixel left edge and the accent surface. */}
+                    <Link
+                      href={buildHref(conversation.id, searchParams)}
+                      data-tour-row
+                      className={cn(
+                        "block border-b border-l-2 border-border border-l-transparent px-4 py-4 transition-colors hover:bg-surface-raised",
+                        selected && "border-l-accent bg-accent-surface hover:bg-accent-surface",
+                      )}
+                    >
+                      <div className="flex items-baseline justify-between gap-2">
+                        <span className="flex min-w-0 items-center gap-2 font-semibold">
+                          {conversation.unread ? (
+                            <>
+                              <span className="size-2 shrink-0 rounded-full bg-accent" aria-hidden="true" />
+                              <span className="sr-only">Unread</span>
+                            </>
+                          ) : null}
+                          <span className="truncate">{conversation.customer.name}</span>
+                        </span>
+                        <span className="shrink-0 text-200 text-text-faint">
+                          {formatDistanceToNow(conversation.lastMessageAt, { addSuffix: true })}
+                        </span>
+                      </div>
+                      <p className="text-200 text-text-faint">{formatPhone(conversation.customer.phone)}</p>
+                      {undeliveredReply ? (
+                        // Its own line above the preview rather than a prefix on it:
+                        // the failed reply is usually no longer the text being
+                        // previewed, and a prefix would read as though whatever is
+                        // previewed had failed.
+                        <p className="mt-1 flex items-center gap-1 text-200 font-semibold text-critical">
+                          <AlertTriangle className="size-3.5 shrink-0" />
+                          {UNDELIVERED_ROW_LABEL}
+                        </p>
                       ) : null}
-                      <span className="truncate">{conversation.customer.name}</span>
-                    </span>
-                    <span className="shrink-0 text-200 text-text-faint">
-                      {formatDistanceToNow(conversation.lastMessageAt, { addSuffix: true })}
-                    </span>
-                  </div>
-                  <p className="text-200 text-text-faint">{formatPhone(conversation.customer.phone)}</p>
-                  {undeliveredReply ? (
-                    // Its own line above the preview rather than a prefix on it:
-                    // the failed reply is usually no longer the text being
-                    // previewed, and a prefix would read as though whatever is
-                    // previewed had failed.
-                    <p className="mt-1 flex items-center gap-1 text-200 font-semibold text-critical">
-                      <AlertTriangle className="size-3.5 shrink-0" />
-                      {UNDELIVERED_ROW_LABEL}
-                    </p>
-                  ) : null}
-                  <p className="mt-1 line-clamp-2 break-words text-text-muted">
-                    {previewAuthor ? (
-                      <span className={cn("font-semibold", authorTone[previewAuthor.author])}>
-                        {previewAuthor.label}{" "}
-                      </span>
-                    ) : null}
-                    {lastMessage?.body ?? conversation.subject ?? "No messages yet"}
-                  </p>
-                  {/* Only when the preview does not already carry the term: a
-                      row matched on an older message otherwise looks like a
-                      result the search made up. */}
-                  {searchTerm &&
-                  search.snippets[conversation.id] &&
-                  !containsTerm(lastMessage?.body ?? "", searchTerm) ? (
-                    <p className="mt-1 line-clamp-2 break-words text-200 text-text-muted">
-                      <span className="font-medium">Matched message:</span>{" "}
-                      {search.snippets[conversation.id]}
-                    </p>
-                  ) : null}
-                  {insight && !insight.dismissedAt ? (
-                    // The AI's voice is the info tone, as a line rather than a box.
-                    <p className="mt-1 flex gap-1 text-200 text-info">
-                      <Sparkles className="mt-px size-3 shrink-0" aria-hidden="true" />
-                      <span className="line-clamp-2">
-                        {briefIsCurrent
-                          ? insight.suggestedNextAction
-                          : `Earlier brief: ${insight.suggestedNextAction}`}
-                      </span>
-                    </p>
-                  ) : null}
-                  {/* Two tags at most, always in the same two places: how much
-                      the thread matters, then the one state it is in. Department,
-                      tags and follow-ups are in the thread, where there is room
-                      to read them. */}
-                  <div className="mt-2 flex flex-wrap items-center gap-1">
-                    {insight && !insight.dismissedAt ? (
-                      <Badge variant={briefIsCurrent ? aiRiskTone[insight.riskLevel] : "neutral"}>
-                        <Sparkles className="size-3" aria-hidden="true" />
-                        {briefIsCurrent
-                          ? labelize(insight.riskLevel)
-                          : `${labelize(insight.riskLevel)} · earlier brief`}
-                      </Badge>
-                    ) : (
-                      // No current opinion from the AI, so the rank on the row is
-                      // what staff set. Dismissing the AI's opinion must not erase
-                      // the human's.
-                      <Badge variant={priorityTone[conversation.priority]}>
-                        {conversation.priority === Priority.HIGH || conversation.priority === Priority.URGENT ? (
-                          <AlertTriangle className="size-3" aria-hidden="true" />
+                      <p className="mt-1 line-clamp-2 break-words text-text-muted">
+                        {previewAuthor ? (
+                          <span className={cn("font-semibold", authorTone[previewAuthor.author])}>
+                            {previewAuthor.label}{" "}
+                          </span>
                         ) : null}
-                        {labelize(conversation.priority)}
-                      </Badge>
-                    )}
-                    {/* Escalation is the strongest thing the brief can say, so it
-                        takes the status slot while the brief stands behind it. */}
-                    {insight?.escalationRecommended && !insight.dismissedAt ? (
-                      <Badge variant={briefIsCurrent ? "critical" : "neutral"}>
-                        {briefIsCurrent ? "Escalate" : "Escalate · earlier brief"}
-                      </Badge>
-                    ) : (
-                      <Badge variant={statusTone[conversation.status]}>{labelize(conversation.status)}</Badge>
-                    )}
-                  </div>
-                </Link>
-              );
-            })
+                        {lastMessage?.body ?? conversation.subject ?? "No messages yet"}
+                      </p>
+                      {/* Only when the preview does not already carry the term: a
+                          row matched on an older message otherwise looks like a
+                          result the search made up. */}
+                      {searchTerm &&
+                      search.snippets[conversation.id] &&
+                      !containsTerm(lastMessage?.body ?? "", searchTerm) ? (
+                        <p className="mt-1 line-clamp-2 break-words text-200 text-text-muted">
+                          <span className="font-medium">Matched message:</span>{" "}
+                          {search.snippets[conversation.id]}
+                        </p>
+                      ) : null}
+                      {insight && !insight.dismissedAt ? (
+                        // The AI's voice is the info tone, as a line rather than a box.
+                        <p className="mt-1 flex gap-1 text-200 text-info">
+                          <Sparkles className="mt-px size-3 shrink-0" aria-hidden="true" />
+                          <span className="line-clamp-2">
+                            {briefIsCurrent
+                              ? insight.suggestedNextAction
+                              : `Earlier brief: ${insight.suggestedNextAction}`}
+                          </span>
+                        </p>
+                      ) : null}
+                      {/* Two marks at most, always in the same two places: how much
+                          the thread matters as a dot with its word, then the one
+                          state it is in as a tag. Department, tags and follow-ups
+                          are in the thread, where there is room to read them. */}
+                      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+                        {insight && !insight.dismissedAt ? (
+                          <RowRank level={insight.riskLevel} by="ai" earlier={!briefIsCurrent} />
+                        ) : (
+                          // No current opinion from the AI, so the rank on the row is
+                          // what staff set. Dismissing the AI's opinion must not erase
+                          // the human's.
+                          <RowRank level={conversation.priority} by="staff" />
+                        )}
+                        {/* Escalation is the strongest thing the brief can say, so it
+                            takes the status slot while the brief stands behind it. */}
+                        {insight?.escalationRecommended && !insight.dismissedAt ? (
+                          <Badge variant={briefIsCurrent ? "critical" : "neutral"}>
+                            {briefIsCurrent ? "Escalate" : "Escalate · earlier brief"}
+                          </Badge>
+                        ) : (
+                          <Badge variant={statusTone[conversation.status]}>{labelize(conversation.status)}</Badge>
+                        )}
+                      </div>
+                    </Link>
+                  </QueueRow>
+                );
+              })}
+            </>
           )}
-        </div>
+        </QueueList>
       </section>
 
       {selectedConversation ? (
@@ -599,15 +584,18 @@ export function InboxView({
               // column has room to be its own scrolling box, so it is.
               className="flex flex-none flex-col gap-3 p-4 lg:flex-1 lg:overflow-y-auto lg:px-5"
             >
-              {selectedConversation.messages.map((message) => {
+              {selectedConversation.messages.map((message, index, messages) => {
                 const internal = message.direction === MessageDirection.INTERNAL;
                 const outbound = message.direction === MessageDirection.OUTBOUND;
                 const undelivered = isUndelivered(message);
                 const undeliveredCause = undelivered ? undeliveredDetail(message.errorMessage) : null;
 
                 return (
-                  <div
+                  // Keyed by message so a bubble already on screen stays put
+                  // across a refresh and only a new one makes an entrance.
+                  <MessageBubble
                     key={message.id}
+                    fromEnd={messages.length - 1 - index}
                     className={cn(
                       "flex",
                       outbound ? "justify-end" : "justify-start",
@@ -660,7 +648,7 @@ export function InboxView({
                         {formatDistanceToNow(message.createdAt, { addSuffix: true })} · {labelize(message.deliveryStatus)}
                       </div>
                     </div>
-                  </div>
+                  </MessageBubble>
                 );
               })}
             </ThreadMessages>

@@ -1,10 +1,9 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { AlertTriangle, ArrowRightLeft, Clock3, Inbox, UserRoundCheck } from "lucide-react";
-import { AccountMenu } from "@/components/account-menu";
+import { AlertTriangle, ArrowRightLeft, Clock3, Inbox } from "lucide-react";
+import { AccountLinks, AccountMenu } from "@/components/account-menu";
 import { NavLinks } from "@/components/nav-links";
 import { SignOutButton } from "@/components/sign-out-button";
-import { ThemeToggle } from "@/components/theme-toggle";
 import { Badge } from "@/components/ui/badge";
 import type { NotificationType } from "@/generated/prisma/client";
 import { accountInitials } from "@/lib/account-identity";
@@ -122,19 +121,8 @@ export function AppShell({ children, user, shellData }: AppShellProps) {
               <span className="block text-200 text-text-muted">{labelize(user.role)}</span>
             </span>
           </div>
-          {/* Not in the navigation: arranging cover is something an advisor does
-              on her last day before a holiday, not a place she works from, and
-              the phone bar is already at six cells. It lives with the account it
-              is about instead. */}
-          <Link
-            href="/coverage"
-            className="inline-flex items-center gap-1 self-start text-200 font-medium text-text-muted underline-offset-2 transition-colors hover:text-text hover:underline"
-          >
-            <UserRoundCheck className="size-3.5" />
-            Coverage
-          </Link>
+          <AccountLinks role={user.role} />
           <div className="flex gap-2">
-            <ThemeToggle />
             <SignOutButton userId={user.id} />
           </div>
         </div>

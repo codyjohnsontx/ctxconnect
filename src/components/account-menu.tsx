@@ -2,11 +2,40 @@
 
 import type { MouseEvent } from "react";
 import Link from "next/link";
-import { UserRoundCheck } from "lucide-react";
+import { Settings, UserRoundCheck } from "lucide-react";
 import { SignOutButton } from "@/components/sign-out-button";
-import { ThemeToggle } from "@/components/theme-toggle";
 import { accountFullName, accountInitials, accountShortName } from "@/lib/account-identity";
+import { isManagerOrAdmin } from "@/lib/task-access";
 import { labelize } from "@/lib/utils";
+
+const accountLinkClass =
+  "inline-flex items-center gap-1 text-200 font-medium text-text-muted underline-offset-2 transition-colors hover:text-text hover:underline";
+
+/**
+ * The links in the account block, in the sidebar and in the phone menu alike.
+ *
+ * Coverage is not in the navigation: arranging cover is something an advisor
+ * does on her last day before a holiday, not a place she works from, and the
+ * phone bar is already at six cells. It lives with the account it is about
+ * instead - as does Settings for the roles whose nav does not carry it, where
+ * the theme now lives.
+ */
+export function AccountLinks({ role }: { role: string }) {
+  return (
+    <div className="flex flex-wrap gap-x-3 gap-y-1">
+      <Link href="/coverage" className={accountLinkClass}>
+        <UserRoundCheck className="size-3.5" />
+        Coverage
+      </Link>
+      {isManagerOrAdmin({ role }) ? null : (
+        <Link href="/settings" className={accountLinkClass}>
+          <Settings className="size-3.5" />
+          Settings
+        </Link>
+      )}
+    </div>
+  );
+}
 
 type AccountMenuProps = {
   userId: string;
@@ -24,9 +53,7 @@ type AccountMenuProps = {
  * just opened.
  *
  * Handled on the panel rather than on any one link, so every entry the menu
- * grows behaves the same. Only anchors close it: the theme toggle deliberately
- * leaves it open, so the advisor can see the choice she just made against the
- * panel's own background. Sign out is a full document navigation and unmounts
+ * grows behaves the same. Sign out is a full document navigation and unmounts
  * everything either way.
  */
 function closeWhenFollowingALink(event: MouseEvent<HTMLDivElement>) {
@@ -99,15 +126,8 @@ export function AccountMenu({ userId, name, role }: AccountMenuProps) {
               <span className="block text-200 text-text-muted">{labelize(role)}</span>
             </span>
           </div>
-          <Link
-            href="/coverage"
-            className="inline-flex items-center gap-1 self-start text-200 font-medium text-text-muted underline-offset-2 transition-colors hover:text-text hover:underline"
-          >
-            <UserRoundCheck className="size-3.5" />
-            Coverage
-          </Link>
+          <AccountLinks role={role} />
           <div className="flex gap-2">
-            <ThemeToggle />
             <SignOutButton userId={userId} />
           </div>
         </div>

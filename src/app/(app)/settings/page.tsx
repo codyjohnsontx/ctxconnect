@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import {
   createStaffUser,
   resetStaffPassword,
@@ -7,6 +6,7 @@ import {
   updateStaffUserStatus,
 } from "@/app/actions";
 import { LocalTimestamp } from "@/components/local-timestamp";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -34,13 +34,35 @@ const linkClass = "font-medium text-accent underline-offset-2 hover:underline";
 
 export default async function SettingsPage() {
   const user = await requireUser();
+  // Every role opens the page, because the theme lives here. The sections
+  // that manage staff and the dealership are the managers' and admins',
+  // and the data behind them is only loaded for them.
+  const manages = isManagerOrAdmin(user);
+  const admin = isAdmin(user);
+  const managed = manages ? await getSettingsData() : null;
 
-  if (!isManagerOrAdmin(user)) {
-    redirect("/inbox");
+  const appearance = (
+    <section className={cardClass}>
+      <div className={cardHeaderClass}>
+        <SectionHeader as="h2" title="Appearance" />
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-3 p-4">
+        <p className="text-text-muted">Light or dark, remembered in this browser.</p>
+        <ThemeToggle />
+      </div>
+    </section>
+  );
+
+  if (!managed) {
+    return (
+      <div className="p-4 lg:p-6">
+        <h1 className="mb-4 text-600 font-semibold tracking-tight">Settings</h1>
+        <div className="max-w-xl">{appearance}</div>
+      </div>
+    );
   }
 
-  const { users, dealershipSettings, health } = await getSettingsData();
-  const admin = isAdmin(user);
+  const { users, dealershipSettings, health } = managed;
 
   return (
     <div className="p-4 lg:p-6">
@@ -48,6 +70,8 @@ export default async function SettingsPage() {
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1.2fr)_380px]">
         <div className="space-y-4">
+          {appearance}
+
           <section className={cardClass}>
             <div className={cardHeaderClass}>
               <SectionHeader

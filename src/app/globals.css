@@ -20,15 +20,15 @@
 */
 @theme {
   /* Neutrals: cool grays, the surfaces everything sits on */
-  --color-page: #f2f3f5;
+  --color-page: #f4f5f7;
   --color-surface: #ffffff;
-  --color-surface-raised: #f7f8fa;
-  --color-surface-strong: #e9ebef;
-  --color-border: #d9dde3;
-  --color-border-strong: #b4bac4;
+  --color-surface-raised: #f8f9fb;
+  --color-surface-strong: #eceef2;
+  --color-border: #e3e6eb;
+  --color-border-strong: #b9bfc9;
   --color-text: #1a1d23;
   --color-text-muted: #5a616d;
-  --color-text-faint: #858c98;
+  --color-text-faint: #636d7d;
   --color-text-on-accent: #ffffff;
   --color-text-on-inverse: #ffffff;
   --color-inverse: #1a1d23;
@@ -36,11 +36,11 @@
   /* Accent: the one Attend colour, for the primary action and the active place */
   --color-accent: #0f6b8a;
   --color-accent-hover: #0b5670;
-  --color-accent-surface: #e3f0f5;
+  --color-accent-surface: #eaf4f8;
   --color-accent-border: #8fc3d6;
 
   /* Status: colour reserved for meaning */
-  --color-success: #1a7f3c;
+  --color-success: #167137;
   --color-success-surface: #e5f5ea;
   --color-success-border: #9fd8b0;
   --color-warning: #9a4e07;
@@ -74,12 +74,18 @@
   --text-600--line-height: 24px;
   --text-700: 22px;
   --text-700--line-height: 28px;
+  /* Two display sizes, for the pitch on the login page and nothing else. */
+  --text-800: 30px;
+  --text-800--line-height: 38px;
+  --text-900: 38px;
+  --text-900--line-height: 46px;
   --tracking-tight: -0.01em;
 
-  /* Radius */
-  --radius-sm: 3px;
-  --radius-md: 5px;
-  --radius-lg: 8px;
+  /* Radius: a touch rounder than the first cut, so surfaces read as soft
+     rather than drawn. */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
 
   /* Elevation: flat by default, a shadow only on things that float. Tailwind
      copies a literal shadow into the utility, so these point at :root and
@@ -130,11 +136,11 @@
   --layout-panel-width: clamp(256px, 24vw, 304px);
   --layout-bottom-nav-height: 56px;
 
-  /* Motion */
+  /* Motion. Anything Motion animates reads its timing from src/lib/motion.ts. */
   --duration-fast: 120ms;
 
-  --elevation-low: 0 1px 2px rgba(26, 29, 35, 0.08);
-  --elevation-mid: 0 4px 16px rgba(26, 29, 35, 0.14), 0 1px 3px rgba(26, 29, 35, 0.08);
+  --elevation-low: 0 1px 2px rgba(26, 29, 35, 0.06);
+  --elevation-mid: 0 4px 16px rgba(26, 29, 35, 0.1), 0 1px 3px rgba(26, 29, 35, 0.06);
 
   /* The chevron a <select> paints; an image cannot read currentColor, so it
      carries each theme's muted text colour itself. */
@@ -147,11 +153,11 @@
   --color-surface: #1a1d22;
   --color-surface-raised: #21252b;
   --color-surface-strong: #2a2f37;
-  --color-border: #333943;
+  --color-border: #2e343d;
   --color-border-strong: #4b525e;
   --color-text: #e8eaee;
   --color-text-muted: #a2a9b4;
-  --color-text-faint: #767e8a;
+  --color-text-faint: #8e96a3;
   --color-text-on-accent: #0a1a20;
   --color-text-on-inverse: #1a1d23;
   --color-inverse: #e8eaee;
@@ -228,4 +234,22 @@ textarea {
 ::selection {
   background: var(--color-accent);
   color: var(--color-text-on-accent);
+}
+
+/*
+  A visitor whose system asks for less motion gets none: every CSS transition
+  and animation collapses to an instant change. Unlayered so it beats the
+  utilities, and here rather than per component so nothing can forget it.
+  Motion's own animations are handled the same way through MotionConfig and
+  transitionFor in src/lib/motion.ts.
+*/
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
