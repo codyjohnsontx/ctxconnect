@@ -8,7 +8,8 @@ import { describe, it } from "node:test";
 // the module reads `window` when it loads.
 type Listener = (event: { key: string | null; newValue: string | null }) => void;
 
-function browser(stored: string | null) {
+function browser(initial: string | null) {
+  let stored = initial;
   const listeners = new Map<string, Set<Listener>>();
   const classes = new Set<string>();
   Object.assign(globalThis, {
@@ -40,7 +41,9 @@ function browser(stored: string | null) {
   return {
     classes,
     listeners,
+    /** Another tab wrote storage: the saved value changes, then this tab hears of it. */
     storageChanged(key: string | null, newValue: string | null) {
+      if (key === null || key === "ctx-theme") stored = newValue;
       for (const listener of listeners.get("storage") ?? []) listener({ key, newValue });
     },
   };
@@ -48,7 +51,7 @@ function browser(stored: string | null) {
 
 describe("the theme, when another tab changes it", () => {
   it("switches this page to the saved theme and tells the control", async () => {
-    const tab = browser("dark");
+    const tab = browser("light");
     const { subscribeTheme, getClientTheme } = await import("../src/components/theme-toggle");
     let told = 0;
     const unsubscribe = subscribeTheme(() => {
@@ -75,6 +78,20 @@ describe("the theme, when another tab changes it", () => {
     tab.storageChanged("attend-tour", "done");
 
     assert.ok(tab.classes.has("dark"), "an unrelated key changed the theme");
+    unsubscribe();
+  });
+
+  it("applies what storage holds now, not what the event carried", async () => {
+    // Two writes raced: the event for the first arrives after the second was
+    // saved. The page has to end on the saved theme, not the event's.
+    const tab = browser("light");
+    const { subscribeTheme } = await import("../src/components/theme-toggle");
+    const unsubscribe = subscribeTheme(() => {});
+
+    tab.storageChanged("ctx-theme", "light");
+    for (const listener of tab.listeners.get("storage") ?? []) listener({ key: "ctx-theme", newValue: "dark" });
+
+    assert.ok(!tab.classes.has("dark"), "the page took the event's stale value over storage");
     unsubscribe();
   });
 

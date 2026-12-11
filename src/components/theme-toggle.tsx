@@ -31,6 +31,11 @@ export function getClientTheme(): Theme {
     return unsavedChoice;
   }
 
+  return readSavedTheme() ?? (document.documentElement.classList.contains("dark") ? "dark" : "light");
+}
+
+/** The theme this browser has saved, or null when it has saved none or refuses to say. */
+function readSavedTheme(): Theme | null {
   try {
     const storedTheme = window.localStorage.getItem("ctx-theme");
 
@@ -41,7 +46,7 @@ export function getClientTheme(): Theme {
     // Storage refused: the page is whatever the root script could set.
   }
 
-  return document.documentElement.classList.contains("dark") ? "dark" : "light";
+  return null;
 }
 
 /**
@@ -52,12 +57,14 @@ export function getClientTheme(): Theme {
  */
 export function subscribeTheme(callback: () => void) {
   const onStorage = (event: StorageEvent) => {
-    // The event carries what was saved; a cleared storage (no key) is the
-    // state the boot script reads as light. A choice this page could not save
-    // still stands over either, as the control's own rule has it.
+    // Storage is read as it stands when the event is handled rather than from
+    // the event, which carries the value of the write that raised it: this
+    // tab may have saved a newer choice in between. Nothing saved, including
+    // a cleared storage (no key), is light, as the boot script reads it. A
+    // choice this page could not save still stands over either, as the
+    // control's own rule has it.
     if (event.key === null || event.key === "ctx-theme") {
-      const saved = event.key === null ? null : event.newValue;
-      const next: Theme = unsavedChoice ?? (saved === "dark" ? "dark" : "light");
+      const next: Theme = unsavedChoice ?? readSavedTheme() ?? "light";
       document.documentElement.classList.toggle("dark", next === "dark");
     }
 
