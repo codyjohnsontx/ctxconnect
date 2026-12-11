@@ -147,8 +147,16 @@ export function FirstVisitTour() {
     schedule();
     window.addEventListener("resize", schedule);
     window.addEventListener("scroll", schedule, true);
+    const observer = new MutationObserver(schedule);
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["data-tour"],
+    });
 
     return () => {
+      observer.disconnect();
       cancelAnimationFrame(frame);
       window.removeEventListener("resize", schedule);
       window.removeEventListener("scroll", schedule, true);
