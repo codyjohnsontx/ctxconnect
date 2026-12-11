@@ -55,9 +55,12 @@ stale. To recapture them the same way (last done 2026-12-11):
    by default). Auth.js redirects there after sign-in, so a value left over from
    another port turns a successful `View demo` into an unreachable page.
 3. In Chrome, emulate a 1440x900 viewport at a device scale factor of 2 (the PNGs
-   are 2880x1800) with a light color scheme, and remove the `nextjs-portal`
-   element before capturing so the dev-tools bubble stays out of the frame. Set
-   `localStorage["attend-tour"] = "done"` first, or the first-visit tour sits over
+   are 2880x1800), and remove the `nextjs-portal` element before capturing so the
+   dev-tools bubble stays out of the frame. On `/login`, select Light in the theme
+   control at the top first: the theme is the browser's saved choice, not the
+   emulated color scheme, so a browser that once chose Dark would capture every
+   screen dark, and the choice carries through sign-in. Set
+   `localStorage["attend-tour"] = "done"` too, or the first-visit tour sits over
    the queue. The login preview loops, so a capture of `/login` lands on whichever
    step it is on; wait for the one where Renee Whitlock's row has just reached the
    top, which is the picture above.

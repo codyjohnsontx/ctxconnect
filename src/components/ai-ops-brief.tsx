@@ -22,6 +22,7 @@ import { Department, Priority } from "@/generated/prisma/client";
 import { findMatchingFollowUp } from "@/lib/follow-ups";
 import { CONFIRMATION_MS } from "@/lib/motion";
 import { labelize } from "@/lib/utils";
+import { mayReplace, writtenBefore } from "@/lib/brief-recency";
 
 type AiInsightAction = "ACCEPTED" | "DISMISSED" | "REPLY_COPIED";
 
@@ -44,30 +45,6 @@ type AiOpsBriefInsight = {
   acceptedAt?: string | Date | null;
   dismissedAt?: string | Date | null;
 };
-
-/**
- * Whether a brief that has just come back may take the place of the one on
- * show. A pass can save a newer brief while a generation request is in
- * flight; the panel adopts that newer one from the server render, and the
- * earlier request's answer then arrives late. Decided on the server's own
- * clock when both briefs carry it, and otherwise only against the brief the
- * request was made from, so a late answer never drops a newer brief.
- */
-function mayReplace(
-  arrived: AiOpsBriefInsight,
-  shown: AiOpsBriefInsight | null,
-  requestedFromId: string | null,
-) {
-  if (!shown || shown.id === arrived.id) {
-    return true;
-  }
-
-  if (arrived.createdAt && shown.createdAt) {
-    return new Date(arrived.createdAt).getTime() >= new Date(shown.createdAt).getTime();
-  }
-
-  return shown.id === requestedFromId;
-}
 
 type OpenFollowUp = {
   id: string;
@@ -141,7 +118,10 @@ export function AiOpsBrief({
   const [confirmed, setConfirmed] = useState<{ action: "accept" | "copy"; insightId: string } | null>(null);
   // A pass can land a brief on this thread while the panel is open; the server
   // render then hands down a brief this panel has never seen. Adopt it as an
-  // arrival rather than keeping the older one until the thread is reopened.
+  // arrival rather than keeping the older one until the thread is reopened -
+  // unless it is older than the one on show, which a refresh that started
+  // before a generation finished can hand down; that one is left behind, and
+  // the refresh the generation itself asked for brings the newer brief back.
   const [seenInitialId, setSeenInitialId] = useState(initialInsight?.id ?? null);
   // The brief on show, readable from a request that finishes after a re-render.
   const shownRef = useRef<AiOpsBriefInsight | null>(insight);
@@ -153,7 +133,7 @@ export function AiOpsBrief({
   if ((initialInsight?.id ?? null) !== seenInitialId) {
     setSeenInitialId(initialInsight?.id ?? null);
 
-    if (initialInsight && initialInsight.id !== insight?.id) {
+    if (initialInsight && initialInsight.id !== insight?.id && !writtenBefore(initialInsight, insight)) {
       setInsight(initialInsight);
       setArrivedId(initialInsight.id);
     }
