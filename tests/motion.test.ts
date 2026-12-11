@@ -10,13 +10,20 @@ import {
   previewQueueAfter,
 } from "../src/lib/login-preview";
 import {
+  BRIEF_SECONDS,
   CONFIRMATION_MS,
   ENTER_SECONDS,
   LINE_STAGGER_SECONDS,
   REORDER_SECONDS,
+  briefLineDelay,
   briefLines,
   transitionFor,
 } from "../src/lib/motion";
+import {
+  REDUCED_MOTION_QUERY,
+  readsReducedMotion,
+  subscribeReducedMotion,
+} from "../src/components/use-prefers-reduced-motion";
 import { themeBootScript } from "../src/lib/theme";
 
 // Motion in Attend is short, purposeful, and off for anyone who asked for
@@ -46,6 +53,97 @@ describe("transitionFor", () => {
     assert.ok(ENTER_SECONDS <= 0.25);
     assert.ok(LINE_STAGGER_SECONDS <= 0.1);
     assert.ok(CONFIRMATION_MS <= 2000);
+    assert.ok(BRIEF_SECONDS <= 2);
+  });
+});
+
+describe("briefLineDelay", () => {
+  // The brief writes itself in one line after the next, and the whole of it
+  // has landed within BRIEF_SECONDS: that is the promise, so a long brief
+  // packs its lines closer rather than keeping the advisor waiting on it.
+  it("keeps the full stagger for a brief the budget holds", () => {
+    assert.deepEqual(
+      [0, 1, 2].map((line) => briefLineDelay(line, 3)),
+      [0, LINE_STAGGER_SECONDS, 2 * LINE_STAGGER_SECONDS],
+    );
+  });
+
+  it("lands every line of a fifty-line brief within the budget, in order", () => {
+    const lines = 50;
+    const delays = Array.from({ length: lines }, (_, line) => briefLineDelay(line, lines));
+
+    assert.ok(delays[lines - 1] + ENTER_SECONDS <= BRIEF_SECONDS, `last line lands at ${delays[lines - 1] + ENTER_SECONDS}s`);
+    assert.ok(lines * LINE_STAGGER_SECONDS > BRIEF_SECONDS, "the unpacked stagger must overrun for this test to mean anything");
+    for (let line = 1; line < lines; line += 1) {
+      assert.ok(delays[line] > delays[line - 1], `line ${line} does not follow line ${line - 1}`);
+    }
+  });
+
+  it("starts a single line, and the first of any brief, at once", () => {
+    assert.equal(briefLineDelay(0, 1), 0);
+    assert.equal(briefLineDelay(0, 50), 0);
+  });
+});
+
+describe("the reduced-motion answer", () => {
+  // A visitor who turns reduced motion on with the page open must get it on
+  // the page they are looking at, so the answer is read from the live media
+  // query and re-read when it changes.
+  function browserPreferring(matches: boolean) {
+    const listeners = new Set<() => void>();
+    const list = {
+      matches,
+      media: REDUCED_MOTION_QUERY,
+      addEventListener(type: string, listener: () => void) {
+        assert.equal(type, "change");
+        listeners.add(listener);
+      },
+      removeEventListener(_type: string, listener: () => void) {
+        listeners.delete(listener);
+      },
+    };
+    const queries: string[] = [];
+    Object.assign(globalThis, {
+      window: {
+        matchMedia(query: string) {
+          queries.push(query);
+          return list;
+        },
+      },
+    });
+
+    return {
+      queries,
+      listeners,
+      flip() {
+        list.matches = !list.matches;
+        for (const listener of listeners) listener();
+      },
+    };
+  }
+
+  it("follows the setting while the page is open", () => {
+    const browser = browserPreferring(false);
+    let notified = 0;
+    const unsubscribe = subscribeReducedMotion(() => {
+      notified += 1;
+    });
+
+    assert.equal(readsReducedMotion(), false);
+    browser.flip();
+    assert.equal(notified, 1);
+    assert.equal(readsReducedMotion(), true);
+    assert.ok(browser.queries.every((query) => query === "(prefers-reduced-motion: reduce)"));
+
+    unsubscribe();
+    assert.equal(browser.listeners.size, 0);
+    Reflect.deleteProperty(globalThis, "window");
+  });
+
+  it("answers no motion is asked for where there is no browser", () => {
+    Reflect.deleteProperty(globalThis, "window");
+    assert.equal(readsReducedMotion(), false);
+    assert.doesNotThrow(() => subscribeReducedMotion(() => {})());
   });
 });
 

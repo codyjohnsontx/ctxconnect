@@ -5,8 +5,9 @@
  * answer to "how fast does a row slide" and one place a reduced-motion
  * preference is turned into no motion at all. The components that animate
  * (the queue rows, the brief's text, the message bubbles, the confirmation
- * tick, the login preview) ask `useReducedMotion()` from Motion and hand the
- * answer in; this module stays free of React so the rule is tested as data.
+ * tick, the login preview) ask `usePrefersReducedMotion()` in
+ * `src/components/use-prefers-reduced-motion.ts` and hand the answer in; this
+ * module stays free of React so the rule is tested as data.
  *
  * Durations are in seconds, which is what Motion's `transition` takes.
  */
@@ -19,6 +20,9 @@ export const ENTER_SECONDS = 0.2;
 
 /** The gap between one line of a brief and the next as it writes itself in. */
 export const LINE_STAGGER_SECONDS = 0.09;
+
+/** The most time a whole brief may take to write itself in, however long it runs. */
+export const BRIEF_SECONDS = 2;
 
 /** How long a confirmation tick stays on a button before the label returns. */
 export const CONFIRMATION_MS = 1600;
@@ -45,6 +49,28 @@ export function transitionFor(reduced: boolean, seconds: number, delay = 0): Tra
     delay: reduced ? 0 : delay,
     ease: EASE_OUT,
   };
+}
+
+/**
+ * When line `line` of a brief of `totalLines` lines starts its entrance.
+ *
+ * Lines follow each other by `LINE_STAGGER_SECONDS` while that fits: the last
+ * line must have landed within `BRIEF_SECONDS` of the first starting, so a
+ * brief with more lines than the budget holds packs them closer rather than
+ * running on. A short brief keeps its full stagger.
+ */
+export function briefLineDelay(line: number, totalLines: number): number {
+  if (totalLines <= 1 || line <= 0) {
+    return 0;
+  }
+
+  const lastStart = Math.max(BRIEF_SECONDS - ENTER_SECONDS, 0);
+  // Packed to whole milliseconds, rounded down, so the sum of the staggers
+  // cannot creep past the budget in floating point.
+  const packed = Math.floor((lastStart / (totalLines - 1)) * 1000) / 1000;
+  const stagger = Math.min(LINE_STAGGER_SECONDS, packed);
+
+  return line * stagger;
 }
 
 /**

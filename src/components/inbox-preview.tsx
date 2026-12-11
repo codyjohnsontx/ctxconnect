@@ -2,9 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Sparkles } from "lucide-react";
-import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import { PriorityDot, type PriorityTone } from "@/components/ui/priority-dot";
 import { useHydrated } from "@/components/use-hydrated";
+import { usePrefersReducedMotion } from "@/components/use-prefers-reduced-motion";
 import {
   PREVIEW_STEPS,
   PREVIEW_STEP_MS,
@@ -34,10 +35,11 @@ const tone: Record<PreviewPriority, PriorityTone> = {
  * a phone lays it out as `display: none`, and nothing should tick there.
  * Under reduced motion it stands still, fully ranked, so the picture is
  * still the point - once hydrated, because the server cannot know the
- * setting and sends the queue as the ranks first stand.
+ * setting and sends the queue as the ranks first stand. The setting is read
+ * live, so turning it on mid-loop stops the loop where it stands.
  */
 export function InboxPreview() {
-  const reduced = useReducedMotion() ?? false;
+  const reduced = usePrefersReducedMotion();
   const hydrated = useHydrated();
   const [completed, setCompleted] = useState(0);
   const [onScreen, setOnScreen] = useState(false);

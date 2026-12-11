@@ -100,7 +100,10 @@ an 8px rhythm, and priority as a dot rather than a pill.
 - Motion only through the Motion library (`motion`) and CSS; nothing else animates.
 - Every animation reads the system's reduced-motion preference and turns off: Motion
   through `MotionConfig` and a shared transition rule, CSS through one rule in
-  `globals.css`.
+  `globals.css`. The preference is read live, so turning it on with a page open
+  stops that page's motion, the login preview's loop included.
+- A brief writes itself in within two seconds whatever its length: lines pack
+  closer when there are more than the budget holds.
 - Both themes meet WCAG AA contrast for text on every surface they are used on.
 - Texts are never sent in demo mode; nothing here touches the send path.
 

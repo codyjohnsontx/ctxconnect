@@ -389,6 +389,8 @@ export function AiOpsBrief({
       : insight.suggestedNextAction
     : "";
   const nextActionLines = briefLineCount(nextAction);
+  const suggestedReply = insight?.suggestedReply ?? "No customer reply recommended.";
+  const briefLinesTotal = summaryLines + nextActionLines + briefLineCount(suggestedReply);
 
   return (
     <div className="flex flex-col gap-3" data-tour={insight ? "brief" : undefined}>
@@ -437,16 +439,22 @@ export function AiOpsBrief({
               the brief so a second arrival starts over. */}
           <dl key={insight.id} className="flex flex-col gap-3">
             <BriefField label="Summary">
-              <BriefText text={insight.summary} arriving={arriving} />
+              <BriefText text={insight.summary} arriving={arriving} linesTotal={briefLinesTotal} />
             </BriefField>
             <BriefField label="Next action">
-              <BriefText text={nextAction} arriving={arriving} linesBefore={summaryLines} />
+              <BriefText
+                text={nextAction}
+                arriving={arriving}
+                linesBefore={summaryLines}
+                linesTotal={briefLinesTotal}
+              />
             </BriefField>
             <BriefField label="Suggested reply" tour={insight.suggestedReply ? "suggested-reply" : undefined}>
               <BriefText
-                text={insight.suggestedReply ?? "No customer reply recommended."}
+                text={suggestedReply}
                 arriving={arriving}
                 linesBefore={summaryLines + nextActionLines}
+                linesTotal={briefLinesTotal}
               />
             </BriefField>
           </dl>

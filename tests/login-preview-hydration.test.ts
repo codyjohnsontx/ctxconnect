@@ -6,13 +6,14 @@ import { describe, it } from "node:test";
 // less motion already knows it on the hydration render, and if that render
 // drew a different list React would throw the server HTML away and rebuild
 // the sign-in page. Motion reads the setting from `window` when it loads, so
-// the browser is stood up before anything imports it.
+// the browser is stood up before anything imports it, and it asks for less
+// motion in both the forms asked: Motion's own query and the product's.
 Object.assign(globalThis, {
   window: {
     addEventListener() {},
     removeEventListener() {},
     matchMedia: (query: string) => ({
-      matches: query === "(prefers-reduced-motion)",
+      matches: query.startsWith("(prefers-reduced-motion"),
       media: query,
       addEventListener() {},
       removeEventListener() {},

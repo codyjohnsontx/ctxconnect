@@ -1,7 +1,8 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { LayoutGroup, motion, useReducedMotion } from "motion/react";
+import { LayoutGroup, motion } from "motion/react";
+import { usePrefersReducedMotion } from "@/components/use-prefers-reduced-motion";
 import { REORDER_SECONDS, transitionFor } from "@/lib/motion";
 
 /**
@@ -25,7 +26,7 @@ export function QueueList({ className, children }: { className?: string; childre
 }
 
 export function QueueRow({ children }: { children: ReactNode }) {
-  const reduced = useReducedMotion() ?? false;
+  const reduced = usePrefersReducedMotion();
 
   return (
     <motion.div layout="position" transition={transitionFor(reduced, REORDER_SECONDS)}>

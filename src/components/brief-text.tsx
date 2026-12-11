@@ -1,7 +1,8 @@
 "use client";
 
-import { motion, useReducedMotion } from "motion/react";
-import { ENTER_SECONDS, LINE_STAGGER_SECONDS, briefLines, transitionFor } from "@/lib/motion";
+import { motion } from "motion/react";
+import { usePrefersReducedMotion } from "@/components/use-prefers-reduced-motion";
+import { ENTER_SECONDS, briefLineDelay, briefLines, transitionFor } from "@/lib/motion";
 
 type BriefTextProps = {
   text: string;
@@ -12,6 +13,12 @@ type BriefTextProps = {
   arriving: boolean;
   /** How many lines of the brief come before this field, so the fields follow on. */
   linesBefore?: number;
+  /**
+   * How many lines the whole brief has, across every field, so the stagger
+   * can be packed closer when there are more lines than the time budget holds.
+   * Left out, the field is the whole brief.
+   */
+  linesTotal?: number;
 };
 
 /** The number of lines this text takes, for the field after it to wait on. */
@@ -22,25 +29,29 @@ export function briefLineCount(text: string) {
 /**
  * A field of the brief, fading in one line after the next when it is new.
  * The lines are sentences, so the summary reads itself out the way the
- * advisor would read it, and the whole brief lands in under two seconds.
+ * advisor would read it, and the whole brief lands within `BRIEF_SECONDS`
+ * however many lines it runs to (`briefLineDelay` in `src/lib/motion.ts`).
  */
-export function BriefText({ text, arriving, linesBefore = 0 }: BriefTextProps) {
-  const reduced = useReducedMotion() ?? false;
+export function BriefText({ text, arriving, linesBefore = 0, linesTotal }: BriefTextProps) {
+  const reduced = usePrefersReducedMotion();
 
   if (!arriving) {
     return text;
   }
 
-  return briefLines(text).map((line, index) => (
+  const lines = briefLines(text);
+  const total = linesTotal ?? linesBefore + lines.length;
+
+  return lines.map((line, index) => (
     <motion.span
       key={`${index}-${line}`}
       initial={{ opacity: 0, y: 4 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={transitionFor(reduced, ENTER_SECONDS, (linesBefore + index) * LINE_STAGGER_SECONDS)}
+      transition={transitionFor(reduced, ENTER_SECONDS, briefLineDelay(linesBefore + index, total))}
       className="inline"
     >
       {line}
-      {index < briefLines(text).length - 1 ? " " : null}
+      {index < lines.length - 1 ? " " : null}
     </motion.span>
   ));
 }

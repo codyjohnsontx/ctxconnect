@@ -1,8 +1,9 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { motion, useReducedMotion } from "motion/react";
+import { motion } from "motion/react";
 import { useHydrated } from "@/components/use-hydrated";
+import { usePrefersReducedMotion } from "@/components/use-prefers-reduced-motion";
 import { ENTER_SECONDS, transitionFor } from "@/lib/motion";
 
 /** How many of the newest bubbles arrive one after another rather than together. */
@@ -31,7 +32,7 @@ type MessageBubbleProps = {
  * measuring the same thing.
  */
 export function MessageBubble({ fromEnd, className, children }: MessageBubbleProps) {
-  const reduced = useReducedMotion() ?? false;
+  const reduced = usePrefersReducedMotion();
   const hydrated = useHydrated();
   const order = STAGGERED_BUBBLES - Math.min(fromEnd, STAGGERED_BUBBLES);
 

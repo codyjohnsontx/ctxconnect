@@ -2,7 +2,8 @@
 
 import type { ReactNode } from "react";
 import { Check } from "lucide-react";
-import { motion, useReducedMotion } from "motion/react";
+import { motion } from "motion/react";
+import { usePrefersReducedMotion } from "@/components/use-prefers-reduced-motion";
 import { ENTER_SECONDS, transitionFor } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 
@@ -15,7 +16,7 @@ const tickClasses = "inline-flex items-center gap-1 text-success";
  * rather than a banner further down the panel.
  */
 function ConfirmationTick({ label }: { label: string }) {
-  const reduced = useReducedMotion() ?? false;
+  const reduced = usePrefersReducedMotion();
 
   return (
     <motion.span
