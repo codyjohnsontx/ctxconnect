@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { ProductEventType } from "@/generated/prisma/client";
+import { type ConversationAiInsight, ProductEventType } from "@/generated/prisma/client";
+import { BRIEF_STREAM_CONTENT_TYPE, type BriefStreamEvent } from "@/lib/ai/brief-draft";
 import { generateAndSaveBrief } from "@/lib/ai/brief-runner";
 import {
   DEMO_DAILY_CAP_MESSAGE,
@@ -101,22 +102,63 @@ export async function POST(request: Request) {
     await recordDemoAiCall({ source: "inbox", userId: user.id, conversationId: parsed.data.conversationId });
   }
 
-  const result = await generateAndSaveBrief({
-    conversationId: parsed.data.conversationId,
-    userId: user.id,
-    source: "inbox",
+  // The brief is streamed: one JSON line for each draft of the panel's fields
+  // as the model writes them, then the saved brief or the failure. The status
+  // is already 200 by the time a failure is known, so a failure carries the
+  // status it would have been answered with, for the panel to read.
+  const conversationId = parsed.data.conversationId;
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      let open = true;
+      const send = (event: BriefStreamEvent<ConversationAiInsight>) => {
+        if (!open) {
+          return;
+        }
+
+        try {
+          controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
+        } catch {
+          // She closed the thread. The brief is still finished and saved: it
+          // has been paid for, and the next render shows it.
+          open = false;
+        }
+      };
+
+      try {
+        const result = await generateAndSaveBrief({
+          conversationId,
+          userId: user.id,
+          source: "inbox",
+          onDraft: (draft) => send({ draft }),
+        });
+
+        send(
+          result.ok
+            ? { insight: result.insight }
+            : { error: result.message, status: statusByReason[result.reason] },
+        );
+      } catch (error) {
+        // Only the runner's reads before the provider call can throw; it
+        // records and reports every failure from the call on.
+        console.error("AI ops brief stream failed.", { conversationId, userId: user.id, error });
+        send({ error: "AI brief could not be generated.", status: 500 });
+      }
+
+      if (open) {
+        controller.close();
+      }
+    },
   });
 
-  if (result.ok) {
-    return NextResponse.json({ insight: result.insight });
-  }
-
-  const statusByReason = {
-    not_found: 404,
-    openai_not_configured: 503,
-    provider_failure: 502,
-    persist_failure: 500,
-  } as const;
-
-  return NextResponse.json({ error: result.message }, { status: statusByReason[result.reason] });
+  return new Response(stream, {
+    headers: { "Content-Type": BRIEF_STREAM_CONTENT_TYPE, "Cache-Control": "no-store" },
+  });
 }
+
+const statusByReason = {
+  not_found: 404,
+  openai_not_configured: 503,
+  provider_failure: 502,
+  persist_failure: 500,
+} as const;

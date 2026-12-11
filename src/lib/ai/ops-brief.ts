@@ -1,4 +1,5 @@
 import OpenAI from "openai";
+import type { ReasoningEffort } from "openai/resources/shared";
 import { z } from "zod";
 import {
   ConversationStatus,
@@ -9,6 +10,7 @@ import {
   SmsConsentStatus,
   TaskStatus,
 } from "@/generated/prisma/client";
+import { type BriefDraft, briefDraftFrom } from "@/lib/ai/brief-draft";
 
 export type AiOpsBriefInput = {
   dealershipName: string;
@@ -83,7 +85,9 @@ const responseJsonSchema = {
     riskReasons: {
       type: "array",
       items: { type: "string" },
-      maxItems: 6,
+      // The prompt asks for three; the validation above still takes up to six
+      // from a provider that does not hold an array to maxItems.
+      maxItems: 3,
     },
     escalationRecommended: { type: "boolean" },
     escalationReason: { type: ["string", "null"] },
@@ -113,27 +117,60 @@ const responseJsonSchema = {
   ],
 } as const;
 
-function normalizeInput(input: AiOpsBriefInput) {
+/** An instant to the minute, the precision the brief reasons in. */
+function minute(date: Date) {
+  return `${date.toISOString().slice(0, 16)}Z`;
+}
+
+/**
+ * The conversation as the model reads it: only what the brief reasons from,
+ * no empty subject or notes, timestamps to the minute. The conversation id is
+ * left out because the model has no use for it. Every message keeps the same
+ * fields, `sender` null for the customer's, so a format with tables can write
+ * the messages as one.
+ *
+ * Exported so the latency benchmark (scripts/brief-bench.ts) serialises the
+ * very object production sends, whatever format it is testing.
+ */
+export function briefContext(input: AiOpsBriefInput, now: Date = new Date()) {
+  const { conversation } = input;
+
   return {
-    dealershipName: input.dealershipName,
-    generatedAt: new Date().toISOString(),
-    conversation: {
-      ...input.conversation,
-      messages: input.conversation.messages.map((message) => ({
-        ...message,
-        createdAt: message.createdAt.toISOString(),
-      })),
-      tasks: input.conversation.tasks.map((task) => ({
-        ...task,
-        dueDate: task.dueDate.toISOString(),
-      })),
+    now: minute(now),
+    dealership: input.dealershipName,
+    department: conversation.department,
+    status: conversation.status,
+    priority: conversation.priority,
+    ...(conversation.subject ? { subject: conversation.subject } : {}),
+    customer: {
+      name: conversation.customer.name,
+      smsConsent: conversation.customer.smsConsent,
+      ...(conversation.customer.notes ? { notes: conversation.customer.notes } : {}),
     },
+    messages: conversation.messages.map((message) => ({
+      at: minute(message.createdAt),
+      direction: message.direction,
+      sender: message.senderName ?? null,
+      delivery: message.deliveryStatus,
+      body: message.body,
+    })),
+    tasks: conversation.tasks.map((task) => ({
+      title: task.title,
+      due: minute(task.dueDate),
+      status: task.status,
+      priority: task.priority,
+    })),
   };
 }
 
 // A courtesy, not the enforcement: the send route refuses the text whatever
 // the brief suggests. It keeps the brief from drafting a reply nobody may send.
-function sanitizeSmsOptOut(input: AiOpsBriefInput, result: AiOpsBriefResult): AiOpsBriefResult {
+// A draft streamed to the panel is held to it too, or the reply nobody may send
+// would be on screen until the finished brief replaced it.
+function sanitizeSmsOptOut<Brief extends Pick<AiOpsBriefResult, "suggestedNextAction" | "suggestedReply">>(
+  input: AiOpsBriefInput,
+  result: Brief,
+): Brief {
   const consent = input.conversation.customer.smsConsent;
 
   if (consent === SmsConsentStatus.GRANTED) {
@@ -147,6 +184,24 @@ function sanitizeSmsOptOut(input: AiOpsBriefInput, result: AiOpsBriefResult): Ai
         ? "Use a non-SMS channel before any customer outreach because the customer is opted out."
         : "Use a non-SMS channel before any customer outreach because there is no SMS consent on record.",
     suggestedReply: null,
+  };
+}
+
+function sanitizeDraft(input: AiOpsBriefInput, draft: BriefDraft): BriefDraft {
+  if (input.conversation.customer.smsConsent === SmsConsentStatus.GRANTED) {
+    return draft;
+  }
+
+  // Shown only once the model reaches the field, as the finished brief would.
+  const { suggestedNextAction, suggestedReply } = sanitizeSmsOptOut(input, {
+    suggestedNextAction: draft.suggestedNextAction ?? "",
+    suggestedReply: null,
+  });
+
+  return {
+    ...draft,
+    ...(draft.suggestedNextAction === undefined ? {} : { suggestedNextAction }),
+    ...(draft.suggestedReply === undefined ? {} : { suggestedReply }),
   };
 }
 
@@ -282,56 +337,103 @@ export function startBriefBudget(): BriefBudget {
   return () => Date.now() - startedAt < BRIEF_BUDGET_DEADLINE_MS;
 }
 
-export async function generateAiOpsBrief(input: AiOpsBriefInput): Promise<AiOpsBriefResult> {
-  if (!isAiOpsBriefConfigured()) {
-    throw new Error("OPENAI_API_KEY is required to generate an AI ops brief.");
+/**
+ * How long the model thinks before it writes.
+ *
+ * A brief is a reading of a short thread, not a puzzle, and every thinking
+ * token is spent before the first word of it: Gemini's 3.x and 4 models think
+ * by default (gemini-3.8-flash at `medium`) and cannot turn it off, so a Gemini
+ * model is asked for `low`, the least gemini-3.8-flash and the Gemini 4 models
+ * accept (they refuse `minimal`). Any other model is left at its own default,
+ * because OpenAI's non-reasoning models reject the parameter outright.
+ *
+ * OPENAI_REASONING_EFFORT overrides both, passed through as written - `none`
+ * for a Gemini 2.5 model, for one. Blank is unset.
+ */
+export function getAiOpsBriefReasoningEffort() {
+  const configured = process.env.OPENAI_REASONING_EFFORT?.trim();
+
+  if (configured) {
+    return configured;
   }
 
-  const client = new OpenAI({
-    apiKey: process.env.OPENAI_API_KEY,
-    baseURL: getAiOpsBriefBaseUrl(),
-    maxRetries: process.env.DEMO_USER_EMAIL ? 0 : undefined,
-  });
-  const model = getAiOpsBriefModel();
+  return getAiOpsBriefModel().startsWith("gemini-") ? "low" : undefined;
+}
+
+/**
+ * A ceiling on what one brief may generate, the backstop behind the word
+ * budgets in the prompt rather than the way the brief is kept short: Gemini
+ * counts its thinking against it too, and a brief cut off by it is refused
+ * whole (see parseBriefOutput). The longest brief the schema allows is about a
+ * thousand tokens, so this leaves room for a low thinking level on top.
+ */
+export const BRIEF_MAX_OUTPUT_TOKENS = 2_048;
+
+export const BRIEF_SYSTEM_PROMPT = [
+  "You are an operations assistant for a motorcycle dealership service advisor.",
+  "Use only facts present in the supplied conversation context.",
+  "Do not invent facts, promised actions, staff contact, customer contact, or outcomes.",
+  "Do not claim the customer was contacted unless a message shows it.",
+  "If the customer's smsConsent is not GRANTED, suggestedReply must be null and suggestedNextAction must not recommend SMS.",
+  "Treat failed messages, SLA misses, urgent priority, high priority, and overdue follow-ups as risk signals.",
+  "Keep recommendations operational, specific, and human-approved.",
+  // The advisor reads this between customers, and every word is generation
+  // time she waits through.
+  "Be brief: summary at most two sentences and 40 words; customerNeed one sentence;",
+  "at most three riskReasons of under 12 words each; escalationReason one sentence;",
+  "suggestedNextAction one sentence; suggestedReply under 50 words, written as a text message;",
+  "suggestedTaskTitle under 10 words.",
+  "Return structured output only.",
+].join(" ");
+
+/**
+ * The chat completion one brief asks for. `context` replaces the serialised
+ * conversation, which only the latency benchmark does, to try another format
+ * against the same request.
+ */
+export function briefRequest(input: AiOpsBriefInput, options: { context?: string; now?: Date } = {}) {
+  const reasoningEffort = getAiOpsBriefReasoningEffort();
 
   // Chat completions rather than the Responses API, because it is the format
   // every OpenAI-compatible provider implements; the json_schema response
-  // format is the structured-output form Gemini's compatibility layer accepts.
-  const completion = await client.chat.completions.create(
-    {
-      model,
-      messages: [
-        {
-          role: "system",
-          content: [
-            "You are an operations assistant for a motorcycle dealership service advisor.",
-            "Use only facts present in the supplied conversation context.",
-            "Do not invent facts, promised actions, staff contact, customer contact, or outcomes.",
-            "Do not claim the customer was contacted unless a message shows it.",
-            "If the customer's smsConsent is not GRANTED, suggestedReply must be null and suggestedNextAction must not recommend SMS.",
-            "Treat failed messages, SLA misses, urgent priority, high priority, and overdue follow-ups as risk signals.",
-            "Keep recommendations operational, specific, and human-approved.",
-            "Return structured output only.",
-          ].join(" "),
-        },
-        {
-          role: "user",
-          content: JSON.stringify(normalizeInput(input), null, 2),
-        },
-      ],
-      response_format: {
-        type: "json_schema",
-        json_schema: {
-          name: "ai_ops_brief",
-          strict: true,
-          schema: responseJsonSchema,
-        },
+  // format is the structured-output form Gemini's compatibility layer accepts,
+  // and Gemini streams it as the JSON text being written.
+  return {
+    model: getAiOpsBriefModel(),
+    messages: [
+      { role: "system" as const, content: BRIEF_SYSTEM_PROMPT },
+      // Minified and trimmed: 35% fewer characters than the indented form
+      // across the benchmark's 20 conversations, none of them read by the brief.
+      { role: "user" as const, content: options.context ?? JSON.stringify(briefContext(input, options.now)) },
+    ],
+    response_format: {
+      type: "json_schema" as const,
+      json_schema: {
+        name: "ai_ops_brief",
+        strict: true,
+        schema: responseJsonSchema,
       },
     },
-    { timeout: AI_BRIEF_TIMEOUT_MS },
-  );
+    max_completion_tokens: BRIEF_MAX_OUTPUT_TOKENS,
+    ...(reasoningEffort ? { reasoning_effort: reasoningEffort as ReasoningEffort } : {}),
+    stream: true as const,
+    stream_options: { include_usage: true },
+  };
+}
 
-  const outputText = completion.choices[0]?.message?.content;
+/**
+ * Turns the model's finished text into a brief, or throws. `finishReason` is
+ * the provider's: a brief that stopped at the output ceiling is half a brief,
+ * and is refused even where the half happens to parse.
+ */
+export function parseBriefOutput(
+  input: AiOpsBriefInput,
+  outputText: string,
+  finishReason: string | null = "stop",
+): AiOpsBriefResult {
+  if (finishReason === "length") {
+    throw new Error(`The AI ops brief was cut off at the ${BRIEF_MAX_OUTPUT_TOKENS}-token output ceiling.`);
+  }
 
   if (!outputText) {
     throw new Error("The AI provider returned an empty AI ops brief.");
@@ -348,4 +450,60 @@ export async function generateAiOpsBrief(input: AiOpsBriefInput): Promise<AiOpsB
 
   const parsed = aiOpsBriefSchema.parse(raw);
   return sanitizeSmsOptOut(input, parsed);
+}
+
+/**
+ * Writes one brief. The provider streams it, so `onDraft` hears the panel's
+ * fields as they are written, held to the same consent rule as the finished
+ * brief; the brief itself is validated only once it is whole.
+ */
+export async function generateAiOpsBrief(
+  input: AiOpsBriefInput,
+  options: { onDraft?: (draft: BriefDraft) => void } = {},
+): Promise<AiOpsBriefResult> {
+  if (!isAiOpsBriefConfigured()) {
+    throw new Error("OPENAI_API_KEY is required to generate an AI ops brief.");
+  }
+
+  const client = new OpenAI({
+    apiKey: process.env.OPENAI_API_KEY,
+    baseURL: getAiOpsBriefBaseUrl(),
+    maxRetries: process.env.DEMO_USER_EMAIL ? 0 : undefined,
+  });
+
+  // The SDK's timeout stops at the response headers, and a stream goes on long
+  // after them; the signal holds the whole call to AI_BRIEF_TIMEOUT_MS, which
+  // the invocation budget in startBriefBudget is derived from.
+  const stream = await client.chat.completions.create(briefRequest(input), {
+    timeout: AI_BRIEF_TIMEOUT_MS,
+    signal: AbortSignal.timeout(AI_BRIEF_TIMEOUT_MS),
+  });
+
+  let outputText = "";
+  let finishReason: string | null = null;
+  let lastDraft = "";
+
+  for await (const chunk of stream) {
+    const choice = chunk.choices[0];
+    finishReason = choice?.finish_reason ?? finishReason;
+    const delta = choice?.delta?.content;
+
+    if (!delta) {
+      continue;
+    }
+
+    outputText += delta;
+
+    if (options.onDraft) {
+      const draft = briefDraftFrom(outputText);
+      const serialised = draft ? JSON.stringify(draft) : "";
+
+      if (draft && serialised !== lastDraft) {
+        lastDraft = serialised;
+        options.onDraft(sanitizeDraft(input, draft));
+      }
+    }
+  }
+
+  return parseBriefOutput(input, outputText, finishReason);
 }

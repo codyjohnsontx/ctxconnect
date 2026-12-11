@@ -3,7 +3,14 @@ import { type IncomingMessage, type Server, createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, afterEach, before, describe, it } from "node:test";
 import { Department, Priority, SmsConsentStatus } from "../src/generated/prisma/client";
-import { type AiOpsBriefInput, generateAiOpsBrief, getAiOpsBriefBaseUrl } from "../src/lib/ai/ops-brief";
+import type { BriefDraft } from "../src/lib/ai/brief-draft";
+import {
+  type AiOpsBriefInput,
+  BRIEF_MAX_OUTPUT_TOKENS,
+  generateAiOpsBrief,
+  getAiOpsBriefBaseUrl,
+  getAiOpsBriefReasoningEffort,
+} from "../src/lib/ai/ops-brief";
 
 // The brief goes to any provider that speaks OpenAI's chat completions format,
 // chosen by OPENAI_BASE_URL - Gemini's OpenAI-compatible endpoint is the one the
@@ -17,6 +24,8 @@ let server: Server;
 let baseUrl: string;
 let recorded: Recorded[] = [];
 let answer: { status: number; body: unknown; headers?: Record<string, string> } = { status: 200, body: {} };
+// How many pieces a streamed answer's content is cut into.
+let pieces = 6;
 
 function readBody(request: IncomingMessage) {
   return new Promise<string>((resolve) => {
@@ -26,7 +35,7 @@ function readBody(request: IncomingMessage) {
   });
 }
 
-function completion(content: unknown) {
+function completion(content: unknown, finishReason = "stop") {
   return {
     id: "chatcmpl-test",
     object: "chat.completion",
@@ -35,7 +44,7 @@ function completion(content: unknown) {
     choices: [
       {
         index: 0,
-        finish_reason: "stop",
+        finish_reason: finishReason,
         message: { role: "assistant", content: typeof content === "string" ? content : JSON.stringify(content) },
       },
     ],
@@ -86,8 +95,34 @@ before(async () => {
       authorization: request.headers.authorization,
       body: JSON.parse(await readBody(request)) as Record<string, unknown>,
     });
-    response.writeHead(answer.status, { "Content-Type": "application/json", ...answer.headers });
-    response.end(JSON.stringify(answer.body));
+    const body = recorded.at(-1)?.body;
+
+    if (answer.status !== 200 || !body?.stream) {
+      response.writeHead(answer.status, { "Content-Type": "application/json", ...answer.headers });
+      response.end(JSON.stringify(answer.body));
+      return;
+    }
+
+    // A stream is sent the way a provider sends one: the content in pieces,
+    // then the finish reason, then the usage, as server-sent events.
+    const full = answer.body as ReturnType<typeof completion>;
+    const content = full.choices[0].message.content;
+    const size = Math.max(1, Math.ceil(content.length / pieces));
+    const chunk = (delta: object, finish: string | null = null) => ({
+      id: full.id,
+      object: "chat.completion.chunk",
+      created: 0,
+      model: full.model,
+      choices: [{ index: 0, delta, finish_reason: finish }],
+    });
+    response.writeHead(200, { "Content-Type": "text/event-stream" });
+    response.write(`data: ${JSON.stringify(chunk({ role: "assistant", content: "" }))}\n\n`);
+    for (let at = 0; at < content.length; at += size) {
+      response.write(`data: ${JSON.stringify(chunk({ content: content.slice(at, at + size) }))}\n\n`);
+    }
+    response.write(`data: ${JSON.stringify(chunk({}, full.choices[0].finish_reason))}\n\n`);
+    response.write(`data: ${JSON.stringify({ ...chunk({}), choices: [], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } })}\n\n`);
+    response.end("data: [DONE]\n\n");
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1beta/openai/`;
@@ -97,6 +132,8 @@ after(() => new Promise<void>((resolve) => server.close(() => resolve())));
 
 afterEach(() => {
   recorded = [];
+  pieces = 6;
+  delete process.env.OPENAI_REASONING_EFFORT;
   delete process.env.OPENAI_API_KEY;
   delete process.env.OPENAI_BASE_URL;
   delete process.env.OPENAI_MODEL;
@@ -228,6 +265,91 @@ describe("the AI ops brief provider call", () => {
     await assert.rejects(generateAiOpsBrief(input()));
 
     assert.ok(recorded.length > 1, `expected a retry, saw ${recorded.length} request(s)`);
+  });
+
+  it("asks for a short, streamed answer from a model that thinks little", async () => {
+    configure();
+    answer = { status: 200, body: completion(validBrief) };
+
+    await generateAiOpsBrief(input());
+
+    const { body } = recorded[0];
+    assert.equal(body.stream, true);
+    assert.equal(body.max_completion_tokens, BRIEF_MAX_OUTPUT_TOKENS);
+    // gemini-3.8-flash refuses `minimal`; `low` is the least it accepts.
+    assert.equal(body.reasoning_effort, "low");
+    const system = (body.messages as Array<{ content: string }>)[0].content;
+    assert.match(system, /summary at most two sentences/);
+  });
+
+  it("sends the conversation minified, without the fields the brief does not read", async () => {
+    configure();
+    answer = { status: 200, body: completion(validBrief) };
+
+    await generateAiOpsBrief(input());
+
+    const context = (recorded[0].body.messages as Array<{ content: string }>)[1].content;
+    assert.ok(!context.includes("\n"), "the context is one line");
+    const parsed = JSON.parse(context) as Record<string, unknown>;
+    assert.equal("id" in parsed, false);
+    assert.equal("subject" in parsed, false, "an empty subject is left out");
+    assert.deepEqual(parsed.messages, [
+      { at: "2026-12-01T15:00Z", direction: "INBOUND", sender: null, delivery: "RECEIVED", body: "Is my bike ready?" },
+    ]);
+    assert.match(String(parsed.now), /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z$/);
+  });
+
+  it("leaves a model that is not Gemini at its own thinking default, unless told otherwise", async () => {
+    process.env.OPENAI_MODEL = "gpt-4.1-mini";
+    assert.equal(getAiOpsBriefReasoningEffort(), undefined);
+
+    process.env.OPENAI_REASONING_EFFORT = " none ";
+    assert.equal(getAiOpsBriefReasoningEffort(), "none");
+
+    process.env.OPENAI_MODEL = "gemini-3.8-flash";
+    process.env.OPENAI_REASONING_EFFORT = "";
+    assert.equal(getAiOpsBriefReasoningEffort(), "low");
+  });
+
+  it("hands over the panel's fields as they are written, ending on the finished brief", async () => {
+    configure();
+    pieces = 40;
+    answer = { status: 200, body: completion(validBrief) };
+    const drafts: BriefDraft[] = [];
+
+    const brief = await generateAiOpsBrief(input(), { onDraft: (draft) => drafts.push(draft) });
+
+    assert.ok(drafts.length > 3, `expected several drafts, got ${drafts.length}`);
+    assert.ok(drafts[0].summary.length < validBrief.summary.length, "the first draft is part of the summary");
+    assert.equal(drafts[0].suggestedNextAction, undefined);
+    const last = drafts.at(-1)!;
+    assert.equal(last.summary, brief.summary);
+    assert.equal(last.suggestedNextAction, brief.suggestedNextAction);
+    assert.equal(last.suggestedReply, brief.suggestedReply);
+  });
+
+  it("never shows a draft reply to a customer who has not agreed to texts", async () => {
+    configure();
+    pieces = 40;
+    answer = { status: 200, body: completion(validBrief) };
+    const drafts: BriefDraft[] = [];
+
+    await generateAiOpsBrief(input(SmsConsentStatus.REVOKED), { onDraft: (draft) => drafts.push(draft) });
+
+    assert.ok(drafts.some((draft) => draft.suggestedNextAction !== undefined));
+    for (const draft of drafts) {
+      assert.ok(!draft.suggestedReply, "no reply text in any draft");
+      if (draft.suggestedNextAction !== undefined) {
+        assert.match(draft.suggestedNextAction, /non-SMS channel/);
+      }
+    }
+  });
+
+  it("refuses a brief cut off at the output ceiling, even where the part written parses", async () => {
+    configure();
+    answer = { status: 200, body: completion(validBrief, "length") };
+
+    await assert.rejects(generateAiOpsBrief(input()), /cut off/);
   });
 
   it("refuses to call anything without a key", async () => {

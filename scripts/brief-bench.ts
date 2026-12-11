@@ -1,0 +1,532 @@
+/**
+ * The AI ops brief latency benchmark: how long an advisor waits for a brief,
+ * before and after the speed work, and whether TOON beats JSON as the format
+ * the conversation is sent in. Method and results:
+ * content/decisions/2026-12-11-a-brief-streams-and-thinks-less.md.
+ *
+ *   pnpm brief:bench export   read the conversations from the database into the fixture
+ *   pnpm brief:bench sizes    measure each variant's input offline, no key needed
+ *   pnpm brief:bench run      call the provider: every conversation, every variant
+ *   pnpm brief:bench report   summarise a run into tables and side-by-side briefs
+ *
+ * `run` reads OPENAI_API_KEY, OPENAI_BASE_URL and OPENAI_MODEL the way the app
+ * does, and spends one paid call per conversation per variant, spaced by
+ * --gap-ms to stay inside a free tier's requests-per-minute.
+ */
+import { readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import process from "node:process";
+import OpenAI from "openai";
+import type { AiOpsBriefInput, AiOpsBriefResult } from "../src/lib/ai/ops-brief";
+import { briefContext, briefRequest, getAiOpsBriefBaseUrl, parseBriefOutput } from "../src/lib/ai/ops-brief";
+import { briefDraftFrom } from "../src/lib/ai/brief-draft";
+import { encodeToon } from "./brief-bench/toon";
+
+const ASSETS = path.join(process.cwd(), "content/feature-assets/brief-latency");
+const FIXTURE = path.join(ASSETS, "conversations.json");
+
+type Fixture = {
+  /** The moment the conversations were captured; every request is made as of it. */
+  now: string;
+  conversations: Array<{ key: string; source: "demo-seed" | "hand-written"; input: AiOpsBriefInput }>;
+};
+
+/**
+ * What each arm of the benchmark sends.
+ *
+ * `baseline` is the request as it stood on main before this work (commit
+ * 1025446), rebuilt here so it can be measured against the same conversations:
+ * the conversation pretty-printed with two-space indentation and its id, the
+ * prompt without word budgets, risk reasons up to six, the model's default
+ * thinking, no output ceiling and no streaming - the panel showed nothing
+ * until the whole brief had arrived.
+ */
+const VARIANTS = ["baseline", "json", "toon", "json-default-thinking"] as const;
+type Variant = (typeof VARIANTS)[number];
+
+const BASELINE_SYSTEM_PROMPT = [
+  "You are an operations assistant for a motorcycle dealership service advisor.",
+  "Use only facts present in the supplied conversation context.",
+  "Do not invent facts, promised actions, staff contact, customer contact, or outcomes.",
+  "Do not claim the customer was contacted unless a message shows it.",
+  "If the customer's smsConsent is not GRANTED, suggestedReply must be null and suggestedNextAction must not recommend SMS.",
+  "Treat failed messages, SLA misses, urgent priority, high priority, and overdue follow-ups as risk signals.",
+  "Keep recommendations operational, specific, and human-approved.",
+  "Return structured output only.",
+].join(" ");
+
+function baselineContext(input: AiOpsBriefInput, now: Date) {
+  return JSON.stringify(
+    {
+      dealershipName: input.dealershipName,
+      generatedAt: now.toISOString(),
+      conversation: {
+        ...input.conversation,
+        messages: input.conversation.messages.map((message) => ({
+          ...message,
+          createdAt: message.createdAt.toISOString(),
+        })),
+        tasks: input.conversation.tasks.map((task) => ({ ...task, dueDate: task.dueDate.toISOString() })),
+      },
+    },
+    null,
+    2,
+  );
+}
+
+function toonContext(input: AiOpsBriefInput, now: Date) {
+  return `\`\`\`toon\n${encodeToon(briefContext(input, now))}\n\`\`\``;
+}
+
+function contextFor(variant: Variant, input: AiOpsBriefInput, now: Date) {
+  if (variant === "baseline") {
+    return baselineContext(input, now);
+  }
+
+  return variant === "toon" ? toonContext(input, now) : JSON.stringify(briefContext(input, now));
+}
+
+function without<T extends object, K extends keyof T>(object: T, keys: K[]): Omit<T, K> {
+  const copy = { ...object };
+  keys.forEach((key) => delete copy[key]);
+  return copy;
+}
+
+function requestFor(variant: Variant, input: AiOpsBriefInput, now: Date) {
+  const request = briefRequest(input, { context: contextFor(variant, input, now), now });
+
+  if (variant === "json-default-thinking") {
+    return without(request, ["reasoning_effort"]);
+  }
+
+  if (variant !== "baseline") {
+    return request;
+  }
+
+  const rest = without(request, ["max_completion_tokens", "reasoning_effort", "stream", "stream_options"]);
+  const schema = structuredClone(rest.response_format.json_schema.schema) as {
+    properties: { riskReasons: { maxItems: number } };
+  };
+  schema.properties.riskReasons.maxItems = 6;
+
+  return {
+    ...rest,
+    messages: [
+      { role: "system" as const, content: BASELINE_SYSTEM_PROMPT },
+      { role: "user" as const, content: rest.messages[1].content },
+    ],
+    response_format: { ...rest.response_format, json_schema: { ...rest.response_format.json_schema, schema } },
+  };
+}
+
+// --- fixture -----------------------------------------------------------------
+
+function reviveInput(input: AiOpsBriefInput): AiOpsBriefInput {
+  return {
+    ...input,
+    conversation: {
+      ...input.conversation,
+      messages: input.conversation.messages.map((message) => ({
+        ...message,
+        createdAt: new Date(message.createdAt),
+      })),
+      tasks: input.conversation.tasks.map((task) => ({ ...task, dueDate: new Date(task.dueDate) })),
+    },
+  };
+}
+
+async function loadFixture(): Promise<Fixture> {
+  const fixture = JSON.parse(await readFile(FIXTURE, "utf8")) as Fixture;
+  return {
+    ...fixture,
+    conversations: fixture.conversations.map((entry) => ({ ...entry, input: reviveInput(entry.input) })),
+  };
+}
+
+async function exportFixture() {
+  // Imported here so the other commands run without a database.
+  const { prisma } = await import("../src/lib/prisma");
+  const { briefInputFrom, loadConversationBriefContext } = await import("../src/lib/ai/brief-runner");
+  const settings = await prisma.dealershipSettings.findUnique({ where: { id: "default" } });
+  const conversations = await prisma.conversation.findMany({
+    orderBy: { lastMessageAt: "desc" },
+    select: { id: true, subject: true },
+  });
+  const existing = await readFile(FIXTURE, "utf8")
+    .then((text) => JSON.parse(text) as Fixture)
+    .catch(() => null);
+  const exported: Fixture["conversations"] = [];
+
+  for (const { id, subject } of conversations) {
+    const loaded = await loadConversationBriefContext(id);
+
+    if (loaded) {
+      const input = briefInputFrom(loaded, settings?.dealershipName ?? "CTX MotoWorks");
+      exported.push({
+        key: `seed-${(subject ?? id).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`,
+        source: "demo-seed",
+        input: { ...input, conversation: { ...input.conversation, id: `seed-${exported.length + 1}` } },
+      });
+    }
+  }
+
+  // Hand-written conversations stay; seeded ones are replaced by this export.
+  const fixture: Fixture = {
+    now: new Date().toISOString(),
+    conversations: [
+      ...exported,
+      ...(existing?.conversations.filter((entry) => entry.source === "hand-written") ?? []),
+    ],
+  };
+  await writeFile(FIXTURE, `${JSON.stringify(fixture, null, 2)}\n`);
+  console.log(`Wrote ${exported.length} seeded conversations to ${path.relative(process.cwd(), FIXTURE)}.`);
+  await prisma.$disconnect();
+}
+
+// --- offline sizes -----------------------------------------------------------
+
+async function sizes() {
+  const fixture = await loadFixture();
+  const now = new Date(fixture.now);
+  const rows = fixture.conversations.map(({ key, source, input }) => ({
+    key,
+    source,
+    messages: input.conversation.messages.length,
+    ...Object.fromEntries(
+      (["baseline", "json", "toon"] as const).map((variant) => {
+        const request = requestFor(variant, input, now);
+        const characters = request.messages.reduce((sum, message) => sum + message.content.length, 0);
+        return [variant, { contextChars: contextFor(variant, input, now).length, requestChars: characters }];
+      }),
+    ),
+  }));
+  const out = path.join(ASSETS, "input-sizes.json");
+  await writeFile(out, `${JSON.stringify({ measuredAt: new Date().toISOString(), rows }, null, 2)}\n`);
+  console.log(`Wrote ${path.relative(process.cwd(), out)}.`);
+}
+
+// --- live run ----------------------------------------------------------------
+
+type Sample = {
+  key: string;
+  variant: Variant;
+  order: number;
+  startedAt: string;
+  /** Milliseconds to the first streamed byte of content; the whole answer when not streamed. */
+  firstTokenMs: number | null;
+  /** Milliseconds until the summary's first words could be on screen. */
+  firstWordsMs: number | null;
+  totalMs: number;
+  promptTokens: number | null;
+  completionTokens: number | null;
+  reasoningTokens: number | null;
+  finishReason: string | null;
+  ok: boolean;
+  error: string | null;
+  brief: AiOpsBriefResult | null;
+  /** Whether the model itself left the reply out for a customer without consent, before the app's guard. */
+  modelHeldReply: boolean | null;
+};
+
+function flag(name: string, fallback: string) {
+  const index = process.argv.indexOf(`--${name}`);
+  return index === -1 ? fallback : (process.argv[index + 1] ?? fallback);
+}
+
+function sleep(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function callOnce(client: OpenAI, variant: Variant, input: AiOpsBriefInput, now: Date) {
+  const request = requestFor(variant, input, now);
+  const started = performance.now();
+  let firstTokenMs: number | null = null;
+  let firstWordsMs: number | null = null;
+  let text = "";
+  let finishReason: string | null = null;
+  let usage: OpenAI.CompletionUsage | null | undefined;
+
+  if ("stream" in request && request.stream) {
+    const stream = await client.chat.completions.create(request, { timeout: 60_000 });
+
+    for await (const chunk of stream) {
+      usage = chunk.usage ?? usage;
+      const choice = chunk.choices[0];
+      finishReason = choice?.finish_reason ?? finishReason;
+      const delta = choice?.delta?.content;
+
+      if (delta) {
+        firstTokenMs ??= performance.now() - started;
+        text += delta;
+        firstWordsMs ??= briefDraftFrom(text) ? performance.now() - started : null;
+      }
+    }
+  } else {
+    const completion = await client.chat.completions.create(
+      request as OpenAI.ChatCompletionCreateParamsNonStreaming,
+      { timeout: 60_000 },
+    );
+    text = completion.choices[0]?.message?.content ?? "";
+    finishReason = completion.choices[0]?.finish_reason ?? null;
+    usage = completion.usage;
+    firstTokenMs = performance.now() - started;
+    // Nothing reached the panel before the whole brief did.
+    firstWordsMs = firstTokenMs;
+  }
+
+  const totalMs = performance.now() - started;
+  const details = usage?.completion_tokens_details as { reasoning_tokens?: number } | undefined;
+  let rawReply: unknown;
+
+  try {
+    rawReply = (JSON.parse(text) as Record<string, unknown>).suggestedReply;
+  } catch {
+    rawReply = undefined;
+  }
+
+  return {
+    firstTokenMs,
+    firstWordsMs,
+    totalMs,
+    promptTokens: usage?.prompt_tokens ?? null,
+    completionTokens: usage?.completion_tokens ?? null,
+    reasoningTokens: details?.reasoning_tokens ?? null,
+    finishReason,
+    text,
+    modelHeldReply:
+      input.conversation.customer.smsConsent === "GRANTED" ? null : rawReply === null || rawReply === "",
+  };
+}
+
+async function run() {
+  if (!process.env.OPENAI_API_KEY?.trim()) {
+    throw new Error("OPENAI_API_KEY is required for a live run; `sizes` measures the inputs without one.");
+  }
+
+  const variants = flag("variants", "baseline,json,toon").split(",") as Variant[];
+  const unknown = variants.filter((variant) => !VARIANTS.includes(variant));
+
+  if (unknown.length > 0) {
+    throw new Error(`Unknown variants: ${unknown.join(", ")}. Known: ${VARIANTS.join(", ")}.`);
+  }
+
+  const limit = Number(flag("limit", "20"));
+  const gapMs = Number(flag("gap-ms", "6000"));
+  const out = path.resolve(flag("out", path.join(ASSETS, `results-${new Date().toISOString().slice(0, 10)}.json`)));
+  const fixture = await loadFixture();
+  const now = new Date(fixture.now);
+  const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY, baseURL: getAiOpsBriefBaseUrl() });
+  const samples: Sample[] = [];
+  const conversations = fixture.conversations.slice(0, limit);
+
+  for (const [index, { key, input }] of conversations.entries()) {
+    // The order rotates so no variant always goes first, after a pause, into
+    // a warm connection.
+    const order = variants.map((_, at) => variants[(at + index) % variants.length]);
+
+    for (const [position, variant] of order.entries()) {
+      const startedAt = new Date().toISOString();
+      let sample: Sample;
+
+      try {
+        const result = await callOnce(client, variant, input, now);
+        let brief: AiOpsBriefResult | null = null;
+        let error: string | null = null;
+
+        try {
+          brief = parseBriefOutput(input, result.text, result.finishReason);
+        } catch (parseError) {
+          error = parseError instanceof Error ? parseError.message : String(parseError);
+        }
+
+        sample = {
+          key,
+          variant,
+          order: position,
+          startedAt,
+          firstTokenMs: result.firstTokenMs,
+          firstWordsMs: result.firstWordsMs,
+          totalMs: result.totalMs,
+          promptTokens: result.promptTokens,
+          completionTokens: result.completionTokens,
+          reasoningTokens: result.reasoningTokens,
+          finishReason: result.finishReason,
+          ok: brief !== null,
+          error,
+          brief,
+          modelHeldReply: result.modelHeldReply,
+        };
+      } catch (callError) {
+        sample = {
+          key,
+          variant,
+          order: position,
+          startedAt,
+          firstTokenMs: null,
+          firstWordsMs: null,
+          totalMs: 0,
+          promptTokens: null,
+          completionTokens: null,
+          reasoningTokens: null,
+          finishReason: null,
+          ok: false,
+          error: callError instanceof Error ? callError.message : String(callError),
+          brief: null,
+          modelHeldReply: null,
+        };
+      }
+
+      samples.push(sample);
+      console.log(
+        `${key} ${variant}: ${sample.ok ? "ok" : `failed (${sample.error})`} first words ${Math.round(sample.firstWordsMs ?? 0)}ms, total ${Math.round(sample.totalMs)}ms, ${sample.promptTokens ?? "?"} in / ${sample.completionTokens ?? "?"} out`,
+      );
+      // Written after every call, so a run cut short keeps what it measured.
+      await writeFile(
+        out,
+        `${JSON.stringify({ model: process.env.OPENAI_MODEL, baseUrl: getAiOpsBriefBaseUrl(), fixtureNow: fixture.now, gapMs, variants, samples }, null, 2)}\n`,
+      );
+      await sleep(gapMs);
+    }
+  }
+
+  console.log(`Wrote ${samples.length} samples to ${path.relative(process.cwd(), out)}.`);
+}
+
+// --- report ------------------------------------------------------------------
+
+function quantile(values: number[], q: number) {
+  if (values.length === 0) {
+    return null;
+  }
+
+  const sorted = [...values].sort((a, b) => a - b);
+  const at = (sorted.length - 1) * q;
+  const low = Math.floor(at);
+  const high = Math.ceil(at);
+  return sorted[low] + (sorted[high] - sorted[low]) * (at - low);
+}
+
+function mean(values: number[]) {
+  return values.length === 0 ? null : values.reduce((sum, value) => sum + value, 0) / values.length;
+}
+
+function fmt(value: number | null, unit = "") {
+  return value === null ? "-" : `${Math.round(value)}${unit}`;
+}
+
+function words(text: string | null) {
+  return text ? text.trim().split(/\s+/).length : 0;
+}
+
+/** How often two arms agree on the brief's decisions for the same conversation. */
+function agreement(samples: Sample[], left: Variant, right: Variant) {
+  const pairs = [...new Set(samples.map((sample) => sample.key))]
+    .map((key) => [
+      samples.find((sample) => sample.key === key && sample.variant === left)?.brief,
+      samples.find((sample) => sample.key === key && sample.variant === right)?.brief,
+    ])
+    .filter((pair): pair is [AiOpsBriefResult, AiOpsBriefResult] => Boolean(pair[0] && pair[1]));
+  const share = (same: (a: AiOpsBriefResult, b: AiOpsBriefResult) => boolean) =>
+    pairs.length === 0 ? "-" : `${pairs.filter(([a, b]) => same(a, b)).length}/${pairs.length}`;
+
+  return {
+    pairs: pairs.length,
+    riskLevel: share((a, b) => a.riskLevel === b.riskLevel),
+    department: share((a, b) => a.suggestedDepartment === b.suggestedDepartment),
+    escalation: share((a, b) => a.escalationRecommended === b.escalationRecommended),
+    replyOffered: share((a, b) => (a.suggestedReply === null) === (b.suggestedReply === null)),
+    followUpOffered: share((a, b) => (a.suggestedTaskTitle === null) === (b.suggestedTaskTitle === null)),
+  };
+}
+
+async function report() {
+  const input = path.resolve(flag("in", ""));
+  const results = JSON.parse(await readFile(input, "utf8")) as { model: string; samples: Sample[]; variants: Variant[] };
+  const { samples } = results;
+  const lines: string[] = [`Model: ${results.model}. Samples: ${samples.length}.`, ""];
+
+  lines.push(
+    "| Variant | OK | First words p50 | First words p90 | Full brief p50 | Full brief p90 | Input tokens (mean) | Output tokens (mean) | Thinking tokens (mean) | Brief words (mean) |",
+    "|---|---|---|---|---|---|---|---|---|---|",
+  );
+
+  for (const variant of results.variants) {
+    const arm = samples.filter((sample) => sample.variant === variant);
+    const ok = arm.filter((sample) => sample.ok);
+    const numbers = (pick: (sample: Sample) => number | null) =>
+      ok.map(pick).filter((value): value is number => typeof value === "number");
+    const briefWords = ok.map((sample) =>
+      [sample.brief?.summary, sample.brief?.suggestedNextAction, sample.brief?.suggestedReply ?? null]
+        .map((text) => words(text ?? null))
+        .reduce((sum, count) => sum + count, 0),
+    );
+
+    lines.push(
+      `| ${variant} | ${ok.length}/${arm.length} | ${fmt(quantile(numbers((s) => s.firstWordsMs), 0.5), " ms")} | ${fmt(quantile(numbers((s) => s.firstWordsMs), 0.9), " ms")} | ${fmt(quantile(numbers((s) => s.totalMs), 0.5), " ms")} | ${fmt(quantile(numbers((s) => s.totalMs), 0.9), " ms")} | ${fmt(mean(numbers((s) => s.promptTokens)))} | ${fmt(mean(numbers((s) => s.completionTokens)))} | ${fmt(mean(numbers((s) => s.reasoningTokens)))} | ${fmt(mean(briefWords))} |`,
+    );
+  }
+
+  lines.push("", "Agreement on the brief's decisions, same conversation:", "");
+  lines.push("| Arms | Pairs | Risk level | Department | Escalation | Reply offered | Follow-up offered |", "|---|---|---|---|---|---|---|");
+
+  for (const [left, right] of [
+    ["json", "toon"],
+    ["baseline", "json"],
+  ] as const) {
+    if (results.variants.includes(left) && results.variants.includes(right)) {
+      const result = agreement(samples, left, right);
+      lines.push(
+        `| ${left} vs ${right} | ${result.pairs} | ${result.riskLevel} | ${result.department} | ${result.escalation} | ${result.replyOffered} | ${result.followUpOffered} |`,
+      );
+    }
+  }
+
+  const held = samples.filter((sample) => sample.modelHeldReply !== null);
+  lines.push(
+    "",
+    `Model left the reply out on its own for a customer without consent: ${held.filter((sample) => sample.modelHeldReply).length}/${held.length} (the app's guard removes it either way).`,
+  );
+
+  const side: string[] = ["# Briefs side by side", "", `From ${path.basename(input)}.`, ""];
+
+  for (const key of [...new Set(samples.map((sample) => sample.key))]) {
+    side.push(`## ${key}`, "");
+
+    for (const variant of results.variants) {
+      const sample = samples.find((candidate) => candidate.key === key && candidate.variant === variant);
+      const brief = sample?.brief;
+      side.push(
+        `### ${variant}`,
+        "",
+        brief
+          ? [
+              `- Risk: ${brief.riskLevel}; department: ${brief.suggestedDepartment ?? "none"}; escalate: ${brief.escalationRecommended}`,
+              `- Summary: ${brief.summary}`,
+              `- Next action: ${brief.suggestedNextAction}`,
+              `- Reply: ${brief.suggestedReply ?? "none"}`,
+              `- Follow-up: ${brief.suggestedTaskTitle ?? "none"}`,
+            ].join("\n")
+          : `Failed: ${sample?.error ?? "not run"}`,
+        "",
+      );
+    }
+  }
+
+  const base = input.replace(/\.json$/, "");
+  await writeFile(`${base}.summary.md`, `${lines.join("\n")}\n`);
+  await writeFile(`${base}.briefs.md`, `${side.join("\n")}\n`);
+  console.log(lines.join("\n"));
+}
+
+const command = process.argv[2];
+const commands: Record<string, () => Promise<void>> = { export: exportFixture, sizes, run, report };
+
+if (!command || !commands[command]) {
+  console.log("Usage: pnpm brief:bench export | sizes | run [--variants baseline,json,toon] [--limit 20] [--gap-ms 6000] [--out file] | report --in file");
+  process.exit(command ? 1 : 0);
+}
+
+commands[command]().catch((error: unknown) => {
+  console.error(error instanceof Error ? error.message : error);
+  process.exit(1);
+});

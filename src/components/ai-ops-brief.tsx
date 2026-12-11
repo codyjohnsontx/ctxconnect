@@ -22,6 +22,7 @@ import { Department, Priority } from "@/generated/prisma/client";
 import { findMatchingFollowUp } from "@/lib/follow-ups";
 import { CONFIRMATION_MS } from "@/lib/motion";
 import { labelize } from "@/lib/utils";
+import { BRIEF_STREAM_CONTENT_TYPE, type BriefDraft, readBriefStream } from "@/lib/ai/brief-draft";
 import { mayReplace, writtenBefore } from "@/lib/brief-recency";
 
 type AiInsightAction = "ACCEPTED" | "DISMISSED" | "REPLY_COPIED";
@@ -109,6 +110,8 @@ export function AiOpsBrief({
   // A notice is about the brief it was raised on, like a tick below.
   const [notice, setNotice] = useState<{ text: string; insightId: string } | null>(null);
   const [isPending, startTransition] = useTransition();
+  // The brief being written, shown as it comes in until the saved one lands.
+  const [draft, setDraft] = useState<BriefDraft | null>(null);
   // The brief that arrived while this panel was open, if any. Only that one
   // writes itself in; a brief already there when the thread opened is printed.
   const [arrivedId, setArrivedId] = useState<string | null>(null);
@@ -178,12 +181,61 @@ export function AiOpsBrief({
     setError(null);
     setNotice(null);
     startTransition(async () => {
+      // Whether the brief was on screen as it was written; one that was does
+      // not write itself in a second time when it lands.
+      let streamed = false;
+
+      function land(arrived: AiOpsBriefInsight, current?: boolean) {
+        const shown = shownRef.current;
+
+        // A newer brief adopted while this request ran stays; the server's
+        // answer is still refreshed into the row and the panel's next render.
+        // Decided against the brief in state, which is the one on show
+        // whatever the ref has caught up with; the ref only decides whether
+        // the answer reads as an arrival.
+        setInsight((existing) => (mayReplace(arrived, existing, requestedFromId) ? arrived : existing));
+
+        if (!mayReplace(arrived, shown, requestedFromId)) {
+          router.refresh();
+          return;
+        }
+
+        // The effect above clears the staged ids once the new brief is shown.
+        if (arrived.id !== shown?.id && !streamed) {
+          setArrivedId(arrived.id);
+        }
+
+        router.refresh();
+
+        if (current) {
+          setNotice({ text: "Brief is up to date.", insightId: arrived.id });
+        }
+      }
+
       try {
         const response = await fetch("/api/ai/ops-brief", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ conversationId }),
         });
+
+        // A brief being written streams in; a stored brief, and any refusal
+        // made before writing started, is answered whole.
+        if (response.ok && response.body && response.headers.get("Content-Type")?.startsWith(BRIEF_STREAM_CONTENT_TYPE)) {
+          await readBriefStream<AiOpsBriefInsight>(response.body, (event) => {
+            if ("draft" in event) {
+              streamed = true;
+              setDraft(event.draft);
+            } else if ("insight" in event) {
+              setDraft(null);
+              land(event.insight);
+            } else {
+              setDraft(null);
+              setError({ message: event.error, status: event.status });
+            }
+          });
+          return;
+        }
 
         const payload = (await response.json().catch(() => null)) as {
           insight?: AiOpsBriefInsight;
@@ -202,33 +254,10 @@ export function AiOpsBrief({
         }
 
         if (payload?.insight) {
-          const arrived = payload.insight;
-          const shown = shownRef.current;
-
-          // A newer brief adopted while this request ran stays; the server's
-          // answer is still refreshed into the row and the panel's next render.
-          // Decided against the brief in state, which is the one on show
-          // whatever the ref has caught up with; the ref only decides whether
-          // the answer reads as an arrival.
-          setInsight((current) => (mayReplace(arrived, current, requestedFromId) ? arrived : current));
-
-          if (!mayReplace(arrived, shown, requestedFromId)) {
-            router.refresh();
-            return;
-          }
-
-          // The effect above clears the staged ids once the new brief is shown.
-          if (arrived.id !== shown?.id) {
-            setArrivedId(arrived.id);
-          }
-
-          router.refresh();
-
-          if (payload.current) {
-            setNotice({ text: "Brief is up to date.", insightId: payload.insight.id });
-          }
+          land(payload.insight, payload.current);
         }
       } catch {
+        setDraft(null);
         setError({ message: "AI brief request failed. Check your connection and try again." });
       }
     });
@@ -391,7 +420,13 @@ export function AiOpsBrief({
           </>
         }
         trailing={
-          insight ? (
+          // The fields grow while it writes; this says they are not finished.
+          draft ? (
+            <span className="inline-flex items-center gap-1 text-200 text-text-muted">
+              <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+              Writing
+            </span>
+          ) : insight ? (
             <PriorityDot tone={showsEarlierBrief ? "neutral" : riskTone[insight.riskLevel]}>
               {showsEarlierBrief ? `${labelize(insight.riskLevel)} · earlier brief` : labelize(insight.riskLevel)}
             </PriorityDot>
@@ -399,7 +434,9 @@ export function AiOpsBrief({
         }
       />
 
-      {isPending && !insight ? (
+      {draft ? <BriefDraftFields draft={draft} /> : null}
+
+      {isPending && !insight && !draft ? (
         <div className="flex flex-col gap-2">
           <div className="h-3 w-4/5 animate-pulse rounded-sm bg-surface-strong" />
           <div className="h-3 w-2/3 animate-pulse rounded-sm bg-surface-strong" />
@@ -418,7 +455,7 @@ export function AiOpsBrief({
         )
       ) : null}
 
-      {insight ? (
+      {insight && !draft ? (
         <>
           {/* What she needs to act, up front: what is going on, what to do,
               and what to say. The reasoning behind it is one press away under
@@ -575,6 +612,31 @@ export function AiOpsBrief({
         </div>
       </div>
     </div>
+  );
+}
+
+/**
+ * The brief while the model is still writing it: the three fields the
+ * finished brief leads with, each shown once the model reaches it. Nothing on
+ * it can be acted on, because none of it is saved until the whole brief has
+ * been checked.
+ */
+function BriefDraftFields({ draft }: { draft: BriefDraft }) {
+  const nextAction =
+    draft.suggestedNextAction === undefined
+      ? null
+      : draft.suggestedDepartment
+        ? `${labelize(draft.suggestedDepartment)}: ${draft.suggestedNextAction}`
+        : draft.suggestedNextAction;
+
+  return (
+    <dl className="flex flex-col gap-3" aria-busy="true">
+      <BriefField label="Summary">{draft.summary}</BriefField>
+      {nextAction ? <BriefField label="Next action">{nextAction}</BriefField> : null}
+      {draft.suggestedReply === undefined ? null : (
+        <BriefField label="Suggested reply">{draft.suggestedReply ?? "No customer reply recommended."}</BriefField>
+      )}
+    </dl>
   );
 }
 
