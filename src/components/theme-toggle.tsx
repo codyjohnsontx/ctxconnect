@@ -22,7 +22,7 @@ let unsavedChoice: Theme | null = null;
  * consulted, so the first screen a visitor sees is the one the pitch was
  * designed on. The key is a retained identifier (see tests/product-name.test.ts).
  */
-function getClientTheme(): Theme {
+export function getClientTheme(): Theme {
   if (typeof window === "undefined") {
     return "light";
   }
@@ -44,13 +44,32 @@ function getClientTheme(): Theme {
   return document.documentElement.classList.contains("dark") ? "dark" : "light";
 }
 
-function subscribeTheme(callback: () => void) {
+/**
+ * Follows the theme as it changes: a choice made on this page, and one made
+ * in another tab of the same browser, which arrives as a `storage` event. The
+ * page here follows the saved choice too, not only the control, or the two
+ * would disagree until a reload. Exported for its test.
+ */
+export function subscribeTheme(callback: () => void) {
+  const onStorage = (event: StorageEvent) => {
+    // The event carries what was saved; a cleared storage (no key) is the
+    // state the boot script reads as light. A choice this page could not save
+    // still stands over either, as the control's own rule has it.
+    if (event.key === null || event.key === "ctx-theme") {
+      const saved = event.key === null ? null : event.newValue;
+      const next: Theme = unsavedChoice ?? (saved === "dark" ? "dark" : "light");
+      document.documentElement.classList.toggle("dark", next === "dark");
+    }
+
+    callback();
+  };
+
   window.addEventListener(themeChangeEvent, callback);
-  window.addEventListener("storage", callback);
+  window.addEventListener("storage", onStorage);
 
   return () => {
     window.removeEventListener(themeChangeEvent, callback);
-    window.removeEventListener("storage", callback);
+    window.removeEventListener("storage", onStorage);
   };
 }
 

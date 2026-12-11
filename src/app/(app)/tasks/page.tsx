@@ -2,6 +2,7 @@ import Link from "next/link";
 import { formatDistanceToNow } from "date-fns";
 import { updateTaskStatus } from "@/app/actions";
 import { RescheduleFollowUp } from "@/components/reschedule-follow-up";
+import { staffPriorityTone } from "@/components/row-rank";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/field";
@@ -61,7 +62,7 @@ function TaskCard({ task, now }: { task: TaskListItem; now: number }) {
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="font-medium">{task.title}</h2>
-            <PriorityDot tone={task.priority === "URGENT" ? "critical" : task.priority === "HIGH" ? "warning" : "neutral"}>
+            <PriorityDot tone={staffPriorityTone[task.priority]}>
               {labelize(task.priority)}
             </PriorityDot>
             <Badge>{labelize(task.status)}</Badge>

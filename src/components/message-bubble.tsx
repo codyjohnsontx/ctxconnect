@@ -20,8 +20,11 @@ type MessageBubbleProps = {
 /**
  * One message, fading and rising into place. The thread opens on its newest
  * message, so the last few arrive in order with the newest landing last, and
- * everything older - off screen above - settles at once. A message that
- * arrives later mounts on its own and gets the same entrance. A thread that
+ * everything older - off screen above - fades in together, with no stagger
+ * between them but the same short entrance. Every bubble enters this way
+ * whenever a thread mounts after hydration, so switching threads plays it for
+ * the whole thread. A message that arrives later mounts on its own and gets
+ * the same entrance. A thread that
  * arrives in the server's first paint is already in place and does not enter:
  * Motion writes `initial` into the server HTML as an inline style, so a bubble
  * entering from `opacity: 0` there would leave a hard-loaded thread blank

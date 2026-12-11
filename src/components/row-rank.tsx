@@ -11,9 +11,12 @@ const aiRiskTone: Record<Priority, PriorityTone> = {
   URGENT: "critical",
 };
 
-// The rank staff set, on a row the AI is not currently rating. Ordinary ranks
-// stay neutral so that colour on a row still means something needs her.
-const priorityTone: Record<Priority, PriorityTone> = {
+/**
+ * The rank staff set, on a row the AI is not currently rating, and on a
+ * follow-up. Ordinary ranks stay neutral so that colour on a row still means
+ * something needs her.
+ */
+export const staffPriorityTone: Record<Priority, PriorityTone> = {
   LOW: "neutral",
   NORMAL: "neutral",
   HIGH: "warning",
@@ -36,7 +39,7 @@ type RowRankProps = {
  */
 export function RowRank({ level, by, earlier = false }: RowRankProps) {
   const word = labelize(level);
-  const tone = by === "ai" ? (earlier ? "neutral" : aiRiskTone[level]) : priorityTone[level];
+  const tone = by === "ai" ? (earlier ? "neutral" : aiRiskTone[level]) : staffPriorityTone[level];
   const staffAlarm = by === "staff" && (level === "HIGH" || level === "URGENT");
 
   return (
