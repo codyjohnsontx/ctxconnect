@@ -14,7 +14,6 @@ import {
   firstShowableStep,
 } from "@/lib/first-visit-tour";
 
-
 /** Matches the card's `w-72`. */
 const CARD_WIDTH = 288;
 const GAP = 12;
