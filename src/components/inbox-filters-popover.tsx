@@ -39,6 +39,9 @@ export function InboxFiltersPopover({ activeCount, children }: { activeCount: nu
 
     function closeOnEscape(event: KeyboardEvent) {
       if (event.key === "Escape") {
+        // Used up here: anything else listening for Escape, such as the
+        // first-visit tour, leaves this one alone.
+        event.preventDefault();
         setOpen(false);
         // Back to the button that opened it, so the keyboard is not left on
         // a control that has just been hidden.

@@ -54,6 +54,69 @@ export function parseTourProgress(raw: string | null): TourProgress {
   return Number.isInteger(step) && step >= 0 && step < TOUR_STEPS.length ? step : TOUR_DONE;
 }
 
+/** The two calls the store makes on `localStorage`; either may throw. */
+export type TourStorage = Pick<Storage, "getItem" | "setItem">;
+
+export type TourProgressStore = {
+  read(): TourProgress;
+  write(progress: TourProgress): void;
+  /** Drops the in-memory copy, for when another tab changed what is stored. */
+  refresh(): void;
+  subscribe(listener: () => void): () => void;
+};
+
+/**
+ * Where the tour's progress lives in the browser.
+ *
+ * Storage is for remembering it across visits; the in-memory copy is what
+ * keeps the tour working within this one. A write that throws - storage full,
+ * or switched off - must not leave Skip, Close and Next doing nothing, so every
+ * write lands in memory first and the store reads that back. Storage that
+ * cannot be read at all reports finished, because a dismissal it cannot
+ * remember would otherwise bring the tour back on every visit.
+ */
+export function createTourProgressStore(storage: () => TourStorage): TourProgressStore {
+  let remembered: TourProgress | undefined;
+  const listeners = new Set<() => void>();
+  const notify = () => listeners.forEach((listener) => listener());
+
+  return {
+    read() {
+      if (remembered !== undefined) {
+        return remembered;
+      }
+
+      try {
+        return parseTourProgress(storage().getItem(TOUR_STORAGE_KEY));
+      } catch {
+        return TOUR_DONE;
+      }
+    },
+    write(progress) {
+      remembered = progress;
+
+      try {
+        storage().setItem(TOUR_STORAGE_KEY, String(progress));
+      } catch {
+        // Remembered for this visit only.
+      }
+
+      notify();
+    },
+    refresh() {
+      remembered = undefined;
+      notify();
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+}
+
 /** The first step from `from` on that has something on screen to point at. */
 export function firstShowableStep(from: number, isShowable: (step: number) => boolean): number | null {
   for (let step = from; step < TOUR_STEPS.length; step += 1) {

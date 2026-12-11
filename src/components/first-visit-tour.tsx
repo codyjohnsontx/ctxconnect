@@ -10,11 +10,10 @@ import {
   TOUR_STORAGE_KEY,
   type TourProgress,
   advanceTour,
+  createTourProgressStore,
   firstShowableStep,
-  parseTourProgress,
 } from "@/lib/first-visit-tour";
 
-const tourChangeEvent = "attend-tour-change";
 
 /** Matches the card's `w-72`. */
 const CARD_WIDTH = 288;
@@ -24,33 +23,24 @@ const WIDE_LAYOUT = 1024;
 /** The outline on whatever the card is pointing at. */
 const HIGHLIGHT = ["outline-2", "outline-offset-4", "outline-accent", "rounded-md"];
 
-function readProgress(): TourProgress {
-  try {
-    return parseTourProgress(window.localStorage.getItem(TOUR_STORAGE_KEY));
-  } catch {
-    // Storage that cannot be read cannot remember a dismissal either, so the
-    // tour would come back on every visit. Better never to show it.
-    return TOUR_DONE;
-  }
-}
-
-function writeProgress(progress: TourProgress) {
-  try {
-    window.localStorage.setItem(TOUR_STORAGE_KEY, String(progress));
-  } catch {
-    // Nothing to remember it in; the event below still closes it for now.
-  }
-
-  window.dispatchEvent(new Event(tourChangeEvent));
-}
+const progressStore = createTourProgressStore(() => window.localStorage);
+const readProgress = progressStore.read;
+const writeProgress = progressStore.write;
 
 function subscribe(callback: () => void) {
-  window.addEventListener(tourChangeEvent, callback);
-  window.addEventListener("storage", callback);
+  const unsubscribe = progressStore.subscribe(callback);
+  // Another tab finishing the tour finishes it here too.
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === TOUR_STORAGE_KEY || event.key === null) {
+      progressStore.refresh();
+    }
+  };
+
+  window.addEventListener("storage", onStorage);
 
   return () => {
-    window.removeEventListener(tourChangeEvent, callback);
-    window.removeEventListener("storage", callback);
+    unsubscribe();
+    window.removeEventListener("storage", onStorage);
   };
 }
 
@@ -167,7 +157,30 @@ export function FirstVisitTour() {
     };
   }, [progress]);
 
-  if (progress === TOUR_DONE || !placement) {
+  const visible = progress !== TOUR_DONE && placement !== null;
+
+  // Escape closes the tour wherever focus is - the card never takes focus, so
+  // she is usually still in the search box or the queue. Listened for on the
+  // window, which hears a key after the document does, so an Escape something
+  // else has already used (closing the Filters panel marks its own handled)
+  // closes that and leaves the tour where it was.
+  useEffect(() => {
+    if (!visible) {
+      return;
+    }
+
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === "Escape" && !event.defaultPrevented) {
+        writeProgress(TOUR_DONE);
+      }
+    }
+
+    window.addEventListener("keydown", closeOnEscape);
+
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [visible]);
+
+  if (!visible) {
     return null;
   }
 
@@ -193,11 +206,6 @@ export function FirstVisitTour() {
       role="dialog"
       aria-labelledby="first-visit-tour-title"
       style={style}
-      onKeyDown={(event) => {
-        if (event.key === "Escape") {
-          writeProgress(TOUR_DONE);
-        }
-      }}
       className="fixed z-50 w-auto max-w-[calc(100vw-1rem)] rounded-md border border-border bg-surface p-3 text-text shadow-mid lg:w-72"
     >
       <div className="flex items-start justify-between gap-2">

@@ -3,7 +3,10 @@ import { describe, it } from "node:test";
 import {
   TOUR_DONE,
   TOUR_STEPS,
+  TOUR_STORAGE_KEY,
+  type TourStorage,
   advanceTour,
+  createTourProgressStore,
   firstShowableStep,
   parseTourProgress,
 } from "../src/lib/first-visit-tour";
@@ -70,5 +73,93 @@ describe("advanceTour", () => {
 
   it("ends at the brief when the thread has no suggested reply to point at", () => {
     assert.deepEqual(advanceTour(1, onScreen(0, 1), true), { kind: "done" });
+  });
+});
+
+/** A stand-in for `localStorage`, backed by a map, whose calls can be made to throw. */
+function fakeStorage({ readFails = false, writeFails = false } = {}) {
+  const values = new Map<string, string>();
+  const storage: TourStorage = {
+    getItem(key) {
+      if (readFails) {
+        throw new Error("SecurityError: storage is disabled");
+      }
+      return values.get(key) ?? null;
+    },
+    setItem(key, value) {
+      if (writeFails) {
+        throw new Error("QuotaExceededError: storage is full");
+      }
+      values.set(key, value);
+    },
+  };
+
+  return { storage: () => storage, values };
+}
+
+describe("createTourProgressStore", () => {
+  it("starts a first visit at the first step and remembers progress across a reload", () => {
+    const { storage, values } = fakeStorage();
+    const store = createTourProgressStore(storage);
+
+    assert.equal(store.read(), 0);
+    store.write(1);
+    assert.equal(values.get(TOUR_STORAGE_KEY), "1");
+
+    // A new page load is a new store over the same storage.
+    assert.equal(createTourProgressStore(storage).read(), 1);
+  });
+
+  it("still closes the tour when storage refuses the write", () => {
+    // Storage that is full throws on setItem but still reads fine, so a store
+    // that only re-read storage would keep showing the tour after Skip.
+    const { storage } = fakeStorage({ writeFails: true });
+    const store = createTourProgressStore(storage);
+
+    assert.equal(store.read(), 0);
+    store.write(TOUR_DONE);
+    assert.equal(store.read(), TOUR_DONE);
+  });
+
+  it("still advances when storage refuses the write", () => {
+    const { storage } = fakeStorage({ writeFails: true });
+    const store = createTourProgressStore(storage);
+
+    store.write(2);
+    assert.equal(store.read(), 2);
+  });
+
+  it("tells subscribers about every write, including one storage refused", () => {
+    const { storage } = fakeStorage({ writeFails: true });
+    const store = createTourProgressStore(storage);
+    let calls = 0;
+    const unsubscribe = store.subscribe(() => {
+      calls += 1;
+    });
+
+    store.write(1);
+    store.write(TOUR_DONE);
+    unsubscribe();
+    store.write(0);
+
+    assert.equal(calls, 2);
+  });
+
+  it("never shows the tour when storage cannot be read at all", () => {
+    const { storage } = fakeStorage({ readFails: true });
+
+    assert.equal(createTourProgressStore(storage).read(), TOUR_DONE);
+  });
+
+  it("picks up a value another tab stored once refreshed", () => {
+    const { storage, values } = fakeStorage();
+    const store = createTourProgressStore(storage);
+
+    store.write(1);
+    values.set(TOUR_STORAGE_KEY, TOUR_DONE);
+    assert.equal(store.read(), 1, "the in-memory copy stands until told otherwise");
+
+    store.refresh();
+    assert.equal(store.read(), TOUR_DONE);
   });
 });
