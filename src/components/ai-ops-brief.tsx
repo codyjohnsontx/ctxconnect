@@ -3,6 +3,7 @@
 import { type ReactNode, useState, useTransition } from "react";
 import {
   Check,
+  ChevronRight,
   Clipboard,
   Copy,
   Loader2,
@@ -64,6 +65,11 @@ type AiOpsBriefProps = {
    * must not be pulled into the client bundle.
    */
   briefIsCurrent?: boolean;
+  /**
+   * Whether a new brief can be written. Without a key the panel shows the brief
+   * the thread already has and offers no button that could only fail.
+   */
+  aiConfigured?: boolean;
 };
 
 // The AI speaks in the info tone, so a Normal risk is info rather than neutral:
@@ -89,6 +95,7 @@ export function AiOpsBrief({
   initialInsight = null,
   openFollowUps = [],
   briefIsCurrent = true,
+  aiConfigured = true,
 }: AiOpsBriefProps) {
   const router = useRouter();
   const [insight, setInsight] = useState<AiOpsBriefInsight | null>(initialInsight);
@@ -263,7 +270,7 @@ export function AiOpsBrief({
   const reasons = insight ? riskReasons(insight.riskReasons) : [];
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-3" data-tour="brief">
       <SectionHeader
         title={
           <>
@@ -289,44 +296,30 @@ export function AiOpsBrief({
       ) : null}
 
       {!insight && !isPending ? (
-        <Button onClick={generateBrief} disabled={isPending} variant="secondary" className="w-full">
-          <Sparkles className="size-3.5" />
-          Generate brief
-        </Button>
+        aiConfigured ? (
+          <Button onClick={generateBrief} disabled={isPending} variant="secondary" className="w-full">
+            <Sparkles className="size-3.5" />
+            Generate brief
+          </Button>
+        ) : (
+          <p className="text-text-muted">No brief for this conversation yet.</p>
+        )
       ) : null}
 
       {insight ? (
         <>
+          {/* What she needs to act, up front: what is going on, what to do,
+              and what to say. The reasoning behind it is one press away under
+              More, for when she wants to check the AI's working. */}
           <dl className="flex flex-col gap-3">
             <BriefField label="Summary">{insight.summary}</BriefField>
-            <BriefField label="Customer need">{insight.customerNeed}</BriefField>
-            <BriefField label="Risk">
-              {reasons.length === 0 ? (
-                <span className="text-text-muted">No specific risk reasons returned.</span>
-              ) : (
-                <ul className="flex list-disc flex-col gap-1 pl-4">
-                  {reasons.map((reason) => (
-                    <li key={reason}>{reason}</li>
-                  ))}
-                </ul>
-              )}
-            </BriefField>
-            <BriefField label="Escalation">
-              {insight.escalationRecommended
-                ? insight.escalationReason ?? "Escalation recommended."
-                : "No escalation recommended."}
-            </BriefField>
-            <BriefField label="Suggested next action">
+            <BriefField label="Next action">
               {insight.suggestedDepartment
                 ? `${labelize(insight.suggestedDepartment)}: ${insight.suggestedNextAction}`
                 : insight.suggestedNextAction}
             </BriefField>
-            <BriefField label="Suggested reply">{insight.suggestedReply ?? "No customer reply recommended."}</BriefField>
-            <BriefField
-              label="Suggested follow-up"
-              note={trackedFollowUp ? `Already on this thread, due ${trackedFollowUp.dueLabel}.` : null}
-            >
-              {insight.suggestedTaskTitle ?? "No follow-up task recommended."}
+            <BriefField label="Suggested reply" tour="suggested-reply">
+              {insight.suggestedReply ?? "No customer reply recommended."}
             </BriefField>
           </dl>
 
@@ -343,35 +336,74 @@ export function AiOpsBrief({
               <StickyNote className="size-3.5" />
               Use note
             </Button>
-            {/* Not a disabled button: "there is already one of these" is only
-                useful if she can get to the one that exists, read its due date
-                and see who owns it. It is on this same panel, so the control
-                takes her to it rather than going dead. */}
-            {trackedFollowUp ? (
-              <ButtonLink href={`#follow-up-${trackedFollowUp.id}`} variant="secondary" size="sm">
-                <Check className="size-3.5" />
-                See the follow-up
-              </ButtonLink>
-            ) : (
-              <Button
-                onClick={useAsFollowUp}
-                disabled={isPending || !insight.suggestedTaskTitle}
-                variant="secondary"
-                size="sm"
-              >
-                <Clipboard className="size-3.5" />
-                Use as follow-up
-              </Button>
-            )}
             <Button onClick={dismiss} disabled={isPending || Boolean(insight.dismissedAt)} variant="tertiary" size="sm">
               <ThumbsDown className="size-3.5" />
               Dismiss
             </Button>
-            <Button onClick={generateBrief} disabled={isPending} variant="tertiary" size="sm">
-              {isPending ? <Loader2 className="size-3.5 animate-spin" /> : <Sparkles className="size-3.5" />}
-              Generate new brief
-            </Button>
+            {aiConfigured ? (
+              <Button onClick={generateBrief} disabled={isPending} variant="tertiary" size="sm">
+                {isPending ? <Loader2 className="size-3.5 animate-spin" /> : <Sparkles className="size-3.5" />}
+                Generate new brief
+              </Button>
+            ) : null}
           </div>
+
+          {/* Native disclosure: it opens with the keyboard and a screen reader
+              without any state here, and a brief generated in place keeps
+              whichever way she left it. */}
+          <details className="group">
+            <summary className="flex cursor-pointer list-none items-center gap-1 text-200 font-medium text-text-muted hover:text-text [&::-webkit-details-marker]:hidden">
+              <ChevronRight className="size-3.5 transition-transform group-open:rotate-90" aria-hidden="true" />
+              More
+            </summary>
+            <dl className="mt-3 flex flex-col gap-3">
+              <BriefField label="Customer need">{insight.customerNeed}</BriefField>
+              <BriefField label="Risk">
+                {reasons.length === 0 ? (
+                  <span className="text-text-muted">No specific risk reasons returned.</span>
+                ) : (
+                  <ul className="flex list-disc flex-col gap-1 pl-4">
+                    {reasons.map((reason) => (
+                      <li key={reason}>{reason}</li>
+                    ))}
+                  </ul>
+                )}
+              </BriefField>
+              <BriefField label="Escalation">
+                {insight.escalationRecommended
+                  ? insight.escalationReason ?? "Escalation recommended."
+                  : "No escalation recommended."}
+              </BriefField>
+              <BriefField
+                label="Follow-up"
+                note={trackedFollowUp ? `Already on this thread, due ${trackedFollowUp.dueLabel}.` : null}
+              >
+                {insight.suggestedTaskTitle ?? "No follow-up task recommended."}
+              </BriefField>
+            </dl>
+            <div className="mt-2 flex flex-wrap gap-1">
+              {/* Not a disabled button: "there is already one of these" is only
+                  useful if she can get to the one that exists, read its due date
+                  and see who owns it. It is on this same panel, so the control
+                  takes her to it rather than going dead. */}
+              {trackedFollowUp ? (
+                <ButtonLink href={`#follow-up-${trackedFollowUp.id}`} variant="secondary" size="sm">
+                  <Check className="size-3.5" />
+                  See the follow-up
+                </ButtonLink>
+              ) : (
+                <Button
+                  onClick={useAsFollowUp}
+                  disabled={isPending || !insight.suggestedTaskTitle}
+                  variant="secondary"
+                  size="sm"
+                >
+                  <Clipboard className="size-3.5" />
+                  Use as follow-up
+                </Button>
+              )}
+            </div>
+          </details>
         </>
       ) : null}
 
@@ -406,14 +438,17 @@ export function AiOpsBrief({
 function BriefField({
   label,
   note = null,
+  tour,
   children,
 }: {
   label: string;
   note?: string | null;
+  /** Names the field for the first-visit tour to point at. */
+  tour?: string;
   children: ReactNode;
 }) {
   return (
-    <div>
+    <div data-tour={tour}>
       <dt className="mb-1 text-200 font-medium text-text-muted">{label}</dt>
       <dd className="leading-5">{children}</dd>
       {note ? <dd className="mt-1 text-200 text-warning">{note}</dd> : null}

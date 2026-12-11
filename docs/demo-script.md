@@ -4,7 +4,7 @@
 
 Say this before you touch anything, and do not add to it:
 
-> **Attend reads every conversation a service advisor has and tells her what to do next.**
+> **Attend reads every conversation a service advisor has and tells them what to do next.**
 
 One user. One verb. One outcome. Everything below exists to make that sentence
 land; if a section of the demo does not support it, cut the section.
@@ -45,6 +45,10 @@ Total 90 seconds. Land on each click, then stop talking.
 You are signed in as Alyssa and dropped straight into her inbox. Do not go to the
 Command Center. Do not tour the nav.
 
+A browser that has not seen Attend before opens a three-note tour over the queue.
+Press `Skip tour` before you start talking, or let it carry the first two clicks: its
+first note opens the top thread for you. It is shown once per browser.
+
 Point at the top of the list and say:
 
 > "This is her Monday. It is not in message order - it is in the order the AI decided
@@ -53,17 +57,16 @@ Point at the top of the list and say:
 
 Do not claim every row has an AI reason. One does not: Priya Patel's thread has no
 inbound customer message, so the pass has nothing to read and leaves it alone. Her row
-says `Not briefed`. If anyone points at it, that is the honest and useful answer - the
-pass skips what it cannot assess rather than inventing a rating for it.
+carries the priority staff set and no AI line. If anyone points at it, that is the
+honest and useful answer - the pass skips what it cannot assess rather than inventing
+a rating for it.
 
 One more label to expect, for the same reason. Nina Caldwell's row carries an
 `earlier brief` marker on its risk badge, because a staff note landed in her thread
 after her brief was written. The app says so rather than presenting an out-of-date
-read as current, and the header counts her as unbriefed - which is why that line says
-`4 of 5 briefed` against six rows on screen. Five is the number of threads the pass
-will consider, so Priya is in neither number. The scheduled pass leaves that one
-thread alone so the marker is on screen whenever you present. If the room wants to
-see the pass move, Nina's thread is exactly what `Run pass` re-briefs.
+read as current. The scheduled pass leaves that one thread alone so the marker is on
+screen whenever you present. If the room wants to see the pass move, Nina's thread is
+exactly what `Run pass` re-briefs.
 
 Then read the top row out loud, because it does the work for you:
 
@@ -76,9 +79,9 @@ And the bottom row, because the contrast is the point:
 > **Kelsey Nakamura** - Low. A first-service scheduling question. It is at the bottom
 > because it should be.
 
-If someone asks whether the AI is really running: the header says how many of these
-threads are briefed and how recent the newest brief is, and `Run pass` runs it live in
-front of them.
+If someone asks whether the AI is really running: `Run pass` in the header runs it live
+in front of them and says what it did. The shared demo writes a few new briefs an hour,
+so do not press it twice in a row in front of a room.
 
 ---
 
@@ -90,8 +93,8 @@ The thread on the left, the brief on the right.
 > now asked for the service manager. Alyssa did not have to read any of that to know
 > it."
 
-Then point at **Escalation** specifically, because it is the part that is hard to
-build and easy to miss:
+Then open **More** under the brief and point at **Escalation** specifically, because it
+is the part that is hard to build and easy to miss:
 
 > "It is not just summarizing. It decided this one is above her - the claim is stalled
 > with the regional rep, which an advisor cannot fix by being more diligent."
@@ -103,7 +106,8 @@ If you have a phone in the room, open the same screen on it. The brief works at
 
 ### Click 3 - `Use as follow-up` (1:05 - 1:30)
 
-The recommendation drops into the follow-up form, already titled. Save it.
+It is under **More**, beside the suggested follow-up. The recommendation drops into the
+follow-up form, already titled. Save it.
 
 > "This is the part I care about most. The recommendation is not a paragraph she has
 > to re-type. One click turns it into a tracked follow-up assigned to a person with a
@@ -126,8 +130,8 @@ Stop there. Ninety seconds.
 
 **"Is the AI real, or is that text?"**
 Real. Structured output against a fixed schema, re-validated before it is saved. Press
-`Run pass` and watch it run. With no key configured, the app says so and writes
-nothing - it never invents a brief.
+`Run pass` and watch it run. With no key configured, the app shows the briefs it
+already has, offers no button that would write a new one, and never invents a brief.
 
 **"What happens at 500 conversations a day?"**
 Honestly: the pass is bounded per run and the inbox has no pagination yet. It is built

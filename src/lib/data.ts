@@ -10,7 +10,6 @@ import {
   ProductEventType,
   TaskStatus,
 } from "@/generated/prisma/client";
-import { getQueueBriefCoverage } from "@/lib/ai/ambient-pass";
 import { isAiOpsBriefConfigured } from "@/lib/ai/ops-brief";
 import { rankConversationQueue } from "@/lib/ai/queue-rank";
 import {
@@ -191,7 +190,6 @@ export async function getInboxData(user: AppUser, filters: InboxFilters, selecte
     tags,
     templates,
     dealershipSettings,
-    briefCoverage,
   ] = await Promise.all([
     prisma.conversation.findMany({
       where,
@@ -199,8 +197,8 @@ export async function getInboxData(user: AppUser, filters: InboxFilters, selecte
       include: {
         customer: true,
         assignedUser: true,
-        tags: { include: { tag: true } },
-        tasks: { where: activeTaskWhere, orderBy: { dueDate: "asc" } },
+        // No tags or follow-ups: a row shows two tags at most, and both are
+        // columns on the conversation. The open thread loads the rest.
         messages: {
           // Which message a row previews, and the only place that decides it:
           // the newest one somebody's voice is in. A hand-off writes a note on
@@ -279,9 +277,6 @@ export async function getInboxData(user: AppUser, filters: InboxFilters, selecte
       orderBy: [{ department: "asc" }, { name: "asc" }],
     }),
     getDealershipSettings(),
-    // Scoped like the pass itself rather than by the active filters, because
-    // `Run pass` briefs everything this user can see, not just the rows in view.
-    getQueueBriefCoverage(scopedConversationWhere(user)),
   ]);
 
   // The newest message staff sent in each of those conversations, which is a
@@ -341,10 +336,9 @@ export async function getInboxData(user: AppUser, filters: InboxFilters, selecte
     tags,
     templates,
     dealershipSettings,
-    queueStatus: {
-      ...briefCoverage,
-      aiConfigured: isAiOpsBriefConfigured(),
-    },
+    // Whether briefs can be written at all. Without a key the inbox shows the
+    // briefs it already has and offers nothing that would ask for a new one.
+    aiConfigured: isAiOpsBriefConfigured(),
   };
 }
 

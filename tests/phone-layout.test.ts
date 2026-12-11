@@ -79,27 +79,27 @@ describe("the phone knows whose shift it is", () => {
 
 describe("the inbox filters get out of the queue's way", () => {
   const inboxView = read("src", "components", "inbox-view.tsx");
-  const toggle = /htmlFor="inbox-filters-toggle"[\s\S]*?className="([^"]*)"/.exec(inboxView)?.[1];
-  const panel = /id="inbox-filters" className="([^"]*)"/.exec(inboxView)?.[1];
+  const popover = read("src", "components", "inbox-filters-popover.tsx");
+  const panel = /<InboxFiltersPopover[\s\S]*?<\/InboxFiltersPopover>/.exec(inboxView)?.[0] ?? "";
 
-  it("collapses the controls on a phone", () => {
-    assert.ok(panel, "the filter controls are no longer in a collapsible panel");
-    assert.ok(
-      phoneClasses(panel ?? "").includes("hidden"),
-      "the filter controls should start collapsed on a phone",
-    );
-    assert.ok((panel ?? "").includes("peer-checked:block"), "the toggle should open them");
+  it("puts every filter control behind the one Filters button", () => {
+    // The controls used to sit open above the ranked queue on a wide screen,
+    // so the first thing on the inbox was chrome rather than a customer.
+    assert.ok(panel, "inbox-view.tsx no longer renders the filters inside <InboxFiltersPopover>");
+
+    for (const name of ["department", "status", "assigned", "tag", "unread", "failed", "needsAction"]) {
+      assert.ok(panel.includes(`name="${name}"`), `the ${name} filter is not in the Filters panel`);
+    }
   });
 
-  it("leaves the wide layout's controls on screen", () => {
-    // The 390px rail has room for the controls and the queue together, so the
-    // collapse is a phone answer to a phone problem.
-    assert.ok(toggle, "the filter toggle is gone");
-    assert.ok(
-      (toggle ?? "").includes("lg:hidden"),
-      "the toggle should not appear in the wide layout",
-    );
-    assert.ok((panel ?? "").includes("lg:block"), "the wide layout should show the controls");
+  it("starts the panel closed at every width", () => {
+    assert.ok(popover.includes("useState(false)"), "the Filters panel should mount closed");
+    assert.ok(popover.includes("hidden={!open}"), "the panel should be hidden while closed");
+    assert.equal(/\blg:block\b/.test(popover), false, "the wide layout should not force the panel open");
+  });
+
+  it("says how many filters are narrowing the queue while the panel is shut", () => {
+    assert.ok(/activeCount=\{activeFilterCount\}/.test(inboxView), "the button is not told the active count");
   });
 
   it("keeps no control the form cannot show", () => {

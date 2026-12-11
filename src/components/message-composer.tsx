@@ -280,7 +280,7 @@ export function MessageComposer({
         aria-label="Reply"
         placeholder={
           demoBlocked
-            ? "SMS sending is disabled in demo mode."
+            ? "Texts are not sent in the demo."
             : sendBlock?.reason === "SEND_UNCONFIRMED"
               ? "Waiting to hear whether your last text went."
               : sendBlock
@@ -330,11 +330,10 @@ export function MessageComposer({
           {tooLong.message}
         </Alert>
       ) : null}
-      {demoBlocked ? (
-        <Alert variant="info" inline>
-          Demo mode: outbound SMS is turned off so no real texts are sent. Everything else is live.
-        </Alert>
-      ) : sendBlock ? (
+      {/* Nothing here for the demo: the strip at the top of the app says texts
+          are not sent, and the box's own placeholder says it again where she
+          would type. */}
+      {!demoBlocked && sendBlock ? (
         // A wait is a warning; a customer who cannot be texted is critical, the
         // same tone the consent badge in the header already carries.
         <Alert variant={sendBlock.reason === "SEND_UNCONFIRMED" || sendBlock.reason === "QUIET_HOURS" ? "warning" : "critical"} inline>

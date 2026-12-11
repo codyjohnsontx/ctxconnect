@@ -46,7 +46,7 @@ export default async function LoginPage({
         <Brand />
         <div className="max-w-xl">
           <h1 className="text-700 font-semibold tracking-tight">
-            Attend reads every conversation a service advisor has and tells her what to do next.
+            Attend reads every conversation a service advisor has and tells them what to do next.
           </h1>
           <p className="mt-3 max-w-lg text-400 text-text-muted">
             Every thread arrives already read, ranked by risk, with the next action on it. The rest

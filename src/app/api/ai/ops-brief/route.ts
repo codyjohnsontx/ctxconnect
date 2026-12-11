@@ -60,7 +60,7 @@ export async function POST(request: Request) {
       });
 
       return NextResponse.json(
-        { error: "Demo limit reached: live AI briefs are capped for the shared demo and reset within 24 hours." },
+        { error: "Demo limit reached: the shared demo writes a few new briefs an hour. Try again later." },
         { status: 429 },
       );
     }

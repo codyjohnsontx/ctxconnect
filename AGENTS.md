@@ -1234,7 +1234,7 @@ Keep the final response concise, honest, and specific.
 Settled, and it governs product decisions in this repo. The primary user is the
 **service advisor**, and the pitch is:
 
-> Attend reads every conversation a service advisor has and tells her what to do next.
+> Attend reads every conversation a service advisor has and tells them what to do next.
 
 The app is an internal staff workspace only - there is no public website. Staff-to-staff
 messaging does not exist beyond internal notes on customer threads, and it stays a
