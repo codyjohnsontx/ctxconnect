@@ -1,4 +1,5 @@
 import { ProductEventType, type Prisma } from "@/generated/prisma/client";
+import { hasCurrentBrief } from "@/lib/ai/ambient-pass";
 import type { BriefSource } from "@/lib/ai/brief-runner";
 import { prisma } from "@/lib/prisma";
 
@@ -71,4 +72,19 @@ export async function remainingDemoBriefQuota(userId: string) {
   const visitorCount = Math.max(0, generatedCount - seededCount);
 
   return { limit, remaining: Math.max(0, limit - visitorCount) };
+}
+
+/**
+ * The stored brief the demo account gets back instead of a new one, or null
+ * when a new one should be written.
+ *
+ * A brief that is still current has already read everything in the thread, so
+ * writing another would spend the shared hourly allowance on nothing new. Real
+ * accounts always generate: they are not sharing a cap with strangers.
+ */
+export function storedBriefToServe<Insight extends { createdAt: Date }>(
+  isDemo: boolean,
+  conversation: { lastMessageAt: Date; aiInsights: Insight[] },
+): Insight | null {
+  return isDemo && hasCurrentBrief(conversation) ? conversation.aiInsights[0] : null;
 }

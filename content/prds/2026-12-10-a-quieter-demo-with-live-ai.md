@@ -51,7 +51,9 @@ is pointed at the three things that matter - the ranking, the brief, the suggest
 3. **Demo guardrails.** New briefs for the demo account are capped per rolling hour
    (`DEMO_AI_HOURLY_LIMIT`, default 5), server-side, replacing the daily cap. Briefs are
    stored, and a thread is only briefed again when something new happens in it, so
-   every brief already written is shown without counting against the cap.
+   every brief already written is shown without counting against the cap. Asking the
+   demo for a new brief on a thread whose brief is still current returns the stored one
+   with "Brief is up to date." and spends nothing. Real accounts always generate.
 4. **No key, no banner.** Without a key the inbox shows the briefs it already has and
    simply does not offer `Run pass` or `Generate new brief`.
 5. **One demo strip.** "Demo dealership. Texts are not sent." at the top of every screen
@@ -91,6 +93,9 @@ is pointed at the three things that matter - the ranking, the brief, the suggest
 - Given the demo account has generated `DEMO_AI_HOURLY_LIMIT` new briefs in the last
   hour, when it asks for another, then the request is refused with a 429 and no
   provider call is made; already stored briefs still show.
+- Given the demo account and a thread whose brief is newer than its last message, when
+  it presses `Generate new brief`, then the stored brief comes back with "Brief is up to
+  date.", no provider call is made and no quota is spent, even at the hourly limit.
 - Given no `OPENAI_API_KEY`, when the inbox renders, then no AI banner appears, seeded
   briefs show, and neither `Run pass` nor `Generate new brief` is offered.
 - Given the demo account, when any screen renders, then one strip reads "Demo

@@ -85,3 +85,39 @@ describe("demoAiHourlyLimit", () => {
     assert.equal(demoAiHourlyLimit(), 2);
   });
 });
+
+async function loadStoredBriefToServe() {
+  process.env.DATABASE_URL ??= "postgresql://unused:unused@127.0.0.1:1/unused";
+
+  return (await import("../src/lib/ai/demo-cap")).storedBriefToServe;
+}
+
+describe("storedBriefToServe", () => {
+  const lastMessageAt = new Date("2026-12-10T15:00:00Z");
+  const currentBrief = { id: "current", createdAt: new Date("2026-12-10T15:05:00Z") };
+  const earlierBrief = { id: "earlier", createdAt: new Date("2026-12-10T14:55:00Z") };
+
+  it("hands the demo account the stored brief when nothing has been said since it was written", async () => {
+    const storedBriefToServe = await loadStoredBriefToServe();
+
+    assert.equal(storedBriefToServe(true, { lastMessageAt, aiInsights: [currentBrief] }), currentBrief);
+  });
+
+  it("lets the demo account brief a thread the customer has written in since", async () => {
+    const storedBriefToServe = await loadStoredBriefToServe();
+
+    assert.equal(storedBriefToServe(true, { lastMessageAt, aiInsights: [earlierBrief] }), null);
+  });
+
+  it("lets the demo account brief a thread that has never been briefed", async () => {
+    const storedBriefToServe = await loadStoredBriefToServe();
+
+    assert.equal(storedBriefToServe(true, { lastMessageAt, aiInsights: [] }), null);
+  });
+
+  it("always generates for a real account, current brief or not", async () => {
+    const storedBriefToServe = await loadStoredBriefToServe();
+
+    assert.equal(storedBriefToServe(false, { lastMessageAt, aiInsights: [currentBrief] }), null);
+  });
+});

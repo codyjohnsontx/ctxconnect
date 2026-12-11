@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { ProductEventType } from "@/generated/prisma/client";
 import { generateAndSaveBrief } from "@/lib/ai/brief-runner";
-import { remainingDemoBriefQuota } from "@/lib/ai/demo-cap";
+import { remainingDemoBriefQuota, storedBriefToServe } from "@/lib/ai/demo-cap";
 import { prisma } from "@/lib/prisma";
 import { requireConversationAccess } from "@/lib/permissions";
 import { conversationAccessErrorResponse } from "@/lib/route-errors";
@@ -43,6 +43,16 @@ export async function POST(request: Request) {
   }
 
   if (user.isDemo) {
+    const conversation = await prisma.conversation.findUnique({
+      where: { id: parsed.data.conversationId },
+      select: { lastMessageAt: true, aiInsights: { orderBy: { createdAt: "desc" }, take: 1 } },
+    });
+    const storedBrief = conversation ? storedBriefToServe(user.isDemo, conversation) : null;
+
+    if (storedBrief) {
+      return NextResponse.json({ insight: storedBrief, current: true });
+    }
+
     const { limit, remaining } = await remainingDemoBriefQuota(user.id);
 
     if (remaining <= 0) {

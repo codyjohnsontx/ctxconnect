@@ -121,6 +121,7 @@ export function AiOpsBrief({
 
         const payload = (await response.json().catch(() => null)) as {
           insight?: AiOpsBriefInsight;
+          current?: boolean;
           error?: string;
         } | null;
 
@@ -146,6 +147,10 @@ export function AiOpsBrief({
           }
 
           router.refresh();
+
+          if (payload.current) {
+            setNotice("Brief is up to date.");
+          }
         }
       } catch {
         setError({ message: "AI brief request failed. Check your connection and try again." });
@@ -270,7 +275,7 @@ export function AiOpsBrief({
   const reasons = insight ? riskReasons(insight.riskReasons) : [];
 
   return (
-    <div className="flex flex-col gap-3" data-tour="brief">
+    <div className="flex flex-col gap-3" data-tour={insight ? "brief" : undefined}>
       <SectionHeader
         title={
           <>
