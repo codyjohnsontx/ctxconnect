@@ -94,9 +94,25 @@ describe("the login preview's height", () => {
       "the first paint must mix briefed and unbriefed rows for this test to tell them apart",
     );
 
-    const counts = lineCountPerRow(renderToString(createElement(InboxPreview)));
+    const html = renderToString(createElement(InboxPreview));
+    const counts = lineCountPerRow(html);
 
     assert.equal(counts.length, briefed.length);
     assert.equal(new Set(counts).size, 1, `rows lay out different lines: ${counts.join(", ")}`);
+  });
+
+  it("reserves the brief's line on every row, not only an equal number of elements", async () => {
+    // Equal counts alone would still pass if the reserving placeholder were
+    // removed and every row simply had one element fewer; the line that holds
+    // the height has to be there on each row.
+    const { createElement } = await import("react");
+    const { renderToString } = await import("react-dom/server");
+    const { InboxPreview } = await import("../src/components/inbox-preview");
+    const { previewQueueAfter } = await import("../src/lib/login-preview");
+
+    const html = renderToString(createElement(InboxPreview));
+    const reservedLines = html.match(/<span class="invisible col-start-1 row-start-1">/g) ?? [];
+
+    assert.equal(reservedLines.length, previewQueueAfter(0).length);
   });
 });

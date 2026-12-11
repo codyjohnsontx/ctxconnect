@@ -9,6 +9,14 @@ type Theme = "light" | "dark";
 const themeChangeEvent = "ctx-theme-change";
 
 /**
+ * The choice made in this visit when storage refused to keep it. Storage is
+ * the source of truth while it works; once a write fails, what is on the page
+ * is this value and the control has to say so rather than report whatever
+ * storage still holds from before.
+ */
+let unsavedChoice: Theme | null = null;
+
+/**
  * The theme this browser chose. Nothing chosen is light: the product starts
  * light on the login page by decision, and the system's own preference is not
  * consulted, so the first screen a visitor sees is the one the pitch was
@@ -17,6 +25,10 @@ const themeChangeEvent = "ctx-theme-change";
 function getClientTheme(): Theme {
   if (typeof window === "undefined") {
     return "light";
+  }
+
+  if (unsavedChoice) {
+    return unsavedChoice;
   }
 
   try {
@@ -45,8 +57,11 @@ function subscribeTheme(callback: () => void) {
 function applyTheme(nextTheme: Theme) {
   try {
     window.localStorage.setItem("ctx-theme", nextTheme);
+    unsavedChoice = null;
   } catch {
-    // A browser that refuses storage still gets the theme for this visit.
+    // A browser that refuses storage still gets the theme for this visit,
+    // and the control keeps saying which one it is.
+    unsavedChoice = nextTheme;
   }
 
   document.documentElement.classList.toggle("dark", nextTheme === "dark");

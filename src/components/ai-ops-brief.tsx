@@ -108,8 +108,10 @@ export function AiOpsBrief({
   // The brief that arrived while this panel was open, if any. Only that one
   // writes itself in; a brief already there when the thread opened is printed.
   const [arrivedId, setArrivedId] = useState<string | null>(null);
-  // Which button is showing its tick, and for how long.
-  const [confirmed, setConfirmed] = useState<"accept" | "copy" | null>(null);
+  // Which button is showing its tick, for which brief, and for how long. The
+  // brief id is kept because a pass can swap the brief in while the tick is
+  // still up, and a tick for the old brief must not read as one for the new.
+  const [confirmed, setConfirmed] = useState<{ action: "accept" | "copy"; insightId: string } | null>(null);
   // A pass can land a brief on this thread while the panel is open; the server
   // render then hands down a brief this panel has never seen. Adopt it as an
   // arrival rather than keeping the older one until the thread is reopened.
@@ -133,6 +135,22 @@ export function AiOpsBrief({
 
     return () => window.clearTimeout(timer);
   }, [confirmed]);
+
+  // The note and follow-up forms stage the id of the brief "Use note" or "Use
+  // as follow-up" came from. Whenever the brief on show changes - generated
+  // here, or adopted from a pass - that staged id names a brief she is no
+  // longer looking at, so it is cleared before a note or task can be written
+  // against it.
+  const shownInsightId = insight?.id ?? null;
+  useEffect(() => {
+    for (const selector of ["input[data-ai-note-insight]", "input[data-ai-follow-up-insight]"]) {
+      const staged = document.querySelector<HTMLInputElement>(selector);
+
+      if (staged) {
+        staged.value = "";
+      }
+    }
+  }, [shownInsightId]);
   // The verdict describes the brief the server rendered. A brief generated here
   // has just read the whole thread, so it is current until the next server
   // render says otherwise.
@@ -167,18 +185,9 @@ export function AiOpsBrief({
         if (payload?.insight) {
           setInsight(payload.insight);
 
-          // A new brief invalidates any insight attribution staged in the
-          // note / follow-up forms; clear it so stale IDs cannot be submitted.
+          // The effect above clears the staged ids once the new brief is shown.
           if (payload.insight.id !== insight?.id) {
             setArrivedId(payload.insight.id);
-
-            for (const selector of ["input[data-ai-note-insight]", "input[data-ai-follow-up-insight]"]) {
-              const staged = document.querySelector<HTMLInputElement>(selector);
-
-              if (staged) {
-                staged.value = "";
-              }
-            }
           }
 
           router.refresh();
@@ -219,26 +228,39 @@ export function AiOpsBrief({
     return true;
   }
 
+  // Accept and Dismiss record against the brief on show when they were
+  // pressed. The result lands only if that brief is still the one on show: a
+  // pass can swap in a newer brief while the request is in flight, and the
+  // server's answer was about the old one. The refresh in recordAction keeps
+  // the server authoritative either way.
   function accept() {
+    const requestedId = insight?.id;
     setNotice(null);
     startTransition(async () => {
       if (await recordAction("ACCEPTED")) {
         setInsight((current) =>
-          current ? { ...current, acceptedAt: new Date().toISOString(), dismissedAt: null } : current,
+          current && current.id === requestedId
+            ? { ...current, acceptedAt: new Date().toISOString(), dismissedAt: null }
+            : current,
         );
         // The tick on the button is the confirmation; the live region below
         // still announces it for a screen reader.
-        setConfirmed("accept");
+        if (requestedId) {
+          setConfirmed({ action: "accept", insightId: requestedId });
+        }
       }
     });
   }
 
   function dismiss() {
+    const requestedId = insight?.id;
     setNotice(null);
     startTransition(async () => {
       if (await recordAction("DISMISSED")) {
         setInsight((current) =>
-          current ? { ...current, acceptedAt: null, dismissedAt: new Date().toISOString() } : current,
+          current && current.id === requestedId
+            ? { ...current, acceptedAt: null, dismissedAt: new Date().toISOString() }
+            : current,
         );
         setNotice("Recommendation dismissed.");
       }
@@ -260,7 +282,7 @@ export function AiOpsBrief({
       }
 
       if (await recordAction("REPLY_COPIED")) {
-        setConfirmed("copy");
+        setConfirmed({ action: "copy", insightId: insight.id });
       }
     });
   }
@@ -311,6 +333,8 @@ export function AiOpsBrief({
 
   const reasons = insight ? riskReasons(insight.riskReasons) : [];
   const arriving = insight !== null && insight.id === arrivedId;
+  // A tick belongs to the brief it was earned on.
+  const ticking = confirmed && insight && confirmed.insightId === insight.id ? confirmed.action : null;
   const summaryLines = insight ? briefLineCount(insight.summary) : 0;
   const nextAction = insight
     ? insight.suggestedDepartment
@@ -382,7 +406,7 @@ export function AiOpsBrief({
 
           <div className="flex flex-wrap gap-1">
             <Button onClick={accept} disabled={isPending || Boolean(insight.acceptedAt)} variant="secondary" size="sm">
-              {confirmed === "accept" ? (
+              {ticking === "accept" ? (
                 <ConfirmationTick label="Accepted" />
               ) : (
                 <>
@@ -392,7 +416,7 @@ export function AiOpsBrief({
               )}
             </Button>
             <Button onClick={copyReply} disabled={isPending || !insight.suggestedReply} variant="secondary" size="sm">
-              {confirmed === "copy" ? (
+              {ticking === "copy" ? (
                 <ConfirmationTick label="Copied" />
               ) : (
                 <>
@@ -499,9 +523,9 @@ export function AiOpsBrief({
             </Alert>
           ) : null}
           {/* Spoken, not shown: the tick on the button is the visible half. */}
-          {confirmed ? (
+          {ticking ? (
             <span className="sr-only">
-              {confirmed === "accept" ? "Recommendation accepted." : "Suggested reply copied."}
+              {ticking === "accept" ? "Recommendation accepted." : "Suggested reply copied."}
             </span>
           ) : null}
         </div>
