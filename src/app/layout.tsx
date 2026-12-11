@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 import { MotionProvider } from "@/components/motion-provider";
+import { ThemeSync } from "@/components/theme-sync";
 import { themeBootScript } from "@/lib/theme";
 import "./globals.css";
 
@@ -35,6 +36,7 @@ export default function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: themeBootScript }} />
       </head>
       <body className="flex min-h-full flex-col">
+        <ThemeSync />
         <MotionProvider>{children}</MotionProvider>
       </body>
     </html>
