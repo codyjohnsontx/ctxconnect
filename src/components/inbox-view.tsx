@@ -13,6 +13,7 @@ import { MarkReadOnOpen } from "@/components/mark-read-on-open";
 import { MessageBubble } from "@/components/message-bubble";
 import { MessageComposer } from "@/components/message-composer";
 import { QueueList, QueueRow } from "@/components/queue-motion";
+import { RowRank } from "@/components/row-rank";
 import { RescheduleFollowUp } from "@/components/reschedule-follow-up";
 import { RunBriefPass } from "@/components/run-brief-pass";
 import { ThreadMessages } from "@/components/thread-messages";
@@ -20,7 +21,6 @@ import { Alert } from "@/components/ui/alert";
 import { Badge, type BadgeVariant } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox, Input, Select, Textarea } from "@/components/ui/field";
-import { PriorityDot, type PriorityTone } from "@/components/ui/priority-dot";
 import { SectionHeader } from "@/components/ui/section-header";
 import { ConversationStatus, Department, MessageDirection, Priority, TaskStatus } from "@/generated/prisma/client";
 import { hasCurrentBrief } from "@/lib/ai/ambient-pass";
@@ -64,22 +64,6 @@ const statusTone: Record<ConversationStatus, BadgeVariant> = {
 const authorTone: Record<PreviewAuthor, string> = {
   staff: "text-text-muted",
   note: "text-warning",
-};
-
-const aiRiskTone: Record<Priority, PriorityTone> = {
-  LOW: "success",
-  NORMAL: "info",
-  HIGH: "warning",
-  URGENT: "critical",
-};
-
-// The rank staff set, on a row the AI is not currently rating. Ordinary ranks
-// stay neutral so that colour on a row still means something needs her.
-const priorityTone: Record<Priority, PriorityTone> = {
-  LOW: "neutral",
-  NORMAL: "neutral",
-  HIGH: "warning",
-  URGENT: "critical",
 };
 
 // The one link style for leaving a search or a filter behind.
@@ -477,18 +461,12 @@ export function InboxView({
                           are in the thread, where there is room to read them. */}
                       <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
                         {insight && !insight.dismissedAt ? (
-                          <PriorityDot tone={briefIsCurrent ? aiRiskTone[insight.riskLevel] : "neutral"}>
-                            {briefIsCurrent
-                              ? labelize(insight.riskLevel)
-                              : `${labelize(insight.riskLevel)} · earlier brief`}
-                          </PriorityDot>
+                          <RowRank level={insight.riskLevel} by="ai" earlier={!briefIsCurrent} />
                         ) : (
                           // No current opinion from the AI, so the rank on the row is
                           // what staff set. Dismissing the AI's opinion must not erase
                           // the human's.
-                          <PriorityDot tone={priorityTone[conversation.priority]}>
-                            {labelize(conversation.priority)}
-                          </PriorityDot>
+                          <RowRank level={conversation.priority} by="staff" />
                         )}
                         {/* Escalation is the strongest thing the brief can say, so it
                             takes the status slot while the brief stands behind it. */}
