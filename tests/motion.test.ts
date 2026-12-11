@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { runInNewContext } from "node:vm";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { MessageBubble } from "../src/components/message-bubble";
 import {
   PREVIEW_ROWS,
   PREVIEW_STEPS,
@@ -103,6 +106,28 @@ describe("the login preview", () => {
     for (const step of PREVIEW_STEPS) {
       assert.ok(PREVIEW_ROWS.some((row) => row.id === step.rowId), step.rowId);
     }
+  });
+});
+
+describe("a thread in the server's first paint", () => {
+  // A hard load of /inbox/<id> is server HTML the browser shows before any
+  // script runs. A bubble that starts transparent there is a blank thread for
+  // as long as the bundle takes on a slow phone.
+  it("is visible before the page hydrates", () => {
+    const html = renderToStaticMarkup(
+      createElement(
+        MessageBubble,
+        { fromEnd: 0 } as Parameters<typeof MessageBubble>[0],
+        "Fork seal is weeping again.",
+      ),
+    );
+
+    assert.match(html, /Fork seal is weeping again\./);
+    const opacities = [...html.matchAll(/opacity:\s*([\d.]+)/g)].map((match) => Number(match[1]));
+    assert.ok(
+      opacities.every((opacity) => opacity === 1),
+      `server HTML starts the bubble at opacity ${opacities.join(", ")}`,
+    );
   });
 });
 

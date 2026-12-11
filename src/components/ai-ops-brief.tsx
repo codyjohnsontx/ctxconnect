@@ -387,7 +387,7 @@ export function AiOpsBrief({
               ) : (
                 <>
                   <Check className="size-3.5" />
-                  Accept
+                  {insight.acceptedAt ? "Accepted" : "Accept"}
                 </>
               )}
             </Button>

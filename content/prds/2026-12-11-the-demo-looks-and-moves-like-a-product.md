@@ -223,4 +223,6 @@ the open thread before and after at 1440x900 in light, the login page after in d
 the thread after on a 390px phone in both themes, Settings for the advisor, and two
 recordings - `login-preview.gif`, one loop of the login preview, and
 `rerank-and-brief.gif`, `Generate new brief` on a thread with the row sliding up the
-queue as the brief writes itself in.
+queue as the brief writes itself in. The recordings were made against a local stand-in
+AI provider that answers with a scripted brief, so the brief text in them is
+illustrative, not model output.
