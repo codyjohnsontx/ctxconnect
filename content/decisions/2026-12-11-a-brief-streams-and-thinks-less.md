@@ -217,7 +217,7 @@ What the numbers say:
   suggestion the advisor approves before anything is sent, and free text cannot be
   checked for this by code, so the prompt rule is the enforcement.
 
-### The prompt rule, rechecked (2026-12-12, 01:25-01:35 UTC)
+### The prompt rule, rechecked (2026-12-12, 01:18-01:23 UTC)
 
 The two conversations whose replies invented a time were run again with the rule in
 place: the `json` request, three times each, on `gemini-3.8-flash`, the demo's model
@@ -230,7 +230,8 @@ place: the `json` request, three times each, on `gemini-3.8-flash`, the demo's m
 | seed-first-service-scheduling | offers "Tuesday or Wednesday morning" | 3 of 3 ask Kelsey which days or times suit her |
 | seed-ro-48261-intermittent-stall | promises the test "tomorrow morning" | 3 of 3 say a longer test is needed, with no day |
 
-None of the six briefs names a day, time or slot in any field. Six runs on two
+None of the six briefs names a day, time or slot that no message or task states; the
+Ruben briefs repeat the customer's own Saturday. Six runs on two
 conversations show the rule working where it failed, not that it always holds; the
 follow-up run covers the rest of the set. These calls also queued for 26 to 41 seconds
 before their first words, which is the 3.8 queueing recorded in
