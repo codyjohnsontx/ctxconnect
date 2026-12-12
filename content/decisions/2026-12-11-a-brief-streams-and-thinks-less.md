@@ -181,7 +181,7 @@ What the numbers say:
   sooner. The first words now arrive in about a second, where the panel used to show
   nothing for 4 to 9 seconds.
 - **Where the time went.** Input tokens fell 23% (3,925 to 3,037 over the 7), but the
-  answer was not shorter: 203 output tokens against 177, 72 words against 66. The word
+  answer was not shorter: 203 output tokens against 177, 69 words against 66. The word
   budgets did not shorten briefs that were already within them. That leaves thinking
   as the lever behind the faster full brief, together with streaming, which moves the
   first words. The compatibility endpoint does not report thinking tokens, so this is
