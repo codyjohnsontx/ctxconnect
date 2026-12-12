@@ -59,6 +59,20 @@ describe("encodeToon", () => {
     );
   });
 
+  it("writes a null cell bare and quotes a cell that holds the delimiter, inside a table row", () => {
+    // The shape the brief's messages take: sender is null for the customer, and a
+    // body often has a comma, which is the row delimiter and so must be quoted.
+    assert.equal(
+      encodeToon({
+        messages: [
+          { sender: null, body: "Hi, is it ready?" },
+          { sender: "Alyssa Torres", body: "Yes" },
+        ],
+      }),
+      ["messages[2]{sender,body}:", '  null,"Hi, is it ready?"', "  Alyssa Torres,Yes"].join("\n"),
+    );
+  });
+
   it("keeps null, booleans and numbers bare", () => {
     assert.equal(
       encodeToon({ sender: null, ok: true, confidence: 82, minus: -0 }),

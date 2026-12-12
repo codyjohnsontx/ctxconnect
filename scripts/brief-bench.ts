@@ -252,6 +252,20 @@ function flag(name: string, fallback: string) {
   return index === -1 ? fallback : (process.argv[index + 1] ?? fallback);
 }
 
+/**
+ * A whole-number flag, refused when it is not one. `Number("abc")` is NaN, and
+ * a NaN limit runs no conversations while a NaN gap sends paid calls unspaced.
+ */
+function count(name: string, fallback: string, minimum: number) {
+  const value = Number(flag(name, fallback));
+
+  if (!Number.isInteger(value) || value < minimum) {
+    throw new Error(`--${name} must be a whole number of at least ${minimum}; got ${flag(name, fallback)}.`);
+  }
+
+  return value;
+}
+
 function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -333,10 +347,10 @@ async function run() {
     throw new Error(`Unknown variants: ${unknown.join(", ")}. Known: ${VARIANTS.join(", ")}.`);
   }
 
-  const limit = Number(flag("limit", "20"));
+  const limit = count("limit", "20", 1);
   // --keys runs only the named conversations, to re-check a few without the rest.
   const keys = flag("keys", "").split(",").filter(Boolean);
-  const gapMs = Number(flag("gap-ms", "6000"));
+  const gapMs = count("gap-ms", "6000", 0);
   const out = path.resolve(flag("out", path.join(ASSETS, `results-${new Date().toISOString().slice(0, 10)}.json`)));
   const fixture = await loadFixture();
   const fixtureHash = createHash("sha256").update(await readFile(FIXTURE)).digest("hex");

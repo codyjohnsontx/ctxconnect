@@ -424,6 +424,12 @@ export function parseBriefOutput(
   outputText: string,
   finishReason: string | null = "stop",
 ): AiOpsBriefResult {
+  // A stream can end without the provider saying how it finished. Valid JSON
+  // is not proof it was finished rather than cut off, so nothing is saved.
+  if (finishReason === null) {
+    throw new Error("The AI provider's stream ended before it finished the AI ops brief.");
+  }
+
   if (finishReason === "length") {
     throw new Error("The AI ops brief was cut off at the provider's output limit.");
   }
@@ -500,12 +506,6 @@ export async function generateAiOpsBrief(
         options.onDraft(draft);
       }
     }
-  }
-
-  // A stream can end without the provider saying how it finished. Valid JSON
-  // is not proof it was finished rather than cut off, so nothing is saved.
-  if (finishReason === null) {
-    throw new Error("The AI provider's stream ended before it finished the AI ops brief.");
   }
 
   return parseBriefOutput(input, outputText, finishReason);

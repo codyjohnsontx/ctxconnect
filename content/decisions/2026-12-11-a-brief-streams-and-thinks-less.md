@@ -252,12 +252,13 @@ provisional.
 The full run starts again: `baseline`, `json` and `toon` on all 20 conversations, 60
 samples, on the current prompt and to a new file. It stops at the first 429 and keeps
 what it has, and `--resume` on the same file finishes it over three days of free-tier
-quota (it resets at about 08:00 UTC):
+quota (it resets at about 08:00 UTC). The file is named for the run's first day; the
+command below assumes it starts on 2026-12-12:
 
 ```bash
 OPENAI_API_KEY=... OPENAI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/ \
   OPENAI_MODEL=gemini-3.6-flash pnpm brief:bench run --variants baseline,json,toon --resume \
-  --out content/feature-assets/brief-latency/results-<first day>-gemini-3.6-flash.json
+  --out content/feature-assets/brief-latency/results-2026-12-12-gemini-3.6-flash.json
 ```
 
 It makes no retries of its own: a retry the SDK made silently inside one smoke-test call
