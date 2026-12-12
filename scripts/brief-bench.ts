@@ -19,7 +19,13 @@ import path from "node:path";
 import process from "node:process";
 import OpenAI from "openai";
 import type { AiOpsBriefInput, AiOpsBriefResult } from "../src/lib/ai/ops-brief";
-import { briefContext, briefRequest, getAiOpsBriefBaseUrl, parseBriefOutput } from "../src/lib/ai/ops-brief";
+import {
+  briefContext,
+  briefRequest,
+  getAiOpsBriefBaseUrl,
+  getAiOpsBriefModel,
+  parseBriefOutput,
+} from "../src/lib/ai/ops-brief";
 import { briefDraftFrom } from "../src/lib/ai/brief-draft";
 import { encodeToon } from "./brief-bench/toon";
 
@@ -282,8 +288,14 @@ function sleep(ms: number) {
 // measurement, not a failure. gemini-3.8-flash queued for 43-75 s on 2026-12-11.
 const CALL_TIMEOUT_MS = 150_000;
 
+
 async function callOnce(client: OpenAI, variant: Variant, input: AiOpsBriefInput, now: Date) {
   const request = requestFor(variant, input, now);
+  // The SDK's own timeout stops at the response headers, so a provider that sends
+  // them and then stalls mid-stream would hold the run forever. This signal covers
+  // the whole call, body included.
+  const signal = AbortSignal.timeout(CALL_TIMEOUT_MS);
+  const options = { timeout: CALL_TIMEOUT_MS, signal };
   const started = performance.now();
   let firstTokenMs: number | null = null;
   let firstWordsMs: number | null = null;
@@ -292,7 +304,7 @@ async function callOnce(client: OpenAI, variant: Variant, input: AiOpsBriefInput
   let usage: OpenAI.CompletionUsage | null | undefined;
 
   if ("stream" in request && request.stream) {
-    const stream = await client.chat.completions.create(request, { timeout: CALL_TIMEOUT_MS });
+    const stream = await client.chat.completions.create(request, options);
 
     for await (const chunk of stream) {
       usage = chunk.usage ?? usage;
@@ -306,10 +318,16 @@ async function callOnce(client: OpenAI, variant: Variant, input: AiOpsBriefInput
         firstWordsMs ??= briefDraftFrom(text) ? performance.now() - started : null;
       }
     }
+
+    // An abort mid-stream ends the SDK's iterator quietly rather than throwing,
+    // so name it here; the caller records a thrown call as a failed sample.
+    if (signal.aborted) {
+      throw new Error(`No complete answer within ${CALL_TIMEOUT_MS / 1000} s.`);
+    }
   } else {
     const completion = await client.chat.completions.create(
       request as OpenAI.ChatCompletionCreateParamsNonStreaming,
-      { timeout: CALL_TIMEOUT_MS },
+      options,
     );
     text = completion.choices[0]?.message?.content ?? "";
     finishReason = completion.choices[0]?.finish_reason ?? null;
@@ -402,7 +420,7 @@ async function run() {
   // measurement.
   if (
     saved &&
-    (saved.model !== process.env.OPENAI_MODEL ||
+    (saved.model !== getAiOpsBriefModel() ||
       saved.baseUrl !== getAiOpsBriefBaseUrl() ||
       saved.fixtureNow !== fixture.now ||
       // The capture time does not move when a conversation is edited by hand.
@@ -497,7 +515,7 @@ async function run() {
         samples.pop();
         await writeFile(
           out,
-          `${JSON.stringify({ model: process.env.OPENAI_MODEL, baseUrl: getAiOpsBriefBaseUrl(), fixtureNow: fixture.now, fixtureHash, requestHash, gapMs, variants: recordedVariants, samples }, null, 2)}\n`,
+          `${JSON.stringify({ model: getAiOpsBriefModel(), baseUrl: getAiOpsBriefBaseUrl(), fixtureNow: fixture.now, fixtureHash, requestHash, gapMs, variants: recordedVariants, samples }, null, 2)}\n`,
         );
         throw new Error(`Rate limited at ${key} ${variant}; ${samples.length} samples kept. Run again with --resume once the quota resets.`);
       }
@@ -508,7 +526,7 @@ async function run() {
       // Written after every call, so a run cut short keeps what it measured.
       await writeFile(
         out,
-        `${JSON.stringify({ model: process.env.OPENAI_MODEL, baseUrl: getAiOpsBriefBaseUrl(), fixtureNow: fixture.now, fixtureHash, requestHash, gapMs, variants: recordedVariants, samples }, null, 2)}\n`,
+        `${JSON.stringify({ model: getAiOpsBriefModel(), baseUrl: getAiOpsBriefBaseUrl(), fixtureNow: fixture.now, fixtureHash, requestHash, gapMs, variants: recordedVariants, samples }, null, 2)}\n`,
       );
       await sleep(gapMs);
     }
