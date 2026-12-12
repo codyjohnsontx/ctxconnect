@@ -25,6 +25,7 @@ import {
   getAiOpsBriefBaseUrl,
   getAiOpsBriefModel,
   parseBriefOutput,
+  redactProviderSecrets,
 } from "../src/lib/ai/ops-brief";
 import { briefDraftFrom } from "../src/lib/ai/brief-draft";
 import { encodeToon } from "./brief-bench/toon";
@@ -521,7 +522,8 @@ async function run() {
           reasoningTokens: null,
           finishReason: null,
           ok: false,
-          error: callError instanceof Error ? callError.message : String(callError),
+          // Saved to a file meant for the repo, and an auth failure can echo the key.
+          error: redactProviderSecrets(callError instanceof Error ? callError.message : String(callError)),
           brief: null,
           modelHeldReply: null,
         };
