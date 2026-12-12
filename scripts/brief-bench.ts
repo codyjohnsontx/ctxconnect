@@ -117,14 +117,17 @@ function requestFor(variant: Variant, input: AiOpsBriefInput, now: Date) {
 }
 
 /**
- * What every brief in a run is asked, apart from the conversation: the
- * production prompt, schema, thinking and ceiling. Samples taken under one
- * request cannot be reported as another's.
+ * Every request the benchmark can send, for every arm over every
+ * conversation, apart from the model: the prompts, schemas, thinking, ceiling
+ * and each arm's context as it is serialised. Samples taken under one request
+ * cannot be reported as another's.
  */
-function requestHashFor(input: AiOpsBriefInput) {
-  const request = briefRequest(input, { context: "" });
-  const shape = { system: request.messages[0].content, ...without(request, ["model", "messages"]) };
-  return createHash("sha256").update(JSON.stringify(shape)).digest("hex");
+function requestHashFor(fixture: Fixture) {
+  const now = new Date(fixture.now);
+  const requests = fixture.conversations.flatMap(({ input }) =>
+    VARIANTS.map((variant) => without(requestFor(variant, input, now), ["model"])),
+  );
+  return createHash("sha256").update(JSON.stringify(requests)).digest("hex");
 }
 
 // --- fixture -----------------------------------------------------------------
@@ -337,7 +340,7 @@ async function run() {
   const out = path.resolve(flag("out", path.join(ASSETS, `results-${new Date().toISOString().slice(0, 10)}.json`)));
   const fixture = await loadFixture();
   const fixtureHash = createHash("sha256").update(await readFile(FIXTURE)).digest("hex");
-  const requestHash = requestHashFor(fixture.conversations[0].input);
+  const requestHash = requestHashFor(fixture);
   const now = new Date(fixture.now);
   // No retries: a retry the SDK makes on its own is a second paid call hidden
   // inside one sample's timing, and on a 429 it only spends more of the quota.
