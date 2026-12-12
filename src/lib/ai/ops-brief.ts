@@ -474,9 +474,10 @@ export async function generateAiOpsBrief(
   // The SDK's timeout stops at the response headers, and a stream goes on long
   // after them; the signal holds the whole call to AI_BRIEF_TIMEOUT_MS, which
   // the invocation budget in startBriefBudget is derived from.
+  const signal = AbortSignal.timeout(AI_BRIEF_TIMEOUT_MS);
   const stream = await client.chat.completions.create(briefRequest(input), {
     timeout: AI_BRIEF_TIMEOUT_MS,
-    signal: AbortSignal.timeout(AI_BRIEF_TIMEOUT_MS),
+    signal,
   });
 
   let outputText = "";
@@ -506,6 +507,10 @@ export async function generateAiOpsBrief(
         options.onDraft(draft);
       }
     }
+  }
+
+  if (signal.aborted) {
+    throw new Error(`The AI provider did not finish the AI ops brief within ${AI_BRIEF_TIMEOUT_MS / 1000} s.`);
   }
 
   return parseBriefOutput(input, outputText, finishReason);

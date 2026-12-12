@@ -23,7 +23,7 @@ prompt. That wait is in the provider, not in our request:
 | Models list | - | OpenAI-compatible | no generation | 0.15 s (connect 0.02 s) | 0.15 s |
 | Bench `baseline`, seed-ro-48219 | gemini-3.8-flash | OpenAI-compatible, not streamed | brief, 793 in / 264 out | 57.9 s | 57.9 s |
 | Bench `json`, seed-ro-48219 | gemini-3.8-flash | OpenAI-compatible, streamed, `low` | brief, 580 in / 263 out | 106.3 s * | 108.4 s |
-| Bench `toon`, seed-ro-48219 | gemini-3.8-flash | OpenAI-compatible, streamed, `low` | brief, 566 in / 243 out | 55.1 s | 56.6 s |
+| Bench `toon`, seed-ro-48219 | gemini-3.8-flash | OpenAI-compatible, streamed, `low` | brief, 566 in / 243 out | 54.8 s | 56.6 s |
 | Tiny, no retries | gemini-3.8-flash | OpenAI-compatible, streamed, `low` | "Reply with the word ok.", 7 in / 1 out | 43.2 s | 43.2 s |
 | Tiny | gemini-3.8-flash | native `generateContent`, `thinkingLevel: low` | same, 6 in / 1 out | 74.8 s | 74.8 s |
 | Tiny | gemini-3.6-flash | native `generateContent`, `thinkingLevel: low` | same | 1.25 s | 1.25 s |
