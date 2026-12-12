@@ -245,8 +245,11 @@ two ends of the call. Each lever is small and needs no new dependency or service
 ## Feature Notes
 
 The panel used to show nothing for 4 to 9 seconds. Measured on `gemini-3.6-flash`
-(not the demo's `gemini-3.8-flash`) over 7 seeded conversations, it now shows the summary's first words in about a second and the whole brief in under
-two. Streaming moved the first clock, and thinking less moved the second. Two of the
+(not the demo's `gemini-3.8-flash`) over 7 seeded conversations, it now shows the
+summary's first words in about a second (median 1.0 s, 1.4 s at worst) and the whole
+brief at a median of 1.7 seconds (2.6 s at worst). Streaming moved the first clock.
+Thinking less is the likely lever behind the second, inferred rather than counted,
+because the endpoint does not report thinking tokens. Two of the
 ideas lost on the evidence. The word budgets did not shorten briefs that were already
 short. TOON, despite a 20% character saving, sent no fewer tokens than compact JSON on
 the 8 threads measured so far; that verdict is provisional until the other 12, the long
