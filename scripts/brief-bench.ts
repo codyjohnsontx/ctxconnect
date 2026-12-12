@@ -639,7 +639,7 @@ const command = process.argv[2];
 const commands: Record<string, () => Promise<void>> = { export: exportFixture, sizes, run, report };
 
 if (!command || !commands[command]) {
-  console.log("Usage: pnpm brief:bench export | sizes | run [--variants baseline,json,toon] [--limit 20] [--gap-ms 6000] [--out file] | report --in file");
+  console.log("Usage: pnpm brief:bench export | sizes | run [--variants baseline,json,toon] [--keys key,...] [--limit 20] [--gap-ms 6000] [--out file] [--resume] | report --in file");
   process.exit(command ? 1 : 0);
 }
 
