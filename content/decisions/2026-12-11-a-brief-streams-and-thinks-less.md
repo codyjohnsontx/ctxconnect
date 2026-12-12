@@ -132,8 +132,9 @@ conversations. Raw rows:
 TOON's saving over compact JSON ranges from 6.8% on a one-message thread to 28.2%
 on the longest, and grows with the number of messages: 14.8% across the seed's 35
 messages, 24.1% across the hand-written 68. Counting the whole request, the new
-prompt's word budgets add about a thousand characters to the system message. That
-puts the whole request at 15.3% below baseline for `json` and 25.2% for `toon`.
+prompt's word budgets and rules make its system message 423 characters longer than
+the baseline's on every request. That puts the whole request at 10.1% below
+baseline for `json` and 20.0% for `toon`.
 These are characters, not tokens; the live run reports the provider's token counts.
 
 ### Latency, tokens and quality, live (2026-12-11, 23:48-23:51 UTC)

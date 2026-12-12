@@ -1,5 +1,5 @@
 {
-  "measuredAt": "2026-12-11T23:11:36.509Z",
+  "measuredAt": "2026-12-12T01:04:54.623Z",
   "rows": [
     {
       "key": "seed-ro-48219-service-update",
@@ -11,11 +11,11 @@
       },
       "json": {
         "contextChars": 1312,
-        "requestChars": 2213
+        "requestChars": 2347
       },
       "toon": {
         "contextChars": 1070,
-        "requestChars": 1971
+        "requestChars": 2105
       }
     },
     {
@@ -28,11 +28,11 @@
       },
       "json": {
         "contextChars": 848,
-        "requestChars": 1749
+        "requestChars": 1883
       },
       "toon": {
         "contextChars": 706,
-        "requestChars": 1607
+        "requestChars": 1741
       }
     },
     {
@@ -45,11 +45,11 @@
       },
       "json": {
         "contextChars": 547,
-        "requestChars": 1448
+        "requestChars": 1582
       },
       "toon": {
         "contextChars": 507,
-        "requestChars": 1408
+        "requestChars": 1542
       }
     },
     {
@@ -62,11 +62,11 @@
       },
       "json": {
         "contextChars": 896,
-        "requestChars": 1797
+        "requestChars": 1931
       },
       "toon": {
         "contextChars": 754,
-        "requestChars": 1655
+        "requestChars": 1789
       }
     },
     {
@@ -79,11 +79,11 @@
       },
       "json": {
         "contextChars": 568,
-        "requestChars": 1469
+        "requestChars": 1603
       },
       "toon": {
         "contextChars": 528,
-        "requestChars": 1429
+        "requestChars": 1563
       }
     },
     {
@@ -96,11 +96,11 @@
       },
       "json": {
         "contextChars": 590,
-        "requestChars": 1491
+        "requestChars": 1625
       },
       "toon": {
         "contextChars": 550,
-        "requestChars": 1451
+        "requestChars": 1585
       }
     },
     {
@@ -113,11 +113,11 @@
       },
       "json": {
         "contextChars": 949,
-        "requestChars": 1850
+        "requestChars": 1984
       },
       "toon": {
         "contextChars": 807,
-        "requestChars": 1708
+        "requestChars": 1842
       }
     },
     {
@@ -130,11 +130,11 @@
       },
       "json": {
         "contextChars": 957,
-        "requestChars": 1858
+        "requestChars": 1992
       },
       "toon": {
         "contextChars": 815,
-        "requestChars": 1716
+        "requestChars": 1850
       }
     },
     {
@@ -147,11 +147,11 @@
       },
       "json": {
         "contextChars": 1208,
-        "requestChars": 2109
+        "requestChars": 2243
       },
       "toon": {
         "contextChars": 1016,
-        "requestChars": 1917
+        "requestChars": 2051
       }
     },
     {
@@ -164,11 +164,11 @@
       },
       "json": {
         "contextChars": 712,
-        "requestChars": 1613
+        "requestChars": 1747
       },
       "toon": {
         "contextChars": 618,
-        "requestChars": 1519
+        "requestChars": 1653
       }
     },
     {
@@ -181,11 +181,11 @@
       },
       "json": {
         "contextChars": 568,
-        "requestChars": 1469
+        "requestChars": 1603
       },
       "toon": {
         "contextChars": 528,
-        "requestChars": 1429
+        "requestChars": 1563
       }
     },
     {
@@ -198,11 +198,11 @@
       },
       "json": {
         "contextChars": 879,
-        "requestChars": 1780
+        "requestChars": 1914
       },
       "toon": {
         "contextChars": 735,
-        "requestChars": 1636
+        "requestChars": 1770
       }
     },
     {
@@ -215,11 +215,11 @@
       },
       "json": {
         "contextChars": 1302,
-        "requestChars": 2203
+        "requestChars": 2337
       },
       "toon": {
         "contextChars": 1022,
-        "requestChars": 1923
+        "requestChars": 2057
       }
     },
     {
@@ -232,11 +232,11 @@
       },
       "json": {
         "contextChars": 2587,
-        "requestChars": 3488
+        "requestChars": 3622
       },
       "toon": {
         "contextChars": 2012,
-        "requestChars": 2913
+        "requestChars": 3047
       }
     },
     {
@@ -249,11 +249,11 @@
       },
       "json": {
         "contextChars": 2466,
-        "requestChars": 3367
+        "requestChars": 3501
       },
       "toon": {
         "contextChars": 1878,
-        "requestChars": 2779
+        "requestChars": 2913
       }
     },
     {
@@ -266,11 +266,11 @@
       },
       "json": {
         "contextChars": 1236,
-        "requestChars": 2137
+        "requestChars": 2271
       },
       "toon": {
         "contextChars": 996,
-        "requestChars": 1897
+        "requestChars": 2031
       }
     },
     {
@@ -283,11 +283,11 @@
       },
       "json": {
         "contextChars": 1436,
-        "requestChars": 2337
+        "requestChars": 2471
       },
       "toon": {
         "contextChars": 1144,
-        "requestChars": 2045
+        "requestChars": 2179
       }
     },
     {
@@ -300,11 +300,11 @@
       },
       "json": {
         "contextChars": 1728,
-        "requestChars": 2629
+        "requestChars": 2763
       },
       "toon": {
         "contextChars": 1288,
-        "requestChars": 2189
+        "requestChars": 2323
       }
     },
     {
@@ -317,11 +317,11 @@
       },
       "json": {
         "contextChars": 1033,
-        "requestChars": 1934
+        "requestChars": 2068
       },
       "toon": {
         "contextChars": 792,
-        "requestChars": 1693
+        "requestChars": 1827
       }
     },
     {
@@ -334,11 +334,11 @@
       },
       "json": {
         "contextChars": 3658,
-        "requestChars": 4559
+        "requestChars": 4693
       },
       "toon": {
         "contextChars": 2625,
-        "requestChars": 3526
+        "requestChars": 3660
       }
     }
   ]
