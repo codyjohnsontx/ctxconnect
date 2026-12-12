@@ -14,7 +14,7 @@
  * --gap-ms to stay inside a free tier's requests-per-minute.
  */
 import { createHash } from "node:crypto";
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 import OpenAI from "openai";
@@ -372,6 +372,14 @@ async function run() {
     throw new Error(`Unknown variants: ${unknown.join(", ")}. Known: ${VARIANTS.join(", ")}.`);
   }
 
+  // A variant named twice would be called twice per conversation, and the report
+  // reads only the first of two samples with the same key and variant.
+  const repeated = variants.filter((variant, index) => variants.indexOf(variant) !== index);
+
+  if (repeated.length > 0) {
+    throw new Error(`Variants named more than once: ${[...new Set(repeated)].join(", ")}.`);
+  }
+
   const limit = count("limit", "20", 1);
   // --keys runs only the named conversations, to re-check a few without the rest.
   const keys = flag("keys", "").split(",").filter(Boolean);
@@ -446,6 +454,18 @@ async function run() {
     .filter((entry) => keys.length === 0 || keys.includes(entry.key))
     .slice(0, limit);
 
+  // Written in full beside --out and then renamed over it, so a run stopped
+  // mid-write leaves the last checkpoint whole rather than a truncated file
+  // --resume would refuse.
+  async function checkpoint() {
+    const partial = `${out}.partial`;
+    await writeFile(
+      partial,
+      `${JSON.stringify({ model: getAiOpsBriefModel(), baseUrl: getAiOpsBriefBaseUrl(), fixtureNow: fixture.now, fixtureHash, requestHash, gapMs, variants: recordedVariants, samples }, null, 2)}\n`,
+    );
+    await rename(partial, out);
+  }
+
   for (const [index, { key, input }] of conversations.entries()) {
     // The order rotates so no variant always goes first, after a pause, into
     // a warm connection.
@@ -512,10 +532,7 @@ async function run() {
       if (sample.error?.startsWith("429")) {
         // The free tier's quota is spent; every call after this would be refused too.
         samples.pop();
-        await writeFile(
-          out,
-          `${JSON.stringify({ model: getAiOpsBriefModel(), baseUrl: getAiOpsBriefBaseUrl(), fixtureNow: fixture.now, fixtureHash, requestHash, gapMs, variants: recordedVariants, samples }, null, 2)}\n`,
-        );
+        await checkpoint();
         throw new Error(`Rate limited at ${key} ${variant}; ${samples.length} samples kept. Run again with --resume once the quota resets.`);
       }
 
@@ -523,10 +540,7 @@ async function run() {
         `${key} ${variant}: ${sample.ok ? "ok" : `failed (${sample.error})`} first words ${Math.round(sample.firstWordsMs ?? 0)}ms, total ${Math.round(sample.totalMs)}ms, ${sample.promptTokens ?? "?"} in / ${sample.completionTokens ?? "?"} out`,
       );
       // Written after every call, so a run cut short keeps what it measured.
-      await writeFile(
-        out,
-        `${JSON.stringify({ model: getAiOpsBriefModel(), baseUrl: getAiOpsBriefBaseUrl(), fixtureNow: fixture.now, fixtureHash, requestHash, gapMs, variants: recordedVariants, samples }, null, 2)}\n`,
-      );
+      await checkpoint();
       await sleep(gapMs);
     }
   }
