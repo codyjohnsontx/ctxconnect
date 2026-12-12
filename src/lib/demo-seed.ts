@@ -31,6 +31,7 @@ import {
   isAiOpsBriefConfigured,
   redactProviderSecrets,
 } from "./ai/ops-brief";
+import { demoAiDailyCapApplies, recordDemoAiCall, remainingDemoAiCallsToday } from "./ai/demo-cap";
 import { inboundConsentEffect } from "./consent";
 import { lockedConsentStatus, recordConsentEvent } from "./consent-ledger";
 import { demoStaleBriefCustomerPhone } from "./demo-fixtures";
@@ -293,6 +294,9 @@ const demoScriptPinnedFields: Record<string, Partial<AiOpsBriefResult>> = {
  * destructive recreate that precedes this draws it down too: an invocation with
  * nothing left regenerates nothing rather than starting a call it cannot finish,
  * and says so on the line below. Set SEED_AI_BRIEFS=false to skip.
+ *
+ * On the demo's deployment each call is also filed against the demo's daily
+ * allowance, and the regeneration stops where that allowance does.
  */
 async function upgradeSeededBriefsWithRealAi(prisma: PrismaClient, hasBudget: BriefBudget) {
   if (!isAiOpsBriefConfigured() || !seedAiBriefsEnabled()) {
@@ -314,11 +318,14 @@ async function upgradeSeededBriefsWithRealAi(prisma: PrismaClient, hasBudget: Br
     },
   });
 
+  const allowance = demoAiDailyCapApplies()
+    ? (await remainingDemoAiCallsToday(prisma)).remaining
+    : Number.POSITIVE_INFINITY;
   let regenerated = 0;
   let attempted = 0;
 
   for (const insight of fallbackInsights) {
-    if (!hasBudget()) {
+    if (!hasBudget() || attempted >= allowance) {
       break;
     }
 
@@ -327,6 +334,10 @@ async function upgradeSeededBriefsWithRealAi(prisma: PrismaClient, hasBudget: Br
     const { conversation } = insight;
 
     try {
+      if (demoAiDailyCapApplies()) {
+        await recordDemoAiCall({ source: "seed", userId: null, conversationId: conversation.id }, prisma);
+      }
+
       const generated = await generateAiOpsBrief({
         dealershipName,
         conversation: {
@@ -420,7 +431,9 @@ async function upgradeSeededBriefsWithRealAi(prisma: PrismaClient, hasBudget: Br
   console.log(
     `Regenerated ${regenerated} of ${fallbackInsights.length} seeded AI briefs with ${model}.${
       unattempted > 0
-        ? ` The invocation budget ran out, so ${unattempted} kept their written fallback untried.`
+        ? ` ${
+            attempted >= allowance ? "The demo's daily AI allowance" : "The invocation budget"
+          } ran out, so ${unattempted} kept their written fallback untried.`
         : ""
     }`,
   );

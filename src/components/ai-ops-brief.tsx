@@ -542,7 +542,9 @@ export function AiOpsBrief({
         <div role="alert">
           {error ? (
             <Alert
-              variant={error.status === 429 || error.status === 503 ? "warning" : "critical"}
+              // The demo's allowance being spent is not a fault: it is said
+              // plainly, and the brief already on screen stays.
+              variant={error.status === 429 ? "info" : error.status === 503 ? "warning" : "critical"}
               inline
               className="mt-3"
             >

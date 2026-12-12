@@ -149,6 +149,7 @@ Demo and cron env:
 
 - `DEMO_USER_EMAIL` names the demo account, see `Demo Mode`
 - `DEMO_AI_HOURLY_LIMIT` caps how many new briefs the demo account can generate per rolling hour, defaults to `5`. Briefs already written are stored and shown without counting against it. An explicit `0` is honoured and turns live demo AI off; blank, unset, or unparseable falls back to the default rather than to zero. It replaced `DEMO_AI_DAILY_LIMIT`, which is no longer read
+- `DEMO_AI_DAILY_CALL_LIMIT` caps how many model calls the demo's deployment makes in one day, defaults to `20`, the daily request quota of Gemini's free tier for one Google project. The day is a calendar day in Pacific time, ending at midnight `America/Los_Angeles`, because that is when Google resets the quota; a rolling 24 hours would keep refusing briefs for hours after the provider had handed the quota back. It counts every call the deployment makes while `DEMO_USER_EMAIL` is set: the demo account's `Generate new brief` and `Run pass`, the scheduled sweep, and the reseed's regeneration of its briefs, each filed in the audit log before it is made, so a call that fails still counts. Other signed-in accounts are neither counted nor capped. Once it is spent the demo keeps showing the briefs already written and says plainly that new ones resume after midnight Pacific. Same parsing as the hourly limit. A new name rather than the retired `DEMO_AI_DAILY_LIMIT`, which counted only a visitor's successful briefs over a rolling 24 hours: a value left behind for that one in a deployment would otherwise silently become this cap
 - `CRON_SECRET` authorizes the scheduled `GET /api/demo/reseed` and `GET /api/ai/sweep` routes
 - `SEED_PASSWORD` is required before demo data can be seeded in production
 - `NEXT_PUBLIC_TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` gate the `View demo` button; without the secret, verification is skipped outside production and refused in production
@@ -240,7 +241,7 @@ Entry points:
 
 Each brief is a model call, paid unless the provider's free tier covers it.
 `AI_PASS_MAX_BRIEFS` bounds a single run, and the shared demo account is additionally
-bounded by `DEMO_AI_HOURLY_LIMIT`.
+bounded by `DEMO_AI_HOURLY_LIMIT` and `DEMO_AI_DAILY_CALL_LIMIT`.
 
 `Run pass` is a Server Action, so it runs inside the serverless invocation that
 rendered the page it was clicked on, and its time budget has to cover the same
@@ -271,7 +272,8 @@ pass existed the same race could overspend by one brief; a pass can now overspen
 up to `AI_PASS_MAX_BRIEFS` briefs, which at the default of 12 is roughly a quarter of
 a dollar. It is accepted rather than fixed: the alternative is capping the pass below
 what it needs to read every conversation. Not mitigated, and it needs simultaneous
-clicks to happen at all.
+clicks to happen at all. `DEMO_AI_DAILY_CALL_LIMIT` has the same gap; past it, the
+provider refuses the extra calls and they are recorded as failed.
 
 Known limit: the staleness check runs in application code, so picking candidates means
 loading every non-closed conversation that has an inbound message and filtering them
@@ -294,7 +296,8 @@ Leaving `DEMO_USER_EMAIL` unset hides the button and disables the demo provider.
 The demo account sees one quiet strip at the top of every screen, `Demo dealership.
 Texts are not sent.`, and nothing else announcing the demo. The strip is only the
 notice: `POST /api/messages/send` refuses the demo account before it reaches any send
-logic, whatever the screen says. New AI briefs are capped by `DEMO_AI_HOURLY_LIMIT`.
+logic, whatever the screen says. New AI briefs are capped by `DEMO_AI_HOURLY_LIMIT` and
+`DEMO_AI_DAILY_CALL_LIMIT`.
 
 Required on deploy: `.env.example` is a template, not configuration. An environment
 deployed before this value changed keeps whatever `DEMO_USER_EMAIL` it was given,

@@ -120,11 +120,17 @@ export async function runAmbientBriefPass({
   userId = null,
   maxBriefs,
   scope,
+  beforeBrief,
 }: {
   userId?: string | null;
   maxBriefs?: number;
   /** Restricts the pass to conversations the caller can see. The cron passes none. */
   scope?: Prisma.ConversationWhereInput;
+  /**
+   * Runs before each conversation is briefed; the demo files the call against
+   * its daily allowance here. A throw leaves that conversation unbriefed.
+   */
+  beforeBrief?: (conversationId: string) => Promise<void>;
 } = {}): Promise<AmbientPassResult> {
   // Started before the candidate scan, not after it: that scan is unbounded and
   // spends the same invocation the briefs do.
@@ -158,11 +164,15 @@ export async function runAmbientBriefPass({
     // One conversation is allowed to fail for any reason, including one the
     // brief runner does not model, without costing every conversation behind it
     // in the sweep its brief. A throw counts as failed, like a provider failure.
-    const result = await generateAndSaveBrief({
-      conversationId: conversation.id,
-      userId,
-      source: "ambient_pass",
-    }).catch((error) => {
+    const result = await (async () => {
+      await beforeBrief?.(conversation.id);
+
+      return generateAndSaveBrief({
+        conversationId: conversation.id,
+        userId,
+        source: "ambient_pass",
+      });
+    })().catch((error) => {
       console.error("Ambient brief pass failed on a conversation.", {
         conversationId: conversation.id,
         error: error instanceof Error ? error.message : error,

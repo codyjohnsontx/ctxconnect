@@ -122,3 +122,97 @@ describe("storedBriefToServe", () => {
     assert.equal(storedBriefToServe({ lastMessageAt, aiInsights: [dismissedCurrentBrief] }), null);
   });
 });
+
+async function loadDemoCap() {
+  process.env.DATABASE_URL ??= "postgresql://unused:unused@127.0.0.1:1/unused";
+
+  return import("../src/lib/ai/demo-cap");
+}
+
+describe("demoAiDailyCallLimit", () => {
+  const DEFAULT_DAILY_LIMIT = 20;
+
+  function setDailyLimit(value: string | undefined) {
+    if (value === undefined) {
+      delete process.env.DEMO_AI_DAILY_CALL_LIMIT;
+      return;
+    }
+
+    process.env.DEMO_AI_DAILY_CALL_LIMIT = value;
+  }
+
+  afterEach(() => setDailyLimit(undefined));
+
+  it("allows the free tier's 20 calls a day when the variable is absent or blank", async () => {
+    const { demoAiDailyCallLimit } = await loadDemoCap();
+
+    for (const value of [undefined, "", "   "]) {
+      setDailyLimit(value);
+      assert.equal(demoAiDailyCallLimit(), DEFAULT_DAILY_LIMIT, `for ${JSON.stringify(value)}`);
+    }
+  });
+
+  it("falls back to the default for a value that is not a non-negative number", async () => {
+    const { demoAiDailyCallLimit } = await loadDemoCap();
+
+    for (const value of ["twenty", "-1", "Infinity", "NaN"]) {
+      setDailyLimit(value);
+      assert.equal(demoAiDailyCallLimit(), DEFAULT_DAILY_LIMIT, `for ${value}`);
+    }
+  });
+
+  it("honours an explicit 0, which turns live demo AI off", async () => {
+    const { demoAiDailyCallLimit } = await loadDemoCap();
+
+    setDailyLimit("0");
+    assert.equal(demoAiDailyCallLimit(), 0);
+  });
+
+  it("reads a configured value, rounding a fraction down", async () => {
+    const { demoAiDailyCallLimit } = await loadDemoCap();
+
+    setDailyLimit(" 12 ");
+    assert.equal(demoAiDailyCallLimit(), 12);
+
+    setDailyLimit("7.9");
+    assert.equal(demoAiDailyCallLimit(), 7);
+  });
+
+  it("does not read the retired DEMO_AI_DAILY_LIMIT", async () => {
+    const { demoAiDailyCallLimit } = await loadDemoCap();
+
+    process.env.DEMO_AI_DAILY_LIMIT = "3";
+
+    try {
+      assert.equal(demoAiDailyCallLimit(), DEFAULT_DAILY_LIMIT);
+    } finally {
+      delete process.env.DEMO_AI_DAILY_LIMIT;
+    }
+  });
+});
+
+describe("demoAiAllowanceDay", () => {
+  // Google hands the free tier's daily quota back at midnight Pacific, so that
+  // is where the demo's day turns over: 08:00 UTC in winter, 07:00 UTC in summer.
+  it("starts a new day at midnight Pacific standard time", async () => {
+    const { demoAiAllowanceDay } = await loadDemoCap();
+    const lastMoment = demoAiAllowanceDay(new Date("2026-12-11T07:59:59Z"));
+    const firstMoment = demoAiAllowanceDay(new Date("2026-12-11T08:00:00Z"));
+
+    assert.notEqual(lastMoment, firstMoment);
+    assert.equal(firstMoment, demoAiAllowanceDay(new Date("2026-12-12T07:59:59Z")));
+  });
+
+  it("starts a new day at midnight Pacific daylight time", async () => {
+    const { demoAiAllowanceDay } = await loadDemoCap();
+
+    assert.notEqual(
+      demoAiAllowanceDay(new Date("2026-07-01T06:59:59Z")),
+      demoAiAllowanceDay(new Date("2026-07-01T07:00:00Z")),
+    );
+    assert.equal(
+      demoAiAllowanceDay(new Date("2026-07-01T07:00:00Z")),
+      demoAiAllowanceDay(new Date("2026-07-02T06:59:59Z")),
+    );
+  });
+});
