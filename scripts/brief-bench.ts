@@ -288,7 +288,6 @@ function sleep(ms: number) {
 // measurement, not a failure. gemini-3.8-flash queued for 43-75 s on 2026-12-11.
 const CALL_TIMEOUT_MS = 150_000;
 
-
 async function callOnce(client: OpenAI, variant: Variant, input: AiOpsBriefInput, now: Date) {
   const request = requestFor(variant, input, now);
   // The SDK's own timeout stops at the response headers, so a provider that sends
