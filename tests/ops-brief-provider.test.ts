@@ -410,11 +410,10 @@ describe("the AI ops brief provider call", () => {
     });
   }
 
-  it("refuses a brief whose finish reason is null when one is passed, and reads an omitted one as stop", () => {
+  it("refuses a brief whose finish reason is null", () => {
     // The benchmark hands the parser whatever the stream ended with, which is
     // null when the provider never sent its finish event.
     assert.throws(() => parseBriefOutput(input(), JSON.stringify(validBrief), null), /ended before it finished/);
-    assert.equal(parseBriefOutput(input(), JSON.stringify(validBrief)).summary, validBrief.summary);
   });
 
   it("keeps the first three risk reasons when the provider returns more", async () => {

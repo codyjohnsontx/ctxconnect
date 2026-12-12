@@ -422,7 +422,7 @@ export function briefRequest(input: AiOpsBriefInput, options: { context?: string
 export function parseBriefOutput(
   input: AiOpsBriefInput,
   outputText: string,
-  finishReason: string | null = "stop",
+  finishReason: string | null,
 ): AiOpsBriefResult {
   // A stream can end without the provider saying how it finished. Valid JSON
   // is not proof it was finished rather than cut off, so nothing is saved.
