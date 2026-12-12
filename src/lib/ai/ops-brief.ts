@@ -1,5 +1,4 @@
 import OpenAI from "openai";
-import type { ReasoningEffort } from "openai/resources/shared";
 import { z } from "zod";
 import {
   ConversationStatus,
@@ -346,18 +345,9 @@ export function startBriefBudget(): BriefBudget {
  * model is asked for `low`, the least gemini-3.8-flash and the Gemini 4 models
  * accept (they refuse `minimal`). Any other model is left at its own default,
  * because OpenAI's non-reasoning models reject the parameter outright.
- *
- * OPENAI_REASONING_EFFORT overrides both, passed through as written - `none`
- * for a Gemini 2.5 model, for one. Blank is unset.
  */
-export function getAiOpsBriefReasoningEffort() {
-  const configured = process.env.OPENAI_REASONING_EFFORT?.trim();
-
-  if (configured) {
-    return configured;
-  }
-
-  return getAiOpsBriefModel().startsWith("gemini-") ? "low" : undefined;
+function getAiOpsBriefReasoningEffort() {
+  return getAiOpsBriefModel().startsWith("gemini-") ? ("low" as const) : undefined;
 }
 
 /**
@@ -365,7 +355,9 @@ export function getAiOpsBriefReasoningEffort() {
  * budgets in the prompt rather than the way the brief is kept short: Gemini
  * counts its thinking against it too, and a brief cut off by it is refused
  * whole (see parseBriefOutput). The longest brief the schema allows is about a
- * thousand tokens, so this leaves room for a low thinking level on top.
+ * thousand tokens, so this leaves room for a low thinking level on top - and
+ * only that, so it is sent only where thinking is set low. Any other model
+ * thinks at its own default, which can spend more than this on its own.
  */
 export const BRIEF_MAX_OUTPUT_TOKENS = 2_048;
 
@@ -414,16 +406,14 @@ export function briefRequest(input: AiOpsBriefInput, options: { context?: string
         schema: responseJsonSchema,
       },
     },
-    max_completion_tokens: BRIEF_MAX_OUTPUT_TOKENS,
-    ...(reasoningEffort ? { reasoning_effort: reasoningEffort as ReasoningEffort } : {}),
+    ...(reasoningEffort ? { reasoning_effort: reasoningEffort, max_completion_tokens: BRIEF_MAX_OUTPUT_TOKENS } : {}),
     stream: true as const,
-    stream_options: { include_usage: true },
   };
 }
 
 /**
  * Turns the model's finished text into a brief, or throws. `finishReason` is
- * the provider's: a brief that stopped at the output ceiling is half a brief,
+ * the provider's: a brief that stopped at an output limit is half a brief,
  * and is refused even where the half happens to parse.
  */
 export function parseBriefOutput(
@@ -432,7 +422,7 @@ export function parseBriefOutput(
   finishReason: string | null = "stop",
 ): AiOpsBriefResult {
   if (finishReason === "length") {
-    throw new Error(`The AI ops brief was cut off at the ${BRIEF_MAX_OUTPUT_TOKENS}-token output ceiling.`);
+    throw new Error("The AI ops brief was cut off at the provider's output limit.");
   }
 
   if (!outputText) {

@@ -9,7 +9,6 @@ import {
   BRIEF_MAX_OUTPUT_TOKENS,
   generateAiOpsBrief,
   getAiOpsBriefBaseUrl,
-  getAiOpsBriefReasoningEffort,
 } from "../src/lib/ai/ops-brief";
 
 // The brief goes to any provider that speaks OpenAI's chat completions format,
@@ -133,7 +132,6 @@ after(() => new Promise<void>((resolve) => server.close(() => resolve())));
 afterEach(() => {
   recorded = [];
   pieces = 6;
-  delete process.env.OPENAI_REASONING_EFFORT;
   delete process.env.OPENAI_API_KEY;
   delete process.env.OPENAI_BASE_URL;
   delete process.env.OPENAI_MODEL;
@@ -299,16 +297,28 @@ describe("the AI ops brief provider call", () => {
     assert.match(String(parsed.now), /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z$/);
   });
 
-  it("leaves a model that is not Gemini at its own thinking default, unless told otherwise", async () => {
-    process.env.OPENAI_MODEL = "gpt-4.1-mini";
-    assert.equal(getAiOpsBriefReasoningEffort(), undefined);
+  it("leaves a model that is not Gemini at its own thinking default, with no output ceiling", async () => {
+    // A reasoning model thinking at its default can spend more than the
+    // ceiling before it writes a word, and a brief stopped there is refused.
+    configure();
+    process.env.OPENAI_MODEL = "gpt-5-mini";
+    answer = { status: 200, body: completion(validBrief) };
 
-    process.env.OPENAI_REASONING_EFFORT = " none ";
-    assert.equal(getAiOpsBriefReasoningEffort(), "none");
+    await generateAiOpsBrief(input());
 
-    process.env.OPENAI_MODEL = "gemini-3.8-flash";
-    process.env.OPENAI_REASONING_EFFORT = "";
-    assert.equal(getAiOpsBriefReasoningEffort(), "low");
+    const { body } = recorded[0];
+    assert.equal(body.stream, true);
+    assert.equal("reasoning_effort" in body, false);
+    assert.equal("max_completion_tokens" in body, false);
+  });
+
+  it("does not ask for usage the app never reads", async () => {
+    configure();
+    answer = { status: 200, body: completion(validBrief) };
+
+    await generateAiOpsBrief(input());
+
+    assert.equal("stream_options" in recorded[0].body, false);
   });
 
   it("hands over the panel's fields as they are written, ending on the finished brief", async () => {

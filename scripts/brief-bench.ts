@@ -41,7 +41,7 @@ type Fixture = {
  * thinking, no output ceiling and no streaming - the panel showed nothing
  * until the whole brief had arrived.
  */
-const VARIANTS = ["baseline", "json", "toon", "json-default-thinking"] as const;
+const VARIANTS = ["baseline", "json", "toon"] as const;
 type Variant = (typeof VARIANTS)[number];
 
 const BASELINE_SYSTEM_PROMPT = [
@@ -95,15 +95,11 @@ function without<T extends object, K extends keyof T>(object: T, keys: K[]): Omi
 function requestFor(variant: Variant, input: AiOpsBriefInput, now: Date) {
   const request = briefRequest(input, { context: contextFor(variant, input, now), now });
 
-  if (variant === "json-default-thinking") {
-    return without(request, ["reasoning_effort"]);
-  }
-
   if (variant !== "baseline") {
-    return request;
+    return { ...request, stream_options: { include_usage: true } };
   }
 
-  const rest = without(request, ["max_completion_tokens", "reasoning_effort", "stream", "stream_options"]);
+  const rest = without(request, ["max_completion_tokens", "reasoning_effort", "stream"]);
   const schema = structuredClone(rest.response_format.json_schema.schema) as {
     properties: { riskReasons: { maxItems: number } };
   };

@@ -6,9 +6,10 @@
 
 ## Status
 
-Accepted for the four speed levers. TOON is Rejected on the evidence so far: it sent
-no fewer tokens than compact JSON on the threads measured. The longest threads are still
-to be measured (see Follow-up), and production stays on JSON.
+Accepted for the four speed levers. The TOON verdict is provisional: not kept, on 8 of
+the 20 conversations (7 of them measured before and after), where it sent no fewer
+tokens than compact JSON. The other 12, including every long thread, are still to be
+measured (see Follow-up). Production stays on JSON while the verdict is provisional.
 
 ## Context
 
@@ -34,8 +35,7 @@ Three facts from Gemini's docs shaped the choices (checked 2026-12-11):
 
 ## Options Considered
 
-1. Turn thinking down to `low` for Gemini models, with `OPENAI_REASONING_EFFORT` as an
-   override. The other route, `extra_body.google.thinking_config`, sets the same thing
+1. Turn thinking down to `low` for Gemini models. The other route, `extra_body.google.thinking_config`, sets the same thing
    but only Gemini understands it.
 2. Stream the brief: the provider streams it, the route passes it on as NDJSON (one
    JSON event per line), and the panel shows the fields as they arrive. Not streaming
@@ -52,7 +52,10 @@ Three facts from Gemini's docs shaped the choices (checked 2026-12-11):
 Levers 1 to 4 ship together. Lever 4's token ceiling is 2,048, kept only as a
 backstop, and a brief that stops at it is refused (`finish_reason: "length"`). The
 schema's longest legal brief is about a thousand tokens, which leaves room for `low`
-thinking. Risk reasons go from six to three.
+thinking and no more, so the ceiling is sent only where thinking is set `low`, which is
+a Gemini model. Any other model keeps its own thinking default and gets no ceiling: a
+reasoning model at its default can spend more than 2,048 tokens before it writes a
+word. Risk reasons go from six to three.
 
 Streaming and strict JSON do combine on this provider, so neither gives way. What is
 streamed is a draft: the panel shows it under a "Writing" marker with no buttons.
@@ -61,7 +64,8 @@ swaps it in. A draft goes through the same consent rule as the finished brief, s
 customer without SMS consent never sees a suggested reply, even for a moment.
 
 TOON stays in the benchmark (`scripts/brief-bench/toon.ts`, a small encoder written
-by hand rather than a new dependency) until the live run shows it is worth having.
+by hand rather than a new dependency) until the rest of the live run settles whether it
+is worth having. Until then production sends JSON.
 
 ## Method
 
@@ -80,8 +84,7 @@ by hand rather than a new dependency) until the live run shows it is worth havin
   pretty-printed context with the conversation id, the old prompt, up to six risk
   reasons, default thinking, no ceiling, not streamed. `json` is the request this
   change ships. `toon` is the same request with the context in TOON, fenced as
-  ```` ```toon ````. `json-default-thinking` (optional) separates the thinking lever from
-  the others.
+  ```` ```toon ````.
 - **Timing.** Measured in the script, from just before the request to: the first
   streamed content (`firstTokenMs`), the moment `briefDraftFrom` (the panel's own
   parser) has the summary's first words (`firstWordsMs`), and the end of the stream
@@ -182,14 +185,14 @@ What the numbers say:
   budgets did not shorten briefs that were already within them. That leaves thinking
   as the lever behind the faster full brief, together with streaming, which moves the
   first words. The compatibility endpoint does not report thinking tokens, so this is
-  inferred rather than counted. The `json-default-thinking` arm, which would separate
-  the thinking lever on its own, has not run yet.
-- **TOON.** On the 8 conversations, TOON sent 3,550 input tokens against JSON's 3,514,
+  inferred rather than counted.
+- **TOON, provisional.** On the 8 conversations, TOON sent 3,550 input tokens against JSON's 3,514,
   and was slower at the median on both clocks. Its 7-18% character saving on these
   short threads did not survive tokenisation: TOON quotes every timestamp because it
   contains a colon, and most message bodies because they contain a comma. Whether its
   larger saving on long threads (24% of characters on the hand-written set) turns into
-  tokens is the open part, in Follow-up.
+  tokens is the open part, in Follow-up. Until those 12 conversations have run, TOON is
+  not kept on partial evidence, and the verdict can still change.
 - **Quality.** The before and after briefs agree on department, whether to offer a
   reply, and whether to offer a follow-up in 7 of 7 pairs. They agree on risk level in
   5 of 7 and on escalation in 6 of 7. JSON and TOON agree on risk level in 6 of 8 and
@@ -215,7 +218,8 @@ OPENAI_API_KEY=... OPENAI_BASE_URL=https://generativelanguage.googleapis.com/v1b
 
 It stops at the first 429 and keeps what it has, and it makes no retries of its own: a
 retry the SDK made silently inside one smoke-test call is what turned that call into
-106 seconds. The `json-default-thinking` arm (20 calls) can follow the same way.
+106 seconds. Once the 60 samples are in, the report is rerun and the TOON verdict
+above, the PRD and its index are updated to match it.
 
 ## Reasoning
 
@@ -228,7 +232,7 @@ two ends of the call. Each lever is small and needs no new dependency or service
 ## Tradeoffs
 
 - `low` thinking may make some briefs worse. The quality comparison exists to catch
-  that, and `OPENAI_REASONING_EFFORT` can raise it without a deploy of code.
+  that; raising it again is a code change.
 - A streamed draft is unchecked text on screen for a few seconds. It cannot be acted
   on, and it goes through the consent rule, but a brief the schema later refuses will
   have been visible as a draft before the error replaces it.
@@ -240,9 +244,10 @@ two ends of the call. Each lever is small and needs no new dependency or service
 
 ## Feature Notes
 
-The panel used to show nothing for 4 to 9 seconds. Measured on 7 seeded conversations,
-it now shows the summary's first words in about a second and the whole brief in under
+The panel used to show nothing for 4 to 9 seconds. Measured on `gemini-3.6-flash`
+(not the demo's `gemini-3.8-flash`) over 7 seeded conversations, it now shows the summary's first words in about a second and the whole brief in under
 two. Streaming moved the first clock, and thinking less moved the second. Two of the
 ideas lost on the evidence. The word budgets did not shorten briefs that were already
 short. TOON, despite a 20% character saving, sent no fewer tokens than compact JSON on
-the threads measured. Production stays on JSON.
+the 8 threads measured so far; that verdict is provisional until the other 12, the long
+ones among them, have run. Production stays on JSON.

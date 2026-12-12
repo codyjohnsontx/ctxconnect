@@ -36,14 +36,15 @@ than it did, without the brief getting worse.
 
 - Thinking: ask a Gemini model for `low` reasoning effort, the least
   `gemini-3.8-flash` accepts (it refuses `minimal` and cannot turn thinking off).
-  `OPENAI_REASONING_EFFORT` overrides it; non-Gemini models keep their default.
+  Non-Gemini models keep their default.
 - Streaming: the provider streams the brief, the route streams it on to the panel,
   and the panel shows the summary, next action and suggested reply as they are
   written, then swaps in the saved brief with its buttons.
 - Compact context: minified JSON with only what the brief reads - no conversation
   id, no empty fields, timestamps to the minute.
 - Output cap: word budgets per field in the prompt, risk reasons down to three, and a
-  2,048-token ceiling as a backstop; a brief cut off by the ceiling is refused.
+  2,048-token ceiling as a backstop, sent only with `low` thinking (a Gemini model);
+  a brief cut off at an output limit is refused.
 - A benchmark script (`pnpm brief:bench`) and a fixed set of 20 conversations, so
   before and after are measured on the same input, and the TOON vs JSON test with it.
 
@@ -69,15 +70,22 @@ than it did, without the brief getting worse.
   the same error it showed before, and nothing is saved.
 - Given the benchmark run on the 20 conversations, then before and after time to first
   words and time to full brief are recorded in the repo with the raw samples.
+  Partially met: 8 of 20 conversations, 7 of them measured before and after, with the
+  rest in Risks / Open Questions.
 - Given the TOON vs JSON run, then TOON ships only if it is faster or cheaper without
-  changing the brief's decisions.
+  changing the brief's decisions. Partially met: on 8 of 20 conversations it was
+  neither, so it is not kept for now; the verdict is provisional until the other 12
+  have run.
 
 ## Outcome (measured 2026-12-11)
 
 On `gemini-3.6-flash`, over the 7 seeded conversations measured both ways, the median
 time to first words fell from 5.5 s to 1.0 s and to the full brief from 5.5 s to 1.7 s.
-TOON sent no fewer tokens than compact JSON and is not kept. The word budgets did not
-shorten the briefs. The benchmark ran on 3.6 because `gemini-3.8-flash` queued every
+On the 8 conversations run so far, TOON sent no fewer tokens than compact JSON, so it is
+not kept for now; that verdict is provisional until the other 12, the long threads among
+them, have run, and production stays on JSON. The word budgets did not
+shorten the briefs. These were measured on `gemini-3.6-flash`, not the demo's
+`gemini-3.8-flash`, because 3.8 queued every
 call for 43-75 s on the benchmark's key. The free tier's limit of 20 requests a day
 stopped the run at 23 of 60 samples. Details:
 [decision](../decisions/2026-12-11-a-brief-streams-and-thinks-less.md) and
@@ -86,12 +94,15 @@ stopped the run at 23 of 60 samples. Details:
 ## Risks / Open Questions
 
 - 37 samples remain, including every long hand-written thread, where TOON's character
-  saving is largest. The script resumes them after the daily quota resets.
+  saving is largest. The script resumes them after the daily quota resets
+  (`--resume`, in the decision log's Follow-up), and the TOON verdict is updated from
+  the full run.
 - `low` thinking changed the risk level on 2 of 7 conversations and escalation on 1;
   JSON and TOON, which differ only in the input's format, disagree about as often.
   Reading the side-by-side briefs is what settles whether that is worse.
 - The compatibility endpoint does not report thinking tokens, so the 2,048-token
-  ceiling's margin is unmeasured; no measured brief was cut off by it.
+  ceiling's margin over `low` thinking is unmeasured; no measured brief was cut off by
+  it.
 - Whether the demo should leave `gemini-3.8-flash` is the owner's call, not this PRD's.
 
 ## Feature Notes

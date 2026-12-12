@@ -138,7 +138,6 @@ AI env:
 - `OPENAI_API_KEY` is the provider's key, whichever provider `OPENAI_BASE_URL` names
 - `OPENAI_BASE_URL` points the brief at any provider that speaks OpenAI's chat completions format, defaults to OpenAI itself when unset or blank. The demo runs on Google Gemini's free tier: `https://generativelanguage.googleapis.com/v1beta/openai/` with an AI Studio key as `OPENAI_API_KEY`
 - `OPENAI_MODEL` defaults to `gpt-4.1-mini` when unset; set it to the provider's model id, such as `gemini-3.6-flash`, the demo's model, for Gemini
-- `OPENAI_REASONING_EFFORT` sets how long the model thinks before it writes a brief. Unset or blank, a `gemini-` model is asked for `low` (the least `gemini-3.8-flash` accepts) and any other model keeps its own default; a value is passed through as written, such as `none` for a Gemini 2.5 model
 - `AI_PASS_MAX_BRIEFS` caps how many conversations one ambient pass will brief, defaults to `12`
 - `SEED_AI_BRIEFS` set to `false` to stop the seed regenerating its briefs through the real model. The demo deployment runs with it `false`, so the reseed spends none of the daily `DEMO_AI_DAILY_CALL_LIMIT`
 
