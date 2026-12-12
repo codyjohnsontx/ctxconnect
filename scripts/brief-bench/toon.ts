@@ -13,7 +13,7 @@
  * of primitives, tables, and a `- ` list for any other array. Strings are
  * quoted only where a bare one would read as something else, following the
  * spec's rules (https://github.com/toon-format/spec): empty, padded, a
- * keyword or number lookalike, a leading hyphen, or a character that is
+ * keyword or number lookalike, a leading hyphen or #, or a character that is
  * structure here - the comma delimiter, a colon, a quote, a backslash,
  * brackets, braces or a control character.
  */
