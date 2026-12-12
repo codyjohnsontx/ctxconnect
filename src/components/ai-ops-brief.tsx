@@ -105,7 +105,7 @@ export function AiOpsBrief({
 }: AiOpsBriefProps) {
   const router = useRouter();
   const [insight, setInsight] = useState<AiOpsBriefInsight | null>(initialInsight);
-  const [error, setError] = useState<{ message: string; status?: number } | null>(null);
+  const [error, setError] = useState<{ message: string; status?: number; reason?: string } | null>(null);
   // A notice is about the brief it was raised on, like a tick below.
   const [notice, setNotice] = useState<{ text: string; insightId: string } | null>(null);
   const [isPending, startTransition] = useTransition();
@@ -189,12 +189,14 @@ export function AiOpsBrief({
           insight?: AiOpsBriefInsight;
           current?: boolean;
           error?: string;
+          reason?: string;
         } | null;
 
         if (!response.ok) {
           setError({
             message: payload?.error ?? "AI brief could not be generated.",
             status: response.status,
+            reason: payload?.reason,
           });
           return;
         }
@@ -542,9 +544,15 @@ export function AiOpsBrief({
         <div role="alert">
           {error ? (
             <Alert
-              // The demo's allowance being spent is not a fault: it is said
-              // plainly, and the brief already on screen stays.
-              variant={error.status === 429 ? "info" : error.status === 503 ? "warning" : "critical"}
+              // The demo's daily allowance being spent is not a fault: it is
+              // said plainly, and the brief already on screen stays.
+              variant={
+                error.reason === "demo_daily_cap"
+                  ? "info"
+                  : error.status === 429 || error.status === 503
+                    ? "warning"
+                    : "critical"
+              }
               inline
               className="mt-3"
             >

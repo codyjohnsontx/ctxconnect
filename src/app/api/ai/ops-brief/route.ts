@@ -93,7 +93,7 @@ export async function POST(request: Request) {
         },
       });
 
-      return NextResponse.json({ error: DEMO_DAILY_CAP_MESSAGE }, { status: 429 });
+      return NextResponse.json({ error: DEMO_DAILY_CAP_MESSAGE, reason: "demo_daily_cap" }, { status: 429 });
     }
 
     await recordDemoAiCall({ source: "inbox", userId: user.id, conversationId: parsed.data.conversationId });
