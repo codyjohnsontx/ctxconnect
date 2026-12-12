@@ -371,10 +371,22 @@ async function run() {
               fixtureNow?: string;
               fixtureHash?: string;
               requestHash?: string;
+              variants?: Variant[];
               samples: Sample[];
             },
         )
-        .catch(() => null)
+        .catch((error: unknown) => {
+          // Only a file that is not there yet starts a fresh run. One that will
+          // not read or parse is refused before any call, so it is never
+          // overwritten as if it were empty.
+          if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+            return null;
+          }
+
+          throw new Error(
+            `${path.relative(process.cwd(), out)} could not be resumed (${error instanceof Error ? error.message : String(error)}); nothing was run and the file is unchanged.`,
+          );
+        })
     : null;
 
   // Samples kept from another model, endpoint, fixture or request would be
@@ -397,6 +409,14 @@ async function run() {
   const previous: Sample[] = saved?.samples.filter((sample) => sample.ok) ?? [];
   const samples: Sample[] = [...previous];
   const done = new Set(previous.map((sample) => `${sample.key}/${sample.variant}`));
+  // What the file records is every arm it holds, not just the ones this call
+  // runs: resuming one arm keeps the others, and the report reads this list.
+  const recordedVariants = VARIANTS.filter(
+    (variant) =>
+      variants.includes(variant) ||
+      saved?.variants?.includes(variant) ||
+      previous.some((sample) => sample.variant === variant),
+  );
   const conversations = fixture.conversations
     .filter((entry) => keys.length === 0 || keys.includes(entry.key))
     .slice(0, limit);
@@ -469,7 +489,7 @@ async function run() {
         samples.pop();
         await writeFile(
           out,
-          `${JSON.stringify({ model: process.env.OPENAI_MODEL, baseUrl: getAiOpsBriefBaseUrl(), fixtureNow: fixture.now, fixtureHash, requestHash, gapMs, variants, samples }, null, 2)}\n`,
+          `${JSON.stringify({ model: process.env.OPENAI_MODEL, baseUrl: getAiOpsBriefBaseUrl(), fixtureNow: fixture.now, fixtureHash, requestHash, gapMs, variants: recordedVariants, samples }, null, 2)}\n`,
         );
         throw new Error(`Rate limited at ${key} ${variant}; ${samples.length} samples kept. Run again with --resume once the quota resets.`);
       }
@@ -480,7 +500,7 @@ async function run() {
       // Written after every call, so a run cut short keeps what it measured.
       await writeFile(
         out,
-        `${JSON.stringify({ model: process.env.OPENAI_MODEL, baseUrl: getAiOpsBriefBaseUrl(), fixtureNow: fixture.now, fixtureHash, requestHash, gapMs, variants, samples }, null, 2)}\n`,
+        `${JSON.stringify({ model: process.env.OPENAI_MODEL, baseUrl: getAiOpsBriefBaseUrl(), fixtureNow: fixture.now, fixtureHash, requestHash, gapMs, variants: recordedVariants, samples }, null, 2)}\n`,
       );
       await sleep(gapMs);
     }
