@@ -106,9 +106,11 @@ stopped the run at 23 of 60 samples. Details:
 - The new request's replies invented a day or time in 2 of 8 conversations, which the
   old request's never did. The prompt now forbids offering a day, time, slot, price or
   availability that no message or task states; the briefs measured here predate it.
-  Rerun three times each on those two conversations with the rule in place, none of
-  the six briefs named a day, time or slot that no message or task states (see the
-  decision log).
+  Rerun three times each on those two conversations with the rule in place, on
+  `gemini-3.8-flash` because `gemini-3.6-flash`'s daily free-tier quota was spent, none
+  of the six briefs named a day, time or slot that no message or task states (see the
+  decision log). The rule has not yet been rechecked on `gemini-3.6-flash`, the demo's
+  model.
 - The compatibility endpoint does not report thinking tokens, so the 2,048-token
   ceiling's margin over `low` thinking is unmeasured; no measured brief was cut off by
   it.
