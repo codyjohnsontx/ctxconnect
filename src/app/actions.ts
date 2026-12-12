@@ -1562,16 +1562,18 @@ export async function runAiBriefPass(): Promise<string> {
   let beforeBrief: ((conversationId: string) => Promise<void>) | undefined;
 
   if (user.isDemo) {
-    const { remaining } = await remainingDemoBriefQuota(user.id);
-
-    if (remaining <= 0) {
-      return "Demo limit reached: the shared demo writes a few new briefs an hour. Try again later.";
-    }
-
+    // The day's allowance first: once it is spent, waiting an hour changes
+    // nothing, so the visitor is told when new briefs actually resume.
     const daily = await remainingDemoAiCallsToday();
 
     if (daily.remaining <= 0) {
       return DEMO_DAILY_CAP_MESSAGE;
+    }
+
+    const { remaining } = await remainingDemoBriefQuota(user.id);
+
+    if (remaining <= 0) {
+      return "Demo limit reached: the shared demo writes a few new briefs an hour. Try again later.";
     }
 
     // Every bound applies: the per-run ceiling still holds for the demo account,

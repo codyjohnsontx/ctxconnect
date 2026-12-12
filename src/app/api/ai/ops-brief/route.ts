@@ -59,6 +59,23 @@ export async function POST(request: Request) {
       return NextResponse.json({ insight: storedBrief, current: true });
     }
 
+    // The day's allowance first: once it is spent, waiting an hour changes
+    // nothing, so the visitor is told when new briefs actually resume.
+    const daily = await remainingDemoAiCallsToday();
+
+    if (daily.remaining <= 0) {
+      await prisma.productEvent.create({
+        data: {
+          type: ProductEventType.AI_INSIGHT_FAILED,
+          userId: user.id,
+          conversationId: parsed.data.conversationId,
+          metadata: { source: "inbox", reason: "demo_daily_cap", limit: daily.limit },
+        },
+      });
+
+      return NextResponse.json({ error: DEMO_DAILY_CAP_MESSAGE, reason: "demo_daily_cap" }, { status: 429 });
+    }
+
     const { limit, remaining } = await remainingDemoBriefQuota(user.id);
 
     if (remaining <= 0) {
@@ -79,21 +96,6 @@ export async function POST(request: Request) {
         { error: "Demo limit reached: the shared demo writes a few new briefs an hour. Try again later." },
         { status: 429 },
       );
-    }
-
-    const daily = await remainingDemoAiCallsToday();
-
-    if (daily.remaining <= 0) {
-      await prisma.productEvent.create({
-        data: {
-          type: ProductEventType.AI_INSIGHT_FAILED,
-          userId: user.id,
-          conversationId: parsed.data.conversationId,
-          metadata: { source: "inbox", reason: "demo_daily_cap", limit: daily.limit },
-        },
-      });
-
-      return NextResponse.json({ error: DEMO_DAILY_CAP_MESSAGE, reason: "demo_daily_cap" }, { status: 429 });
     }
 
     await recordDemoAiCall({ source: "inbox", userId: user.id, conversationId: parsed.data.conversationId });

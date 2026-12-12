@@ -93,19 +93,24 @@ describe("the demo's daily AI allowance", { skip: !databaseUrl && "TEST_DATABASE
   });
 
   after(async () => {
-    if (!prisma) {
-      return;
-    }
+    try {
+      if (prisma) {
+        await prisma.auditLog.deleteMany({ where: { entity: allowanceEntity } });
+        await prisma.conversation.deleteMany({ where: { customerId } });
+        await prisma.customer.deleteMany({ where: { id: customerId } });
+        await prisma.user.deleteMany({ where: { id: advisorId } });
+        await prisma.$disconnect();
+      }
+    } finally {
+      // Closed whatever the cleanup above did, so a failed delete cannot leave
+      // the provider listening and the test process running.
+      if (provider?.listening) {
+        await new Promise((resolve) => provider.close(resolve));
+      }
 
-    await prisma.auditLog.deleteMany({ where: { entity: allowanceEntity } });
-    await prisma.conversation.deleteMany({ where: { customerId } });
-    await prisma.customer.deleteMany({ where: { id: customerId } });
-    await prisma.user.deleteMany({ where: { id: advisorId } });
-    await prisma.$disconnect();
-    await new Promise((resolve) => provider.close(resolve));
-
-    for (const name of ["OPENAI_API_KEY", "OPENAI_BASE_URL", "DEMO_USER_EMAIL", "CRON_SECRET", "DEMO_AI_DAILY_CALL_LIMIT"]) {
-      delete process.env[name];
+      for (const name of ["OPENAI_API_KEY", "OPENAI_BASE_URL", "DEMO_USER_EMAIL", "CRON_SECRET", "DEMO_AI_DAILY_CALL_LIMIT"]) {
+        delete process.env[name];
+      }
     }
   });
 
