@@ -255,10 +255,11 @@ function skipComposite(text: string, start: number) {
 }
 
 /**
- * Reads the streamed answer one event at a time. A line cut off by a dropped
- * connection is not an event, so a stream that ends without its finished
- * brief or its failure is reported as having ended early rather than read as
- * either.
+ * Reads the streamed answer one event at a time. An event is a line, and the
+ * route ends every one with a newline, so text after the last newline is a
+ * line the connection cut off rather than an event. Reading stops at the
+ * finished brief or the failure, and a stream that ends before either is
+ * reported as having ended early.
  */
 export async function readBriefStream<Insight>(
   body: ReadableStream<Uint8Array>,
@@ -267,35 +268,35 @@ export async function readBriefStream<Insight>(
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let buffered = "";
-  let finished = false;
 
-  const emit = (line: string) => {
-    if (!line.trim()) {
-      return;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+
+      if (done) {
+        throw new Error("The brief stream ended before the brief did.");
+      }
+
+      buffered += decoder.decode(value, { stream: true });
+      const lines = buffered.split("\n");
+      buffered = lines.pop() ?? "";
+
+      for (const line of lines) {
+        if (!line.trim()) {
+          continue;
+        }
+
+        const event = JSON.parse(line) as BriefStreamEvent<Insight>;
+        onEvent(event);
+
+        // Nothing after the brief or its failure can change what she sees, so
+        // a connection that drops after it is not an error.
+        if ("insight" in event || "error" in event) {
+          return;
+        }
+      }
     }
-
-    const event = JSON.parse(line) as BriefStreamEvent<Insight>;
-    finished ||= "insight" in event || "error" in event;
-    onEvent(event);
-  };
-
-  for (;;) {
-    const { done, value } = await reader.read();
-
-    if (done) {
-      break;
-    }
-
-    buffered += decoder.decode(value, { stream: true });
-    const lines = buffered.split("\n");
-    buffered = lines.pop() ?? "";
-    lines.forEach(emit);
-  }
-
-  buffered += decoder.decode();
-  emit(buffered);
-
-  if (!finished) {
-    throw new Error("The brief stream ended before the brief did.");
+  } finally {
+    reader.cancel().catch(() => {});
   }
 }

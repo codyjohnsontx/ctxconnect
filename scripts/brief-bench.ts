@@ -158,8 +158,16 @@ async function exportFixture() {
 
     if (loaded) {
       const input = briefInputFrom(loaded, settings?.dealershipName ?? "CTX MotoWorks");
+      const key = `seed-${(subject ?? id).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`;
+
+      // A key names one conversation: resume and the report both look samples
+      // up by it, so two subjects that read the same would mix their results.
+      if (exported.some((entry) => entry.key === key)) {
+        throw new Error(`Two conversations export as ${key}; give one a distinct subject before exporting.`);
+      }
+
       exported.push({
-        key: `seed-${(subject ?? id).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`,
+        key,
         source: "demo-seed",
         input: { ...input, conversation: { ...input.conversation, id: `seed-${exported.length + 1}` } },
       });
@@ -316,11 +324,29 @@ async function run() {
   const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY, baseURL: getAiOpsBriefBaseUrl(), maxRetries: 0 });
   // --resume keeps every sample that succeeded in --out and runs only the rest,
   // so a run a quota stopped finishes later without paying twice.
-  const previous: Sample[] = process.argv.includes("--resume")
+  const saved = process.argv.includes("--resume")
     ? await readFile(out, "utf8")
-        .then((text) => (JSON.parse(text) as { samples: Sample[] }).samples.filter((sample) => sample.ok))
-        .catch(() => [])
-    : [];
+        .then(
+          (text) =>
+            JSON.parse(text) as { model?: string; baseUrl?: string; fixtureNow?: string; samples: Sample[] },
+        )
+        .catch(() => null)
+    : null;
+
+  // Samples kept from another model, endpoint or fixture would be written out
+  // under this run's, and the report would present them as one measurement.
+  if (
+    saved &&
+    (saved.model !== process.env.OPENAI_MODEL ||
+      saved.baseUrl !== getAiOpsBriefBaseUrl() ||
+      saved.fixtureNow !== fixture.now)
+  ) {
+    throw new Error(
+      `${path.relative(process.cwd(), out)} was measured on ${saved.model} at ${saved.baseUrl} with the fixture of ${saved.fixtureNow}; resume it with the same, or write to a new --out.`,
+    );
+  }
+
+  const previous: Sample[] = saved?.samples.filter((sample) => sample.ok) ?? [];
   const samples: Sample[] = [...previous];
   const done = new Set(previous.map((sample) => `${sample.key}/${sample.variant}`));
   const conversations = fixture.conversations.slice(0, limit);

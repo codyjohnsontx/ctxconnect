@@ -110,10 +110,47 @@ describe("readBriefStream", () => {
   it("finishes on a failure as well as on a brief", async () => {
     const events: unknown[] = [];
 
-    await readBriefStream(streamOf([JSON.stringify({ error: "AI provider failed.", status: 502 })]), (event) =>
+    await readBriefStream(streamOf([`${JSON.stringify({ error: "AI provider failed.", status: 502 })}\n`]), (event) =>
       events.push(event),
     );
 
     assert.deepEqual(events, [{ error: "AI provider failed.", status: 502 }]);
+  });
+
+  it("does not read a last line the connection cut off as an event, even when it parses", async () => {
+    const events: unknown[] = [];
+
+    await assert.rejects(
+      readBriefStream(streamOf([JSON.stringify({ insight: { id: "i1" } })]), (event) => events.push(event)),
+      /ended before the brief did/,
+    );
+    await assert.rejects(
+      readBriefStream(streamOf(['{"insight":{"id":']), (event) => events.push(event)),
+      /ended before the brief did/,
+    );
+    assert.deepEqual(events, []);
+  });
+
+  it("stops at the brief, so a connection dropped after it is not an error", async () => {
+    const encoder = new TextEncoder();
+    const events: unknown[] = [];
+    let pulls = 0;
+    // The first pull sends the brief; any read after it fails, as a reset
+    // connection would.
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulls += 1;
+
+        if (pulls === 1) {
+          controller.enqueue(encoder.encode(`${JSON.stringify({ insight: { id: "i1" } })}\n`));
+        } else {
+          controller.error(new Error("connection reset"));
+        }
+      },
+    });
+
+    await readBriefStream(body, (event) => events.push(event));
+
+    assert.deepEqual(events, [{ insight: { id: "i1" } }]);
   });
 });

@@ -25,6 +25,8 @@ let recorded: Recorded[] = [];
 let answer: { status: number; body: unknown; headers?: Record<string, string> } = { status: 200, body: {} };
 // How many pieces a streamed answer's content is cut into.
 let pieces = 6;
+// Whether a streamed answer leaves out the event that says how it finished.
+let omitFinish = false;
 
 function readBody(request: IncomingMessage) {
   return new Promise<string>((resolve) => {
@@ -119,7 +121,9 @@ before(async () => {
     for (let at = 0; at < content.length; at += size) {
       response.write(`data: ${JSON.stringify(chunk({ content: content.slice(at, at + size) }))}\n\n`);
     }
-    response.write(`data: ${JSON.stringify(chunk({}, full.choices[0].finish_reason))}\n\n`);
+    if (!omitFinish) {
+      response.write(`data: ${JSON.stringify(chunk({}, full.choices[0].finish_reason))}\n\n`);
+    }
     response.write(`data: ${JSON.stringify({ ...chunk({}), choices: [], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } })}\n\n`);
     response.end("data: [DONE]\n\n");
   });
@@ -132,6 +136,7 @@ after(() => new Promise<void>((resolve) => server.close(() => resolve())));
 afterEach(() => {
   recorded = [];
   pieces = 6;
+  omitFinish = false;
   delete process.env.OPENAI_API_KEY;
   delete process.env.OPENAI_BASE_URL;
   delete process.env.OPENAI_MODEL;
@@ -353,6 +358,39 @@ describe("the AI ops brief provider call", () => {
         assert.match(draft.suggestedNextAction, /non-SMS channel/);
       }
     }
+  });
+
+  it("refuses a stream that ends without saying how it finished, even when the JSON is whole", async () => {
+    configure();
+    omitFinish = true;
+    answer = { status: 200, body: completion(validBrief) };
+
+    await assert.rejects(generateAiOpsBrief(input()), /ended before it finished/);
+  });
+
+  it("keeps the first three risk reasons when the provider returns more", async () => {
+    // Gemini does not enforce maxItems; four reasons is a valid answer from it.
+    configure();
+    const reasons = ["One.", "Two.", "Three.", "Four."];
+    answer = { status: 200, body: completion({ ...validBrief, riskReasons: reasons }) };
+
+    const brief = await generateAiOpsBrief(input());
+
+    assert.deepEqual(brief.riskReasons, reasons.slice(0, 3));
+  });
+
+  it("does not send the same draft twice when the consent rule hides what changed", async () => {
+    configure();
+    pieces = 60;
+    answer = { status: 200, body: completion(validBrief) };
+    const drafts: string[] = [];
+
+    await generateAiOpsBrief(input(SmsConsentStatus.REVOKED), {
+      onDraft: (draft) => drafts.push(JSON.stringify(draft)),
+    });
+
+    assert.ok(drafts.length > 1);
+    drafts.slice(1).forEach((draft, index) => assert.notEqual(draft, drafts[index], "two drafts in a row are the same"));
   });
 
   it("refuses a brief cut off at the output ceiling, even where the part written parses", async () => {

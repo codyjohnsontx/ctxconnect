@@ -97,9 +97,14 @@ stopped the run at 23 of 60 samples. Details:
   saving is largest. The script resumes them after the daily quota resets
   (`--resume`, in the decision log's Follow-up), and the TOON verdict is updated from
   the full run.
-- `low` thinking changed the risk level on 2 of 7 conversations and escalation on 1;
-  JSON and TOON, which differ only in the input's format, disagree about as often.
-  Reading the side-by-side briefs is what settles whether that is worse.
+- The old and new requests chose a different risk level on 2 of 7 conversations and a
+  different escalation on 1. They differ in thinking, prompt, context, streaming and
+  output ceiling at once, so no single change can be blamed. JSON and TOON, which differ
+  only in the input's format, disagree about as often. Reading the side-by-side briefs
+  is what settles whether that is worse.
+- The new request's replies invented a day or time in 2 of 8 conversations, which the
+  old request's never did. The prompt now forbids offering a day, time, slot, price or
+  availability that no message or task states; the briefs measured here predate it.
 - The compatibility endpoint does not report thinking tokens, so the 2,048-token
   ceiling's margin over `low` thinking is unmeasured; no measured brief was cut off by
   it.

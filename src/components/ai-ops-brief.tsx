@@ -112,6 +112,9 @@ export function AiOpsBrief({
   const [isPending, startTransition] = useTransition();
   // The brief being written, shown as it comes in until the saved one lands.
   const [draft, setDraft] = useState<BriefDraft | null>(null);
+  // Whether More is open. Held here because a draft replaces the brief, More
+  // with it, and the brief that lands after should open the way she left it.
+  const [moreOpen, setMoreOpen] = useState(false);
   // The brief that arrived while this panel was open, if any. Only that one
   // writes itself in; a brief already there when the thread opened is printed.
   const [arrivedId, setArrivedId] = useState<string | null>(null);
@@ -423,7 +426,7 @@ export function AiOpsBrief({
           // The fields grow while it writes; this says they are not finished.
           draft ? (
             <span className="inline-flex items-center gap-1 text-200 text-text-muted">
-              <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+              <Loader2 className="size-3.5 motion-safe:animate-spin" aria-hidden="true" />
               Writing
             </span>
           ) : insight ? (
@@ -514,10 +517,15 @@ export function AiOpsBrief({
             ) : null}
           </div>
 
-          {/* Native disclosure: it opens with the keyboard and a screen reader
-              without any state here, and a brief generated in place keeps
+          {/* Native disclosure, so it opens with the keyboard and a screen
+              reader. Its open state is mirrored into moreOpen because a draft
+              unmounts it, and a brief generated in place should keep
               whichever way she left it. */}
-          <details className="group">
+          <details
+            className="group"
+            open={moreOpen}
+            onToggle={(event) => setMoreOpen(event.currentTarget.open)}
+          >
             <summary className="flex cursor-pointer list-none items-center gap-1 text-200 font-medium text-text-muted hover:text-text [&::-webkit-details-marker]:hidden">
               <ChevronRight className="size-3.5 transition-transform group-open:rotate-90" aria-hidden="true" />
               More

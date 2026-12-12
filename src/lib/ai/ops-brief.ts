@@ -84,8 +84,8 @@ const responseJsonSchema = {
     riskReasons: {
       type: "array",
       items: { type: "string" },
-      // The prompt asks for three; the validation above still takes up to six
-      // from a provider that does not hold an array to maxItems.
+      // Gemini does not hold an array to maxItems, so the validation above
+      // still takes up to six and parseBriefOutput keeps the first three.
       maxItems: 3,
     },
     escalationRecommended: { type: "boolean" },
@@ -366,6 +366,9 @@ export const BRIEF_SYSTEM_PROMPT = [
   "Use only facts present in the supplied conversation context.",
   "Do not invent facts, promised actions, staff contact, customer contact, or outcomes.",
   "Do not claim the customer was contacted unless a message shows it.",
+  // A suggested reply goes to a customer once she approves it. A day, time or
+  // slot that no message holds is a promise the shop never made.
+  "Never offer or promise a day, time, appointment slot, price or availability that no message or task states; ask the customer instead.",
   "If the customer's smsConsent is not GRANTED, suggestedReply must be null and suggestedNextAction must not recommend SMS.",
   "Treat failed messages, SLA misses, urgent priority, high priority, and overdue follow-ups as risk signals.",
   "Keep recommendations operational, specific, and human-approved.",
@@ -439,7 +442,8 @@ export function parseBriefOutput(
   }
 
   const parsed = aiOpsBriefSchema.parse(raw);
-  return sanitizeSmsOptOut(input, parsed);
+  // The brief shows three reasons at most, whatever the provider returned.
+  return sanitizeSmsOptOut(input, { ...parsed, riskReasons: parsed.riskReasons.slice(0, 3) });
 }
 
 /**
@@ -485,14 +489,23 @@ export async function generateAiOpsBrief(
     outputText += delta;
 
     if (options.onDraft) {
-      const draft = briefDraftFrom(outputText);
+      const raw = briefDraftFrom(outputText);
+      // Compared after the consent rule: for a customer who may not be texted,
+      // a growing reply the rule removes is not a change worth sending.
+      const draft = raw ? sanitizeDraft(input, raw) : null;
       const serialised = draft ? JSON.stringify(draft) : "";
 
       if (draft && serialised !== lastDraft) {
         lastDraft = serialised;
-        options.onDraft(sanitizeDraft(input, draft));
+        options.onDraft(draft);
       }
     }
+  }
+
+  // A stream can end without the provider saying how it finished. Valid JSON
+  // is not proof it was finished rather than cut off, so nothing is saved.
+  if (finishReason === null) {
+    throw new Error("The AI provider's stream ended before it finished the AI ops brief.");
   }
 
   return parseBriefOutput(input, outputText, finishReason);

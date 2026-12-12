@@ -55,7 +55,8 @@ schema's longest legal brief is about a thousand tokens, which leaves room for `
 thinking and no more, so the ceiling is sent only where thinking is set `low`, which is
 a Gemini model. Any other model keeps its own thinking default and gets no ceiling: a
 reasoning model at its default can spend more than 2,048 tokens before it writes a
-word. Risk reasons go from six to three.
+word. Risk reasons go from six to three. The schema asks for three, and because Gemini
+does not enforce `maxItems`, the parser keeps the first three of whatever arrives.
 
 Streaming and strict JSON do combine on this provider, so neither gives way. What is
 streamed is a draft: the panel shows it under a "Writing" marker with no buttons.
@@ -111,7 +112,7 @@ To reproduce:
 pnpm brief:bench sizes                      # offline, no key
 OPENAI_API_KEY=... OPENAI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/ \
   OPENAI_MODEL=gemini-3.8-flash pnpm brief:bench run --variants baseline,json,toon
-pnpm brief:bench report --in content/feature-assets/brief-latency/results-<date>.json
+pnpm brief:bench report --in content/feature-assets/brief-latency/results-2026-12-11-gemini-3.6-flash.json
 ```
 
 ## Results
@@ -182,10 +183,13 @@ What the numbers say:
   nothing for 4 to 9 seconds.
 - **Where the time went.** Input tokens fell 23% (3,925 to 3,037 over the 7), but the
   answer was not shorter: 203 output tokens against 177, 69 words against 66. The word
-  budgets did not shorten briefs that were already within them. That leaves thinking
-  as the lever behind the faster full brief, together with streaming, which moves the
-  first words. The compatibility endpoint does not report thinking tokens, so this is
-  inferred rather than counted.
+  budgets did not shorten briefs that were already within them. The `json` arm changes
+  thinking, context size, prompt, streaming and the output ceiling together, so these
+  numbers measure their combined effect, not any one lever's share. Streaming is what
+  moves the first words. Lower thinking is the likeliest reason the full brief is
+  faster, since the answer did not get shorter, but no arm isolates it and the
+  compatibility endpoint does not report thinking tokens: that part is inferred, not
+  measured.
 - **TOON, provisional.** On the 8 conversations, TOON sent 3,550 input tokens against JSON's 3,514,
   and was slower at the median on both clocks. Its 7-18% character saving on these
   short threads did not survive tokenisation: TOON quotes every timestamp because it
@@ -200,7 +204,18 @@ What the numbers say:
   about as often as before and after do. For the customer without SMS consent, the model left the reply
   out on its own in all 3 arms, before the app's guard. Read the briefs side by side
   before calling any of the risk-level differences better or worse; the counts say only
-  that they differ.
+  that the two request variants differ, not which change caused it.
+- **Invented times, a regression.** Two of the 8 `json` replies promise something no
+  message or task holds: Kelsey is offered "Tuesday or Wednesday morning" for a first
+  service, and Ruben is told the cold-start test is "tomorrow morning". The `toon` reply
+  to Kelsey invents "Tuesday at 10:00 AM or Thursday at 2:00 PM". None of the 7
+  `baseline` replies does this; the baseline asked Kelsey which days suit her. The
+  prompt already forbade invented facts and promised actions. After this run it gained
+  an explicit rule against offering a day, time, slot, price or availability that no
+  message or task states, so the briefs recorded here predate that rule. A reply is a
+  suggestion the advisor approves before anything is sent, and free text cannot be
+  checked for this by code, so the prompt rule is the enforcement; the follow-up run
+  will show whether it holds.
 
 ### Follow-up
 
