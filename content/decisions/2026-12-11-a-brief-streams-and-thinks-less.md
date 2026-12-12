@@ -22,7 +22,9 @@ stream, send a smaller context, cap the output. They also asked for a test of TO
 against JSON as the input format. The reply stays JSON, because the strict schema is
 what guarantees the brief's fields.
 
-The model is `gemini-3.8-flash`, reached through Gemini's OpenAI-compatible endpoint.
+The demo ran `gemini-3.8-flash` when this work began and has since moved to
+`gemini-3.6-flash` ([demo cap decision](./2026-12-11-demo-ai-capped-per-pacific-day.md)),
+both reached through Gemini's OpenAI-compatible endpoint.
 Three facts from Gemini's docs shaped the choices (checked 2026-12-11):
 
 - `gemini-3.8-flash` thinks at `medium` by default and accepts `low`, `medium` and
@@ -112,7 +114,7 @@ To reproduce:
 ```bash
 pnpm brief:bench sizes                      # offline, no key
 OPENAI_API_KEY=... OPENAI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/ \
-  OPENAI_MODEL=gemini-3.8-flash pnpm brief:bench run --variants baseline,json,toon
+  OPENAI_MODEL=gemini-3.6-flash pnpm brief:bench run --variants baseline,json,toon
 pnpm brief:bench report --in content/feature-assets/brief-latency/results-2026-12-11-gemini-3.6-flash.json
 ```
 
@@ -140,12 +142,14 @@ These are characters, not tokens; the live run reports the provider's token coun
 
 ### Latency, tokens and quality, live (2026-12-11, 23:48-23:51 UTC)
 
-Measured on `gemini-3.6-flash`, not the demo's `gemini-3.8-flash`. On this key 3.8
-queued every call for 43-75 seconds before its first token, whatever the request was,
-so a run on it would have measured that queue rather than the levers (see
-[the finding](./2026-12-11-gemini-3-8-flash-queued-on-the-free-tier.md)). The demo's
-configured model is unchanged; whether to move it is a separate decision for the
-owner. On 3.6 the new request asks for `low` thinking, the same as it does on 3.8.
+Measured on `gemini-3.6-flash`. The run was planned on `gemini-3.8-flash`, the demo's
+model at the time, but on this key 3.8 queued every call for 43-75 seconds before its
+first token, whatever the request was, so a run on it would have measured that queue
+rather than the levers (see
+[the finding](./2026-12-11-gemini-3-8-flash-queued-on-the-free-tier.md)). The demo has
+since moved to 3.6 ([demo cap decision](./2026-12-11-demo-ai-capped-per-pacific-day.md)),
+so these are the demo's model's numbers. On 3.6 the new request asks for `low`
+thinking, the same as it does on 3.8.
 
 The free tier allows 20 requests per day per project per model
 (`GenerateRequestsPerDayPerProjectPerModel-FreeTier = 20`). The run stopped at that
@@ -221,8 +225,9 @@ What the numbers say:
 ### The prompt rule, rechecked (2026-12-12, 01:18-01:23 UTC)
 
 The two conversations whose replies invented a time were run again with the rule in
-place: the `json` request, three times each, on `gemini-3.8-flash`, the demo's model
-(3.6's daily quota was spent). Raw samples:
+place: the `json` request, three times each, on `gemini-3.8-flash`, because 3.6's daily
+quota was spent. The demo now runs 3.6, so the rule has not yet been rechecked on the
+demo's model. Raw samples:
 `prompt-rule-check-2026-12-12-gemini-3.8-flash-run1.json` to `-run3.json` in
 [`content/feature-assets/brief-latency/`](../feature-assets/brief-latency/).
 
@@ -289,8 +294,8 @@ two ends of the call. Each lever is small and needs no new dependency or service
 
 ## Feature Notes
 
-The panel used to show nothing for 4 to 9 seconds. Measured on `gemini-3.6-flash`
-(not the demo's `gemini-3.8-flash`) over 7 seeded conversations, it now shows the
+The panel used to show nothing for 4 to 9 seconds. Measured on `gemini-3.6-flash`,
+the demo's model, over 7 seeded conversations, it now shows the
 summary's first words in about a second (median 1.0 s, 1.4 s at worst) and the whole
 brief at a median of 1.7 seconds (2.6 s at worst). Streaming moved the first clock.
 Thinking less is the likely lever behind the second, inferred rather than counted,

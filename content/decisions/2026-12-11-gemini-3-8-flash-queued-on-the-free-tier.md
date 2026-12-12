@@ -6,14 +6,14 @@
 
 ## Status
 
-Accepted for the benchmark. The demo's own model is not changed here; that choice goes
-to the owner.
+Accepted for the benchmark. The demo has since moved to 3.6 as well, in the
+[demo cap decision](./2026-12-11-demo-ai-capped-per-pacific-day.md).
 
 ## Context
 
 The brief latency benchmark
 ([decision](./2026-12-11-a-brief-streams-and-thinks-less.md)) was planned on
-`gemini-3.8-flash`, the model the demo is configured with. The key used was a separate
+`gemini-3.8-flash`, the model the demo ran at the time. The key used was a separate
 free-tier key in its own project, not the demo's. On that key, every 3.8 call waited
 tens of seconds before its first token, including a one-word answer to a six-token
 prompt. That wait is in the provider, not in our request:
@@ -60,14 +60,12 @@ by 30 seconds between the same one-word prompt on its two endpoints, which no
 
 ## Tradeoffs
 
-- The latency numbers belong to 3.6, not to the model the demo runs. 3.6 accepts the
-  same `low` thinking level the new request sends to 3.8, so the levers are the same
-  levers. Their absolute times on 3.8 are not measured.
+- The latency numbers belong to 3.6, which the demo now runs, not to 3.8. 3.6 accepts
+  the same `low` thinking level the new request sends to 3.8, so the levers are the
+  same levers. Their absolute times on 3.8 are not measured.
 - Whether 3.8 queues like this on the demo's own key, at other times of day, or on a
   paid tier was not tested. The owner saw 8-10 seconds in the live demo, much less than
   this, so the queue may belong to this key, this hour, or both.
-- Moving the demo to 3.6 would buy back the queue, if the demo sees it too. That is a
-  product and cost choice for the owner, and nothing here makes it.
 
 ## Feature Notes
 

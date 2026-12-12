@@ -1,5 +1,5 @@
 {
-  "note": "Provisional. These 23 samples predate the appointment-time rule added to the system prompt in df34133 and carry no requestHash, so brief:bench run --resume refuses this file. The full run starts again on a new --out with the current prompt.",
+  "note": "Provisional. These 23 samples predate the appointment-time rule in BRIEF_SYSTEM_PROMPT (\"Never offer or promise a day, time, appointment slot...\") and carry no requestHash, so brief:bench run --resume refuses this file. The full run starts again on a new --out with the current prompt.",
   "model": "gemini-3.6-flash",
   "baseUrl": "https://generativelanguage.googleapis.com/v1beta/openai/",
   "fixtureNow": "2026-12-11T23:10:42.922Z",

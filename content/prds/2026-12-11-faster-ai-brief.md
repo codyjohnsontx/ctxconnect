@@ -84,8 +84,8 @@ time to first words fell from 5.5 s to 1.0 s and to the full brief from 5.5 s to
 On the 8 conversations run so far, TOON sent no fewer tokens than compact JSON, so it is
 not kept for now; that verdict is provisional until all 20, the long threads among
 them, have run on the current prompt, and production stays on JSON. The word budgets did not
-shorten the briefs. These were measured on `gemini-3.6-flash`, not the demo's
-`gemini-3.8-flash`, because 3.8 queued every
+shorten the briefs. These were measured on `gemini-3.6-flash`, which the demo
+now runs; the plan was the demo's earlier `gemini-3.8-flash`, but 3.8 queued every
 call for 43-75 s on the benchmark's key. The free tier's limit of 20 requests a day
 stopped the run at 23 of 60 samples. Details:
 [decision](../decisions/2026-12-11-a-brief-streams-and-thinks-less.md) and
@@ -112,7 +112,6 @@ stopped the run at 23 of 60 samples. Details:
 - The compatibility endpoint does not report thinking tokens, so the 2,048-token
   ceiling's margin over `low` thinking is unmeasured; no measured brief was cut off by
   it.
-- Whether the demo should leave `gemini-3.8-flash` is the owner's call, not this PRD's.
 
 ## Feature Notes
 
