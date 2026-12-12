@@ -4,7 +4,12 @@ import { hash } from "bcryptjs";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { maxBriefsPerPass, runAmbientBriefPass } from "@/lib/ai/ambient-pass";
-import { remainingDemoBriefQuota } from "@/lib/ai/demo-cap";
+import {
+  DEMO_DAILY_CAP_MESSAGE,
+  recordDemoAiCall,
+  remainingDemoAiCallsToday,
+  remainingDemoBriefQuota,
+} from "@/lib/ai/demo-cap";
 import { prisma } from "@/lib/prisma";
 import {
   ConversationStatus,
@@ -1554,17 +1559,27 @@ export async function runAiBriefPass(): Promise<string> {
   const user = await requireUser();
 
   let maxBriefs: number | undefined;
+  let beforeBrief: ((conversationId: string) => Promise<void>) | undefined;
 
   if (user.isDemo) {
+    // The day's allowance first: once it is spent, waiting an hour changes
+    // nothing, so the visitor is told when new briefs actually resume.
+    const daily = await remainingDemoAiCallsToday();
+
+    if (daily.remaining <= 0) {
+      return DEMO_DAILY_CAP_MESSAGE;
+    }
+
     const { remaining } = await remainingDemoBriefQuota(user.id);
 
     if (remaining <= 0) {
       return "Demo limit reached: the shared demo writes a few new briefs an hour. Try again later.";
     }
 
-    // Both bounds apply: the per-run ceiling still holds for the demo account,
-    // the hourly quota only tightens it further.
-    maxBriefs = Math.min(remaining, maxBriefsPerPass());
+    // Every bound applies: the per-run ceiling still holds for the demo account,
+    // and the hourly and daily allowances only tighten it further.
+    maxBriefs = Math.min(remaining, daily.remaining, maxBriefsPerPass());
+    beforeBrief = (conversationId) => recordDemoAiCall({ source: "run_pass", userId: user.id, conversationId });
   }
 
   // Scoped to what this user can see: an advisor's button should not spend
@@ -1573,6 +1588,7 @@ export async function runAiBriefPass(): Promise<string> {
     userId: user.id,
     maxBriefs,
     scope: scopedConversationWhere(user),
+    beforeBrief,
   });
 
   revalidatePath("/inbox");

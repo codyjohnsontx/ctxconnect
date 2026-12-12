@@ -287,7 +287,11 @@ export async function generateAiOpsBrief(input: AiOpsBriefInput): Promise<AiOpsB
     throw new Error("OPENAI_API_KEY is required to generate an AI ops brief.");
   }
 
-  const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY, baseURL: getAiOpsBriefBaseUrl() });
+  const client = new OpenAI({
+    apiKey: process.env.OPENAI_API_KEY,
+    baseURL: getAiOpsBriefBaseUrl(),
+    maxRetries: process.env.DEMO_USER_EMAIL ? 0 : undefined,
+  });
   const model = getAiOpsBriefModel();
 
   // Chat completions rather than the Responses API, because it is the format

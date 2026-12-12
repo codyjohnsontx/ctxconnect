@@ -16,7 +16,7 @@ type Recorded = { path: string; authorization: string | undefined; body: Record<
 let server: Server;
 let baseUrl: string;
 let recorded: Recorded[] = [];
-let answer: { status: number; body: unknown } = { status: 200, body: {} };
+let answer: { status: number; body: unknown; headers?: Record<string, string> } = { status: 200, body: {} };
 
 function readBody(request: IncomingMessage) {
   return new Promise<string>((resolve) => {
@@ -86,7 +86,7 @@ before(async () => {
       authorization: request.headers.authorization,
       body: JSON.parse(await readBody(request)) as Record<string, unknown>,
     });
-    response.writeHead(answer.status, { "Content-Type": "application/json" });
+    response.writeHead(answer.status, { "Content-Type": "application/json", ...answer.headers });
     response.end(JSON.stringify(answer.body));
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -100,6 +100,7 @@ afterEach(() => {
   delete process.env.OPENAI_API_KEY;
   delete process.env.OPENAI_BASE_URL;
   delete process.env.OPENAI_MODEL;
+  delete process.env.DEMO_USER_EMAIL;
 });
 
 function configure() {
@@ -198,6 +199,35 @@ describe("the AI ops brief provider call", () => {
     answer = { status: 400, body: { error: { message: "Invalid JSON payload", code: 400 } } };
 
     await assert.rejects(generateAiOpsBrief(input()));
+  });
+
+  // The demo's daily allowance is filed once per brief, and Gemini's free tier
+  // counts every request it receives, so a retried brief would spend calls the
+  // ledger never sees. A 500 is one the SDK retries by default; the header
+  // only shortens the SDK's wait between attempts.
+  const retryableFailure = {
+    status: 500,
+    body: { error: { message: "Internal error", code: 500 } },
+    headers: { "retry-after-ms": "1" },
+  };
+
+  it("sends a demo deployment's brief to the provider exactly once, even when it fails", async () => {
+    configure();
+    process.env.DEMO_USER_EMAIL = "service@ctxchat.local";
+    answer = retryableFailure;
+
+    await assert.rejects(generateAiOpsBrief(input()));
+
+    assert.equal(recorded.length, 1);
+  });
+
+  it("still retries a failed brief outside a demo deployment", async () => {
+    configure();
+    answer = retryableFailure;
+
+    await assert.rejects(generateAiOpsBrief(input()));
+
+    assert.ok(recorded.length > 1, `expected a retry, saw ${recorded.length} request(s)`);
   });
 
   it("refuses to call anything without a key", async () => {

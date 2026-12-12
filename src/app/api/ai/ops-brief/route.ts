@@ -2,7 +2,13 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { ProductEventType } from "@/generated/prisma/client";
 import { generateAndSaveBrief } from "@/lib/ai/brief-runner";
-import { remainingDemoBriefQuota, storedBriefToServe } from "@/lib/ai/demo-cap";
+import {
+  DEMO_DAILY_CAP_MESSAGE,
+  recordDemoAiCall,
+  remainingDemoAiCallsToday,
+  remainingDemoBriefQuota,
+  storedBriefToServe,
+} from "@/lib/ai/demo-cap";
 import { prisma } from "@/lib/prisma";
 import { requireConversationAccess } from "@/lib/permissions";
 import { conversationAccessErrorResponse } from "@/lib/route-errors";
@@ -53,6 +59,23 @@ export async function POST(request: Request) {
       return NextResponse.json({ insight: storedBrief, current: true });
     }
 
+    // The day's allowance first: once it is spent, waiting an hour changes
+    // nothing, so the visitor is told when new briefs actually resume.
+    const daily = await remainingDemoAiCallsToday();
+
+    if (daily.remaining <= 0) {
+      await prisma.productEvent.create({
+        data: {
+          type: ProductEventType.AI_INSIGHT_FAILED,
+          userId: user.id,
+          conversationId: parsed.data.conversationId,
+          metadata: { source: "inbox", reason: "demo_daily_cap", limit: daily.limit },
+        },
+      });
+
+      return NextResponse.json({ error: DEMO_DAILY_CAP_MESSAGE, reason: "demo_daily_cap" }, { status: 429 });
+    }
+
     const { limit, remaining } = await remainingDemoBriefQuota(user.id);
 
     if (remaining <= 0) {
@@ -74,6 +97,8 @@ export async function POST(request: Request) {
         { status: 429 },
       );
     }
+
+    await recordDemoAiCall({ source: "inbox", userId: user.id, conversationId: parsed.data.conversationId });
   }
 
   const result = await generateAndSaveBrief({
