@@ -6,8 +6,9 @@
 
 ## Status
 
-Accepted for the four speed levers. TOON is Proposed: production stays on JSON until
-the live run below says otherwise.
+Accepted for the four speed levers. TOON is Rejected on the evidence so far: it sent
+no fewer tokens than compact JSON on the threads measured. The longest threads are still
+to be measured (see Follow-up), and production stays on JSON.
 
 ## Context
 
@@ -131,15 +132,90 @@ prompt's word budgets add about a thousand characters to the system message. Tha
 puts the whole request at 15.3% below baseline for `json` and 25.2% for `toon`.
 These are characters, not tokens; the live run reports the provider's token counts.
 
-### Latency, tokens and quality, live
+### Latency, tokens and quality, live (2026-12-11, 23:48-23:51 UTC)
 
-Pending. No Gemini key was available on 2026-12-11, so the live run (60 calls: 20
-conversations, three arms) has not been made. The code path was checked end to end
-against a local stand-in for the provider: the route streams 28 events for one brief,
-the panel fills in field by field under "Writing" and then swaps in the saved brief,
-an opted-out customer's drafts never carry a reply, and a provider failure after the
-stream began shows the same error as before. The results go here, with the raw
-samples beside the fixture, when the run is made.
+Measured on `gemini-3.6-flash`, not the demo's `gemini-3.8-flash`. On this key 3.8
+queued every call for 43-75 seconds before its first token, whatever the request was,
+so a run on it would have measured that queue rather than the levers (see
+[the finding](./2026-12-11-gemini-3-8-flash-queued-on-the-free-tier.md)). The demo's
+configured model is unchanged; whether to move it is a separate decision for the
+owner. On 3.6 the new request asks for `low` thinking, the same as it does on 3.8.
+
+The free tier allows 20 requests per day per project per model
+(`GenerateRequestsPerDayPerProjectPerModel-FreeTier = 20`). The run stopped at that
+limit after 23 of its 60 calls: all three arms on the first 7 conversations, plus
+`json` and `toon` on the 8th, all from the demo seed. The 7 longer hand-written threads,
+and 5 seeded ones, are still to run. Raw samples, one per call:
+[`results-2026-12-11-gemini-3.6-flash.json`](../feature-assets/brief-latency/results-2026-12-11-gemini-3.6-flash.json).
+Summary as the script printed it:
+[`.summary.md`](../feature-assets/brief-latency/results-2026-12-11-gemini-3.6-flash.summary.md).
+Every brief side by side:
+[`.briefs.md`](../feature-assets/brief-latency/results-2026-12-11-gemini-3.6-flash.briefs.md).
+
+| Arm | OK | First words p50 / p90 | Full brief p50 / p90 | Input tokens (mean) | Output tokens (mean) | Brief words (mean) |
+|---|---|---|---|---|---|---|
+| baseline | 7/7 | 5,505 / 8,923 ms | 5,505 / 8,923 ms | 561 | 177 | 66 |
+| json | 8/8 | 1,041 / 1,416 ms | 1,782 / 2,443 ms | 439 | 211 | 72 |
+| toon | 8/8 | 1,087 / 1,562 ms | 1,896 / 2,727 ms | 444 | 216 | 70 |
+
+Per conversation:
+
+| Conversation | Before: full brief | After, JSON: first words / full | After, TOON: first words / full | Input tokens before / JSON / TOON |
+|---|---|---|---|---|
+| seed-ro-48219-service-update | 8.8 s | 1.3 s / 2.6 s | 1.1 s / 2.5 s | 793 / 580 / 566 |
+| seed-accessory-availability | 9.0 s | 1.1 s / 1.7 s | 1.1 s / 1.8 s | 594 / 448 / 448 |
+| seed-test-ride-request | 5.5 s | 1.0 s / 1.8 s | 1.1 s / 1.9 s | 431 / 352 / 369 |
+| seed-financing-question | 5.4 s | 0.8 s / 1.6 s | 0.8 s / 1.5 s | 599 / 454 / 452 |
+| seed-trade-in-follow-up | 4.9 s | 0.9 s / 1.7 s | 0.9 s / 1.6 s | 439 / 360 / 377 |
+| seed-first-service-scheduling | 4.2 s | 0.7 s / 1.4 s | 0.8 s / 1.5 s | 442 / 363 / 379 |
+| seed-ro-48244-repeat-repair | 5.8 s | 1.4 s / 2.2 s | 1.2 s / 2.1 s | 627 / 480 / 482 |
+| seed-ro-48261-intermittent-stall | not run | 1.5 s / 2.4 s | 2.4 s / 3.2 s | - / 477 / 477 |
+
+What the numbers say:
+
+- **Before and after.** Over the 7 conversations measured in both arms, the median
+  conversation reached its first words 5.7 times sooner and its full brief 3.0 times
+  sooner. The first words now arrive in about a second, where the panel used to show
+  nothing for 4 to 9 seconds.
+- **Where the time went.** Input tokens fell 23% (3,925 to 3,037 over the 7), but the
+  answer was not shorter: 203 output tokens against 177, 72 words against 66. The word
+  budgets did not shorten briefs that were already within them. That leaves thinking
+  as the lever behind the faster full brief, together with streaming, which moves the
+  first words. The compatibility endpoint does not report thinking tokens, so this is
+  inferred rather than counted. The `json-default-thinking` arm, which would separate
+  the thinking lever on its own, has not run yet.
+- **TOON.** On the 8 conversations, TOON sent 3,550 input tokens against JSON's 3,514,
+  and was slower at the median on both clocks. Its 7-18% character saving on these
+  short threads did not survive tokenisation: TOON quotes every timestamp because it
+  contains a colon, and most message bodies because they contain a comma. Whether its
+  larger saving on long threads (24% of characters on the hand-written set) turns into
+  tokens is the open part, in Follow-up.
+- **Quality.** The before and after briefs agree on department, whether to offer a
+  reply, and whether to offer a follow-up in 7 of 7 pairs. They agree on risk level in
+  5 of 7 and on escalation in 6 of 7. JSON and TOON agree on risk level in 6 of 8 and
+  escalation in 7 of 8: two requests that differ only in the input's format disagree
+  about as often as before and after do. For the customer without SMS consent, the model left the reply
+  out on its own in all 3 arms, before the app's guard. Read the briefs side by side
+  before calling any of the risk-level differences better or worse; the counts say only
+  that they differ.
+
+### Follow-up
+
+37 samples are left: `baseline`, `json` and `toon` on the 12 conversations not yet run,
+including all 7 hand-written long threads, plus `baseline` on
+seed-ro-48261-intermittent-stall. The script now keeps the samples that succeeded and
+runs only what is missing, so the run can be finished over two more days of free-tier
+quota (it resets at about 08:00 UTC):
+
+```bash
+OPENAI_API_KEY=... OPENAI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/ \
+  OPENAI_MODEL=gemini-3.6-flash pnpm brief:bench run --variants baseline,json,toon --resume \
+  --out content/feature-assets/brief-latency/results-2026-12-11-gemini-3.6-flash.json
+```
+
+It stops at the first 429 and keeps what it has, and it makes no retries of its own: a
+retry the SDK made silently inside one smoke-test call is what turned that call into
+106 seconds. The `json-default-thinking` arm (20 calls) can follow the same way.
 
 ## Reasoning
 
@@ -164,7 +240,9 @@ two ends of the call. Each lever is small and needs no new dependency or service
 
 ## Feature Notes
 
-Four levers, each measured on its own clock: thinking and context size move the time
-to full brief, and streaming moves the time to first words. The TOON test is set up
-so it can lose: it ships only if the provider's token counts and latency beat compact
-JSON without changing the brief's decisions.
+The panel used to show nothing for 4 to 9 seconds. Measured on 7 seeded conversations,
+it now shows the summary's first words in about a second and the whole brief in under
+two. Streaming moved the first clock, and thinking less moved the second. Two of the
+ideas lost on the evidence. The word budgets did not shorten briefs that were already
+short. TOON, despite a 20% character saving, sent no fewer tokens than compact JSON on
+the threads measured. Production stays on JSON.

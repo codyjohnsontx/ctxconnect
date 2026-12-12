@@ -315,8 +315,18 @@ async function run() {
   const out = path.resolve(flag("out", path.join(ASSETS, `results-${new Date().toISOString().slice(0, 10)}.json`)));
   const fixture = await loadFixture();
   const now = new Date(fixture.now);
-  const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY, baseURL: getAiOpsBriefBaseUrl() });
-  const samples: Sample[] = [];
+  // No retries: a retry the SDK makes on its own is a second paid call hidden
+  // inside one sample's timing, and on a 429 it only spends more of the quota.
+  const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY, baseURL: getAiOpsBriefBaseUrl(), maxRetries: 0 });
+  // --resume keeps every sample that succeeded in --out and runs only the rest,
+  // so a run a quota stopped finishes later without paying twice.
+  const previous: Sample[] = process.argv.includes("--resume")
+    ? await readFile(out, "utf8")
+        .then((text) => (JSON.parse(text) as { samples: Sample[] }).samples.filter((sample) => sample.ok))
+        .catch(() => [])
+    : [];
+  const samples: Sample[] = [...previous];
+  const done = new Set(previous.map((sample) => `${sample.key}/${sample.variant}`));
   const conversations = fixture.conversations.slice(0, limit);
 
   for (const [index, { key, input }] of conversations.entries()) {
@@ -325,6 +335,10 @@ async function run() {
     const order = variants.map((_, at) => variants[(at + index) % variants.length]);
 
     for (const [position, variant] of order.entries()) {
+      if (done.has(`${key}/${variant}`)) {
+        continue;
+      }
+
       const startedAt = new Date().toISOString();
       let sample: Sample;
 
@@ -377,6 +391,17 @@ async function run() {
       }
 
       samples.push(sample);
+
+      if (sample.error?.startsWith("429")) {
+        // The free tier's quota is spent; every call after this would be refused too.
+        samples.pop();
+        await writeFile(
+          out,
+          `${JSON.stringify({ model: process.env.OPENAI_MODEL, baseUrl: getAiOpsBriefBaseUrl(), fixtureNow: fixture.now, gapMs, variants, samples }, null, 2)}\n`,
+        );
+        throw new Error(`Rate limited at ${key} ${variant}; ${samples.length} samples kept. Run again with --resume once the quota resets.`);
+      }
+
       console.log(
         `${key} ${variant}: ${sample.ok ? "ok" : `failed (${sample.error})`} first words ${Math.round(sample.firstWordsMs ?? 0)}ms, total ${Math.round(sample.totalMs)}ms, ${sample.promptTokens ?? "?"} in / ${sample.completionTokens ?? "?"} out`,
       );

@@ -2,7 +2,7 @@
 
 ## Status
 
-In Progress
+Built
 
 ## Date
 
@@ -72,13 +72,27 @@ than it did, without the brief getting worse.
 - Given the TOON vs JSON run, then TOON ships only if it is faster or cheaper without
   changing the brief's decisions.
 
+## Outcome (measured 2026-12-11)
+
+On `gemini-3.6-flash`, over the 7 seeded conversations measured both ways, the median
+time to first words fell from 5.5 s to 1.0 s and to the full brief from 5.5 s to 1.8 s.
+TOON sent no fewer tokens than compact JSON and is not kept. The word budgets did not
+shorten the briefs. The benchmark ran on 3.6 because `gemini-3.8-flash` queued every
+call for 43-75 s on the benchmark's key. The free tier's limit of 20 requests a day
+stopped the run at 23 of 60 samples. Details:
+[decision](../decisions/2026-12-11-a-brief-streams-and-thinks-less.md) and
+[3.8 finding](../decisions/2026-12-11-gemini-3-8-flash-queued-on-the-free-tier.md).
+
 ## Risks / Open Questions
 
-- Live numbers wait on a Gemini key; the code is verified against a stand-in provider.
-- `low` thinking could make the brief worse. The benchmark compares the decisions the
-  brief makes (risk, department, escalation, reply, follow-up) before and after.
-- Gemini counts thinking against the output ceiling, so a ceiling set too low would
-  cut briefs off. The benchmark records thinking tokens to check the 2,048 margin.
+- 37 samples remain, including every long hand-written thread, where TOON's character
+  saving is largest. The script resumes them after the daily quota resets.
+- `low` thinking changed the risk level on 2 of 7 conversations and escalation on 1;
+  JSON and TOON, which differ only in the input's format, disagree about as often.
+  Reading the side-by-side briefs is what settles whether that is worse.
+- The compatibility endpoint does not report thinking tokens, so the 2,048-token
+  ceiling's margin is unmeasured; no measured brief was cut off by it.
+- Whether the demo should leave `gemini-3.8-flash` is the owner's call, not this PRD's.
 
 ## Feature Notes
 
