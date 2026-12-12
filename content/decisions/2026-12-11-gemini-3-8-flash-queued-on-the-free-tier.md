@@ -33,7 +33,7 @@ cut off at the script's 60-second timeout, then a retry. The script no longer re
 
 Six more 3.8 calls on 2026-12-12 between 01:18 and 01:23 UTC (the prompt-rule recheck
 in the [brief decision](./2026-12-11-a-brief-streams-and-thinks-less.md)) waited 25.9
-to 40.9 seconds for their first words, with the full brief 1.1 to 2.1 seconds after
+to 40.9 seconds for their first words, with the full brief 1.0 to 2.1 seconds after
 that. The queue was still there under two hours later; the generation itself was quick.
 
 Every response that reported a tier said `standard`. The three bench calls are kept as
