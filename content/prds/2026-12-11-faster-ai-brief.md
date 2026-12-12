@@ -75,7 +75,7 @@ than it did, without the brief getting worse.
 ## Outcome (measured 2026-12-11)
 
 On `gemini-3.6-flash`, over the 7 seeded conversations measured both ways, the median
-time to first words fell from 5.5 s to 1.0 s and to the full brief from 5.5 s to 1.8 s.
+time to first words fell from 5.5 s to 1.0 s and to the full brief from 5.5 s to 1.7 s.
 TOON sent no fewer tokens than compact JSON and is not kept. The word budgets did not
 shorten the briefs. The benchmark ran on 3.6 because `gemini-3.8-flash` queued every
 call for 43-75 s on the benchmark's key. The free tier's limit of 20 requests a day
