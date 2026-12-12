@@ -74,16 +74,16 @@ than it did, without the brief getting worse.
   rest in Risks / Open Questions.
 - Given the TOON vs JSON run, then TOON ships only if it is faster or cheaper without
   changing the brief's decisions. Partially met: on 8 of 20 conversations it was
-  neither, so it is not kept for now; the verdict is provisional until the other 12
-  have run.
+  neither, so it is not kept for now; the verdict is provisional until all 20 have run
+  on the current prompt.
 
 ## Outcome (measured 2026-12-11)
 
 On `gemini-3.6-flash`, over the 7 seeded conversations measured both ways, the median
 time to first words fell from 5.5 s to 1.0 s and to the full brief from 5.5 s to 1.7 s.
 On the 8 conversations run so far, TOON sent no fewer tokens than compact JSON, so it is
-not kept for now; that verdict is provisional until the other 12, the long threads among
-them, have run, and production stays on JSON. The word budgets did not
+not kept for now; that verdict is provisional until all 20, the long threads among
+them, have run on the current prompt, and production stays on JSON. The word budgets did not
 shorten the briefs. These were measured on `gemini-3.6-flash`, not the demo's
 `gemini-3.8-flash`, because 3.8 queued every
 call for 43-75 s on the benchmark's key. The free tier's limit of 20 requests a day
@@ -93,10 +93,11 @@ stopped the run at 23 of 60 samples. Details:
 
 ## Risks / Open Questions
 
-- 37 samples remain, including every long hand-written thread, where TOON's character
-  saving is largest. The script resumes them after the daily quota resets
-  (`--resume`, in the decision log's Follow-up), and the TOON verdict is updated from
-  the full run.
+- 37 samples were never taken, including every long hand-written thread, where TOON's
+  character saving is largest. The 23 that were predate the appointment-time rule, so
+  the run is not resumed: all 20 conversations are rerun on the current prompt to a new
+  file, resumed across days of free-tier quota (in the decision log's Follow-up), and
+  the TOON verdict and the numbers are updated from that run alone.
 - The old and new requests chose a different risk level on 2 of 7 conversations and a
   different escalation on 1. They differ in thinking, prompt, context, streaming and
   output ceiling at once, so no single change can be blamed. JSON and TOON, which differ

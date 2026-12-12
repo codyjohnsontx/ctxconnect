@@ -10,7 +10,6 @@ import {
   remainingDemoBriefQuota,
   storedBriefToServe,
 } from "@/lib/ai/demo-cap";
-import { isAiOpsBriefConfigured } from "@/lib/ai/ops-brief";
 import { prisma } from "@/lib/prisma";
 import { requireConversationAccess } from "@/lib/permissions";
 import { conversationAccessErrorResponse } from "@/lib/route-errors";
@@ -101,20 +100,6 @@ export async function POST(request: Request) {
     }
 
     await recordDemoAiCall({ source: "inbox", userId: user.id, conversationId: parsed.data.conversationId });
-  }
-
-  // Without a key nothing is written, so there is nothing to stream: the runner
-  // records the refusal and answers at once, and the answer keeps its status.
-  if (!isAiOpsBriefConfigured()) {
-    const result = await generateAndSaveBrief({
-      conversationId: parsed.data.conversationId,
-      userId: user.id,
-      source: "inbox",
-    });
-
-    return result.ok
-      ? NextResponse.json({ insight: result.insight })
-      : NextResponse.json({ error: result.message }, { status: statusByReason[result.reason] });
   }
 
   // The brief is streamed: one JSON line for each draft of the panel's fields

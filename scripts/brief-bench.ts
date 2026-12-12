@@ -116,6 +116,17 @@ function requestFor(variant: Variant, input: AiOpsBriefInput, now: Date) {
   };
 }
 
+/**
+ * What every brief in a run is asked, apart from the conversation: the
+ * production prompt, schema, thinking and ceiling. Samples taken under one
+ * request cannot be reported as another's.
+ */
+function requestHashFor(input: AiOpsBriefInput) {
+  const request = briefRequest(input, { context: "" });
+  const shape = { system: request.messages[0].content, ...without(request, ["model", "messages"]) };
+  return createHash("sha256").update(JSON.stringify(shape)).digest("hex");
+}
+
 // --- fixture -----------------------------------------------------------------
 
 function reviveInput(input: AiOpsBriefInput): AiOpsBriefInput {
@@ -326,6 +337,7 @@ async function run() {
   const out = path.resolve(flag("out", path.join(ASSETS, `results-${new Date().toISOString().slice(0, 10)}.json`)));
   const fixture = await loadFixture();
   const fixtureHash = createHash("sha256").update(await readFile(FIXTURE)).digest("hex");
+  const requestHash = requestHashFor(fixture.conversations[0].input);
   const now = new Date(fixture.now);
   // No retries: a retry the SDK makes on its own is a second paid call hidden
   // inside one sample's timing, and on a 429 it only spends more of the quota.
@@ -341,24 +353,27 @@ async function run() {
               baseUrl?: string;
               fixtureNow?: string;
               fixtureHash?: string;
+              requestHash?: string;
               samples: Sample[];
             },
         )
         .catch(() => null)
     : null;
 
-  // Samples kept from another model, endpoint or fixture would be written out
-  // under this run's, and the report would present them as one measurement.
+  // Samples kept from another model, endpoint, fixture or request would be
+  // written out under this run's, and the report would present them as one
+  // measurement.
   if (
     saved &&
     (saved.model !== process.env.OPENAI_MODEL ||
       saved.baseUrl !== getAiOpsBriefBaseUrl() ||
       saved.fixtureNow !== fixture.now ||
       // The capture time does not move when a conversation is edited by hand.
-      saved.fixtureHash !== fixtureHash)
+      saved.fixtureHash !== fixtureHash ||
+      saved.requestHash !== requestHash)
   ) {
     throw new Error(
-      `${path.relative(process.cwd(), out)} was measured on ${saved.model} at ${saved.baseUrl} with the fixture of ${saved.fixtureNow} (${saved.fixtureHash ?? "no content hash"}); resume it with the same, or write to a new --out.`,
+      `${path.relative(process.cwd(), out)} was measured on ${saved.model} at ${saved.baseUrl} with the fixture of ${saved.fixtureNow} (${saved.fixtureHash ?? "no content hash"}) and request ${saved.requestHash ?? "of no recorded hash"}; resume it with the same, or write to a new --out.`,
     );
   }
 
@@ -437,7 +452,7 @@ async function run() {
         samples.pop();
         await writeFile(
           out,
-          `${JSON.stringify({ model: process.env.OPENAI_MODEL, baseUrl: getAiOpsBriefBaseUrl(), fixtureNow: fixture.now, fixtureHash, gapMs, variants, samples }, null, 2)}\n`,
+          `${JSON.stringify({ model: process.env.OPENAI_MODEL, baseUrl: getAiOpsBriefBaseUrl(), fixtureNow: fixture.now, fixtureHash, requestHash, gapMs, variants, samples }, null, 2)}\n`,
         );
         throw new Error(`Rate limited at ${key} ${variant}; ${samples.length} samples kept. Run again with --resume once the quota resets.`);
       }
@@ -448,7 +463,7 @@ async function run() {
       // Written after every call, so a run cut short keeps what it measured.
       await writeFile(
         out,
-        `${JSON.stringify({ model: process.env.OPENAI_MODEL, baseUrl: getAiOpsBriefBaseUrl(), fixtureNow: fixture.now, fixtureHash, gapMs, variants, samples }, null, 2)}\n`,
+        `${JSON.stringify({ model: process.env.OPENAI_MODEL, baseUrl: getAiOpsBriefBaseUrl(), fixtureNow: fixture.now, fixtureHash, requestHash, gapMs, variants, samples }, null, 2)}\n`,
       );
       await sleep(gapMs);
     }

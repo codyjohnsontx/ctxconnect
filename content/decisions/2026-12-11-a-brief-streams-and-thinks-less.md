@@ -9,7 +9,8 @@
 Accepted for the four speed levers. The TOON verdict is provisional: not kept, on 8 of
 the 20 conversations (7 of them measured before and after), where it sent no fewer
 tokens than compact JSON. The other 12, including every long thread, are still to be
-measured (see Follow-up). Production stays on JSON while the verdict is provisional.
+measured, and the verdict waits for a full run of all 20 on the current prompt (see
+Follow-up). Production stays on JSON while the verdict is provisional.
 
 ## Context
 
@@ -196,8 +197,8 @@ What the numbers say:
   short threads did not survive tokenisation: TOON quotes every timestamp because it
   contains a colon, and most message bodies because they contain a comma. Whether its
   larger saving on long threads (24% of characters on the hand-written set) turns into
-  tokens is the open part, in Follow-up. Until those 12 conversations have run, TOON is
-  not kept on partial evidence, and the verdict can still change.
+  tokens is the open part, in Follow-up. Until all 20 conversations have run on the
+  current prompt, TOON is not kept on partial evidence, and the verdict can still change.
 - **Quality.** The before and after briefs agree on department, whether to offer a
   reply, and whether to offer a follow-up in 7 of 7 pairs. They agree on risk level in
   5 of 7 and on escalation in 6 of 7. JSON and TOON agree on risk level in 6 of 8 and
@@ -240,22 +241,28 @@ the request.
 
 ### Follow-up
 
-37 samples are left: `baseline`, `json` and `toon` on the 12 conversations not yet run,
-including all 7 hand-written long threads, plus `baseline` on
-seed-ro-48261-intermittent-stall. The script now keeps the samples that succeeded and
-runs only what is missing, so the run can be finished over two more days of free-tier
+The 23 samples above predate the appointment-time rule, so they cannot be finished in
+the same file: the rest would be measured on a different prompt and the report would
+present both as one request. The results file records a hash of the request (the
+production system prompt, schema, thinking and ceiling) as `requestHash`, and `--resume`
+refuses a file whose hash differs or is missing, as the 2026-12-11 file's is. That file
+stays as it is, marked provisional.
+
+The full run starts again: `baseline`, `json` and `toon` on all 20 conversations, 60
+samples, on the current prompt and to a new file. It stops at the first 429 and keeps
+what it has, and `--resume` on the same file finishes it over three days of free-tier
 quota (it resets at about 08:00 UTC):
 
 ```bash
 OPENAI_API_KEY=... OPENAI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/ \
   OPENAI_MODEL=gemini-3.6-flash pnpm brief:bench run --variants baseline,json,toon --resume \
-  --out content/feature-assets/brief-latency/results-2026-12-11-gemini-3.6-flash.json
+  --out content/feature-assets/brief-latency/results-<first day>-gemini-3.6-flash.json
 ```
 
-It stops at the first 429 and keeps what it has, and it makes no retries of its own: a
-retry the SDK made silently inside one smoke-test call is what turned that call into
-106 seconds. Once the 60 samples are in, the report is rerun and the TOON verdict
-above, the PRD and its index are updated to match it.
+It makes no retries of its own: a retry the SDK made silently inside one smoke-test call
+is what turned that call into 106 seconds. Once the 60 samples are in, the report is
+run on that file alone, and the TOON verdict above, the numbers, the PRD and its index
+are updated to match it.
 
 ## Reasoning
 
@@ -288,5 +295,5 @@ Thinking less is the likely lever behind the second, inferred rather than counte
 because the endpoint does not report thinking tokens. Two of the
 ideas lost on the evidence. The word budgets did not shorten briefs that were already
 short. TOON, despite a 20% character saving, sent no fewer tokens than compact JSON on
-the 8 threads measured so far; that verdict is provisional until the other 12, the long
-ones among them, have run. Production stays on JSON.
+the 8 threads measured so far; that verdict is provisional until all 20, the long ones
+among them, have run on the current prompt. Production stays on JSON.
