@@ -4,7 +4,9 @@ import {
   ProductEventType,
   TaskStatus,
 } from "@/generated/prisma/client";
+import type { BriefDraft } from "@/lib/ai/brief-draft";
 import {
+  type AiOpsBriefInput,
   generateAiOpsBrief,
   getAiOpsBriefModel,
   isAiOpsBriefConfigured,
@@ -145,20 +147,64 @@ export async function loadConversationBriefContext(conversationId: string) {
 }
 
 /**
+ * What the model is given about a loaded conversation: oldest message first,
+ * every free-text field capped. Exported so the latency benchmark
+ * (scripts/brief-bench.ts) reads its conversations exactly as a brief does.
+ */
+export function briefInputFrom(
+  conversation: NonNullable<Awaited<ReturnType<typeof loadConversationBriefContext>>>,
+  dealershipName: string,
+): AiOpsBriefInput {
+  return {
+    dealershipName,
+    conversation: {
+      id: conversation.id,
+      department: conversation.department,
+      status: conversation.status,
+      priority: conversation.priority,
+      subject: truncateForAi(conversation.subject, MAX_SUBJECT_CHARS),
+      customer: {
+        name: truncateForAi(conversation.customer.name, 120) ?? conversation.customer.name,
+        smsConsent: conversation.customer.smsConsent,
+        notes: truncateForAi(conversation.customer.notes, MAX_CUSTOMER_NOTES_CHARS),
+      },
+      messages: [...conversation.messages].reverse().map((message) => ({
+        direction: message.direction,
+        body: truncateForAi(message.body, MAX_MESSAGE_BODY_CHARS) ?? "",
+        deliveryStatus: message.deliveryStatus,
+        createdAt: message.createdAt,
+        senderName: truncateForAi(message.sender?.name ?? null, 120),
+      })),
+      tasks: conversation.tasks.map((task) => ({
+        title: truncateForAi(task.title, MAX_TASK_TITLE_CHARS) ?? "",
+        dueDate: task.dueDate,
+        status: task.status,
+        priority: task.priority,
+      })),
+    },
+  };
+}
+
+/**
  * Generates one AI ops brief and persists it with its ProductEvents.
  *
  * Every exit path is recorded. A missing key or a provider failure returns a
  * failure result and writes AI_INSIGHT_FAILED; neither one ever writes a brief,
  * so the UI degrades to "no brief" rather than to a fabricated one.
+ *
+ * `onDraft` hears the brief as it is written, for a caller that shows it
+ * coming in; what is saved and returned is only ever the finished brief.
  */
 export async function generateAndSaveBrief({
   conversationId,
   userId,
   source,
+  onDraft,
 }: {
   conversationId: string;
   userId: string | null;
   source: BriefSource;
+  onDraft?: (draft: BriefDraft) => void;
 }): Promise<BriefRunResult> {
   const conversation = await loadConversationBriefContext(conversationId);
 
@@ -200,34 +246,10 @@ export async function generateAndSaveBrief({
   let brief;
 
   try {
-    brief = await generateAiOpsBrief({
-      dealershipName: dealershipSettings?.dealershipName ?? "CTX MotoWorks",
-      conversation: {
-        id: conversation.id,
-        department: conversation.department,
-        status: conversation.status,
-        priority: conversation.priority,
-        subject: truncateForAi(conversation.subject, MAX_SUBJECT_CHARS),
-        customer: {
-          name: truncateForAi(conversation.customer.name, 120) ?? conversation.customer.name,
-          smsConsent: conversation.customer.smsConsent,
-          notes: truncateForAi(conversation.customer.notes, MAX_CUSTOMER_NOTES_CHARS),
-        },
-        messages: [...conversation.messages].reverse().map((message) => ({
-          direction: message.direction,
-          body: truncateForAi(message.body, MAX_MESSAGE_BODY_CHARS) ?? "",
-          deliveryStatus: message.deliveryStatus,
-          createdAt: message.createdAt,
-          senderName: truncateForAi(message.sender?.name ?? null, 120),
-        })),
-        tasks: conversation.tasks.map((task) => ({
-          title: truncateForAi(task.title, MAX_TASK_TITLE_CHARS) ?? "",
-          dueDate: task.dueDate,
-          status: task.status,
-          priority: task.priority,
-        })),
-      },
-    });
+    brief = await generateAiOpsBrief(
+      briefInputFrom(conversation, dealershipSettings?.dealershipName ?? "CTX MotoWorks"),
+      { onDraft },
+    );
   } catch (error) {
     const errorMessage = redactProviderSecrets(
       error instanceof Error ? error.message : "AI provider failed.",

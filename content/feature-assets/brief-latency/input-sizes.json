@@ -1,0 +1,345 @@
+{
+  "measuredAt": "2026-12-12T01:04:54.623Z",
+  "rows": [
+    {
+      "key": "seed-ro-48219-service-update",
+      "source": "demo-seed",
+      "messages": 5,
+      "baseline": {
+        "contextChars": 1970,
+        "requestChars": 2582
+      },
+      "json": {
+        "contextChars": 1312,
+        "requestChars": 2347
+      },
+      "toon": {
+        "contextChars": 1070,
+        "requestChars": 2105
+      }
+    },
+    {
+      "key": "seed-accessory-availability",
+      "source": "demo-seed",
+      "messages": 3,
+      "baseline": {
+        "contextChars": 1330,
+        "requestChars": 1942
+      },
+      "json": {
+        "contextChars": 848,
+        "requestChars": 1883
+      },
+      "toon": {
+        "contextChars": 706,
+        "requestChars": 1741
+      }
+    },
+    {
+      "key": "seed-test-ride-request",
+      "source": "demo-seed",
+      "messages": 1,
+      "baseline": {
+        "contextChars": 853,
+        "requestChars": 1465
+      },
+      "json": {
+        "contextChars": 547,
+        "requestChars": 1582
+      },
+      "toon": {
+        "contextChars": 507,
+        "requestChars": 1542
+      }
+    },
+    {
+      "key": "seed-financing-question",
+      "source": "demo-seed",
+      "messages": 3,
+      "baseline": {
+        "contextChars": 1378,
+        "requestChars": 1990
+      },
+      "json": {
+        "contextChars": 896,
+        "requestChars": 1931
+      },
+      "toon": {
+        "contextChars": 754,
+        "requestChars": 1789
+      }
+    },
+    {
+      "key": "seed-trade-in-follow-up",
+      "source": "demo-seed",
+      "messages": 1,
+      "baseline": {
+        "contextChars": 874,
+        "requestChars": 1486
+      },
+      "json": {
+        "contextChars": 568,
+        "requestChars": 1603
+      },
+      "toon": {
+        "contextChars": 528,
+        "requestChars": 1563
+      }
+    },
+    {
+      "key": "seed-first-service-scheduling",
+      "source": "demo-seed",
+      "messages": 1,
+      "baseline": {
+        "contextChars": 896,
+        "requestChars": 1508
+      },
+      "json": {
+        "contextChars": 590,
+        "requestChars": 1625
+      },
+      "toon": {
+        "contextChars": 550,
+        "requestChars": 1585
+      }
+    },
+    {
+      "key": "seed-ro-48244-repeat-repair",
+      "source": "demo-seed",
+      "messages": 3,
+      "baseline": {
+        "contextChars": 1431,
+        "requestChars": 2043
+      },
+      "json": {
+        "contextChars": 949,
+        "requestChars": 1984
+      },
+      "toon": {
+        "contextChars": 807,
+        "requestChars": 1842
+      }
+    },
+    {
+      "key": "seed-ro-48261-intermittent-stall",
+      "source": "demo-seed",
+      "messages": 3,
+      "baseline": {
+        "contextChars": 1439,
+        "requestChars": 2051
+      },
+      "json": {
+        "contextChars": 957,
+        "requestChars": 1992
+      },
+      "toon": {
+        "contextChars": 815,
+        "requestChars": 1850
+      }
+    },
+    {
+      "key": "seed-ro-48257-warranty-claim",
+      "source": "demo-seed",
+      "messages": 4,
+      "baseline": {
+        "contextChars": 1778,
+        "requestChars": 2390
+      },
+      "json": {
+        "contextChars": 1208,
+        "requestChars": 2243
+      },
+      "toon": {
+        "contextChars": 1016,
+        "requestChars": 2051
+      }
+    },
+    {
+      "key": "seed-bike-ready-for-pickup",
+      "source": "demo-seed",
+      "messages": 2,
+      "baseline": {
+        "contextChars": 1107,
+        "requestChars": 1719
+      },
+      "json": {
+        "contextChars": 712,
+        "requestChars": 1747
+      },
+      "toon": {
+        "contextChars": 618,
+        "requestChars": 1653
+      }
+    },
+    {
+      "key": "seed-missed-call-follow-up",
+      "source": "demo-seed",
+      "messages": 1,
+      "baseline": {
+        "contextChars": 875,
+        "requestChars": 1487
+      },
+      "json": {
+        "contextChars": 568,
+        "requestChars": 1603
+      },
+      "toon": {
+        "contextChars": 528,
+        "requestChars": 1563
+      }
+    },
+    {
+      "key": "seed-tires-arrival",
+      "source": "demo-seed",
+      "messages": 3,
+      "baseline": {
+        "contextChars": 1362,
+        "requestChars": 1974
+      },
+      "json": {
+        "contextChars": 879,
+        "requestChars": 1914
+      },
+      "toon": {
+        "contextChars": 735,
+        "requestChars": 1770
+      }
+    },
+    {
+      "key": "seed-panigale-v4-availability",
+      "source": "demo-seed",
+      "messages": 5,
+      "baseline": {
+        "contextChars": 2026,
+        "requestChars": 2638
+      },
+      "json": {
+        "contextChars": 1302,
+        "requestChars": 2337
+      },
+      "toon": {
+        "contextChars": 1022,
+        "requestChars": 2057
+      }
+    },
+    {
+      "key": "hand-ro-48302-parts-delay",
+      "source": "hand-written",
+      "messages": 11,
+      "baseline": {
+        "contextChars": 3838,
+        "requestChars": 4450
+      },
+      "json": {
+        "contextChars": 2587,
+        "requestChars": 3622
+      },
+      "toon": {
+        "contextChars": 2012,
+        "requestChars": 3047
+      }
+    },
+    {
+      "key": "hand-sales-trade-and-finance",
+      "source": "hand-written",
+      "messages": 12,
+      "baseline": {
+        "contextChars": 3753,
+        "requestChars": 4365
+      },
+      "json": {
+        "contextChars": 2466,
+        "requestChars": 3501
+      },
+      "toon": {
+        "contextChars": 1878,
+        "requestChars": 2913
+      }
+    },
+    {
+      "key": "hand-no-consent-recall",
+      "source": "hand-written",
+      "messages": 5,
+      "baseline": {
+        "contextChars": 1894,
+        "requestChars": 2506
+      },
+      "json": {
+        "contextChars": 1236,
+        "requestChars": 2271
+      },
+      "toon": {
+        "contextChars": 996,
+        "requestChars": 2031
+      }
+    },
+    {
+      "key": "hand-failed-delivery-pickup",
+      "source": "hand-written",
+      "messages": 6,
+      "baseline": {
+        "contextChars": 2182,
+        "requestChars": 2794
+      },
+      "json": {
+        "contextChars": 1436,
+        "requestChars": 2471
+      },
+      "toon": {
+        "contextChars": 1144,
+        "requestChars": 2179
+      }
+    },
+    {
+      "key": "hand-parts-backorder-angry",
+      "source": "hand-written",
+      "messages": 9,
+      "baseline": {
+        "contextChars": 2738,
+        "requestChars": 3350
+      },
+      "json": {
+        "contextChars": 1728,
+        "requestChars": 2763
+      },
+      "toon": {
+        "contextChars": 1288,
+        "requestChars": 2323
+      }
+    },
+    {
+      "key": "hand-finance-docs-closed",
+      "source": "hand-written",
+      "messages": 5,
+      "baseline": {
+        "contextChars": 1704,
+        "requestChars": 2316
+      },
+      "json": {
+        "contextChars": 1033,
+        "requestChars": 2068
+      },
+      "toon": {
+        "contextChars": 792,
+        "requestChars": 1827
+      }
+    },
+    {
+      "key": "hand-repeat-warranty-long",
+      "source": "hand-written",
+      "messages": 20,
+      "baseline": {
+        "contextChars": 5701,
+        "requestChars": 6313
+      },
+      "json": {
+        "contextChars": 3658,
+        "requestChars": 4693
+      },
+      "toon": {
+        "contextChars": 2625,
+        "requestChars": 3660
+      }
+    }
+  ]
+}

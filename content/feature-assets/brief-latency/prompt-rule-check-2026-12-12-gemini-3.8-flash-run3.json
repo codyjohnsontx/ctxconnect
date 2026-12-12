@@ -1,0 +1,74 @@
+{
+  "model": "gemini-3.8-flash",
+  "baseUrl": "https://generativelanguage.googleapis.com/v1beta/openai/",
+  "fixtureNow": "2026-12-11T23:10:42.922Z",
+  "fixtureHash": "0687c6e2be41ab8179a2c82853a9e19c3c2220459f8a76111e3f4ed2a907f4e0",
+  "gapMs": 10000,
+  "variants": [
+    "json"
+  ],
+  "samples": [
+    {
+      "key": "seed-first-service-scheduling",
+      "variant": "json",
+      "order": 0,
+      "startedAt": "2026-12-12T01:21:15.999Z",
+      "firstTokenMs": 39229.247292,
+      "firstWordsMs": 39410.774124999996,
+      "totalMs": 40433.986,
+      "promptTokens": 390,
+      "completionTokens": 207,
+      "reasoningTokens": null,
+      "finishReason": "stop",
+      "ok": true,
+      "error": null,
+      "brief": {
+        "summary": "Kelsey Nakamura inquired about available days next week for a 600-mile service on a Ninja. An open task exists to offer two service slots.",
+        "customerNeed": "Kelsey Nakamura needs to know open service days next week to schedule a 600-mile service for a Ninja.",
+        "riskLevel": "LOW",
+        "riskReasons": [],
+        "escalationRecommended": false,
+        "escalationReason": null,
+        "suggestedDepartment": "SERVICE",
+        "suggestedNextAction": "Check the schedule and text Kelsey Nakamura to offer available appointment slots next week.",
+        "suggestedReply": "Hi Kelsey, thanks for reaching out! What days or times next week work best for you to bring your Ninja in for its 600-mile service?",
+        "suggestedTaskTitle": "Send first-service slots to Kelsey",
+        "confidence": 95
+      },
+      "modelHeldReply": null
+    },
+    {
+      "key": "seed-ro-48261-intermittent-stall",
+      "variant": "json",
+      "order": 0,
+      "startedAt": "2026-12-12T01:22:06.437Z",
+      "firstTokenMs": 36117.082542000004,
+      "firstWordsMs": 36117.112666999994,
+      "totalMs": 37914.980500000005,
+      "promptTokens": 504,
+      "completionTokens": 230,
+      "reasoningTokens": null,
+      "finishReason": "stop",
+      "ok": true,
+      "error": null,
+      "brief": {
+        "summary": "Ruben Ortega is asking for a diagnostic update on his motorcycle's stalling issue before his Saturday ride to Big Bend. The technician requires a longer cold-start test after an initial test failed to reproduce it.",
+        "customerNeed": "The customer needs a diagnostic status update to decide whether to make alternate plans for his Saturday trip.",
+        "riskLevel": "HIGH",
+        "riskReasons": [
+          "Customer has an upcoming trip on Saturday.",
+          "Priority is marked high with open diagnostic task.",
+          "Technician has not yet reproduced the stall issue."
+        ],
+        "escalationRecommended": true,
+        "escalationReason": "The customer requires an answer before a planned Saturday trip while the diagnostic remains incomplete.",
+        "suggestedDepartment": "SERVICE",
+        "suggestedNextAction": "Review the cold-start testing timeline with the technician and update Ruben on the diagnostic status.",
+        "suggestedReply": "Hi Ruben, our tech could not reproduce the stall on the initial test and needs a longer cold-start test. We will keep you updated as soon as that is completed so you can plan for Saturday.",
+        "suggestedTaskTitle": "Follow up with tech on cold-start test",
+        "confidence": 95
+      },
+      "modelHeldReply": null
+    }
+  ]
+}
