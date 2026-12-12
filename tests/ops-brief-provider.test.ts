@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { type IncomingMessage, type Server, createServer } from "node:http";
+import { type IncomingMessage, type Server, type ServerResponse, createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, afterEach, before, describe, it } from "node:test";
 import { Department, Priority, SmsConsentStatus } from "../src/generated/prisma/client";
@@ -28,6 +28,10 @@ let answer: { status: number; body: unknown; headers?: Record<string, string> } 
 let pieces = 6;
 // Whether a streamed answer leaves out the event that says how it finished.
 let omitFinish = false;
+// Where a streamed answer stops sending without closing: right after its
+// headers, or after a whole brief and its "stop". Held open until cleanup.
+let stall: "after-headers" | "after-stop" | null = null;
+const stalled = new Set<ServerResponse>();
 
 function readBody(request: IncomingMessage) {
   return new Promise<string>((resolve) => {
@@ -118,6 +122,13 @@ before(async () => {
       choices: [{ index: 0, delta, finish_reason: finish }],
     });
     response.writeHead(200, { "Content-Type": "text/event-stream" });
+
+    if (stall === "after-headers") {
+      response.flushHeaders();
+      stalled.add(response);
+      return;
+    }
+
     response.write(`data: ${JSON.stringify(chunk({ role: "assistant", content: "" }))}\n\n`);
     for (let at = 0; at < content.length; at += size) {
       response.write(`data: ${JSON.stringify(chunk({ content: content.slice(at, at + size) }))}\n\n`);
@@ -126,6 +137,12 @@ before(async () => {
       response.write(`data: ${JSON.stringify(chunk({}, full.choices[0].finish_reason))}\n\n`);
     }
     response.write(`data: ${JSON.stringify({ ...chunk({}), choices: [], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } })}\n\n`);
+
+    if (stall === "after-stop") {
+      stalled.add(response);
+      return;
+    }
+
     response.end("data: [DONE]\n\n");
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -138,6 +155,11 @@ afterEach(() => {
   recorded = [];
   pieces = 6;
   omitFinish = false;
+  stall = null;
+  for (const response of stalled) {
+    response.end();
+  }
+  stalled.clear();
   delete process.env.OPENAI_API_KEY;
   delete process.env.OPENAI_BASE_URL;
   delete process.env.OPENAI_MODEL;
@@ -368,6 +390,25 @@ describe("the AI ops brief provider call", () => {
 
     await assert.rejects(generateAiOpsBrief(input()), /ended before it finished/);
   });
+
+  // The SDK's own timeout stops counting at the response headers, and an abort
+  // during the stream ends it quietly rather than throwing (openai 6.46.0), so
+  // only the whole-call signal and the check after the loop hold the deadline.
+  for (const [mode, label] of [
+    ["after-headers", "a provider that sends its headers and then nothing"],
+    ["after-stop", "a whole brief and its stop when the provider never closes the stream"],
+  ] as const) {
+    it(`gives up at the deadline on ${label}`, async () => {
+      configure();
+      stall = mode;
+      answer = { status: 200, body: completion(validBrief) };
+      const started = Date.now();
+
+      await assert.rejects(generateAiOpsBrief(input(), { timeoutMs: 300 }), /did not finish the AI ops brief within 0.3 s/);
+      const elapsed = Date.now() - started;
+      assert.ok(elapsed >= 300 && elapsed < 5_000, `gave up after ${elapsed} ms`);
+    });
+  }
 
   it("refuses a brief whose finish reason is null when one is passed, and reads an omitted one as stop", () => {
     // The benchmark hands the parser whatever the stream ended with, which is

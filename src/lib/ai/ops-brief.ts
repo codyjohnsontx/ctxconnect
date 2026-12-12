@@ -455,11 +455,12 @@ export function parseBriefOutput(
 /**
  * Writes one brief. The provider streams it, so `onDraft` hears the panel's
  * fields as they are written, held to the same consent rule as the finished
- * brief; the brief itself is validated only once it is whole.
+ * brief; the brief itself is validated only once it is whole. `timeoutMs` is
+ * for tests, which cannot wait out the real deadline.
  */
 export async function generateAiOpsBrief(
   input: AiOpsBriefInput,
-  options: { onDraft?: (draft: BriefDraft) => void } = {},
+  options: { onDraft?: (draft: BriefDraft) => void; timeoutMs?: number } = {},
 ): Promise<AiOpsBriefResult> {
   if (!isAiOpsBriefConfigured()) {
     throw new Error("OPENAI_API_KEY is required to generate an AI ops brief.");
@@ -474,9 +475,10 @@ export async function generateAiOpsBrief(
   // The SDK's timeout stops at the response headers, and a stream goes on long
   // after them; the signal holds the whole call to AI_BRIEF_TIMEOUT_MS, which
   // the invocation budget in startBriefBudget is derived from.
-  const signal = AbortSignal.timeout(AI_BRIEF_TIMEOUT_MS);
+  const timeoutMs = options.timeoutMs ?? AI_BRIEF_TIMEOUT_MS;
+  const signal = AbortSignal.timeout(timeoutMs);
   const stream = await client.chat.completions.create(briefRequest(input), {
-    timeout: AI_BRIEF_TIMEOUT_MS,
+    timeout: timeoutMs,
     signal,
   });
 
@@ -510,7 +512,7 @@ export async function generateAiOpsBrief(
   }
 
   if (signal.aborted) {
-    throw new Error(`The AI provider did not finish the AI ops brief within ${AI_BRIEF_TIMEOUT_MS / 1000} s.`);
+    throw new Error(`The AI provider did not finish the AI ops brief within ${timeoutMs / 1000} s.`);
   }
 
   return parseBriefOutput(input, outputText, finishReason);
