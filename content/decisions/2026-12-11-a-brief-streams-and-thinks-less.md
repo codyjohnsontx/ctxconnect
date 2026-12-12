@@ -215,8 +215,27 @@ What the numbers say:
   an explicit rule against offering a day, time, slot, price or availability that no
   message or task states, so the briefs recorded here predate that rule. A reply is a
   suggestion the advisor approves before anything is sent, and free text cannot be
-  checked for this by code, so the prompt rule is the enforcement; the follow-up run
-  will show whether it holds.
+  checked for this by code, so the prompt rule is the enforcement.
+
+### The prompt rule, rechecked (2026-12-12, 01:25-01:35 UTC)
+
+The two conversations whose replies invented a time were run again with the rule in
+place: the `json` request, three times each, on `gemini-3.8-flash`, the demo's model
+(3.6's daily quota was spent). Raw samples:
+`prompt-rule-check-2026-12-12-gemini-3.8-flash-run1.json` to `-run3.json` in
+[`content/feature-assets/brief-latency/`](../feature-assets/brief-latency/).
+
+| Conversation | Before the rule (3.6, `json`) | After the rule (3.8, `json`, 3 runs) |
+|---|---|---|
+| seed-first-service-scheduling | offers "Tuesday or Wednesday morning" | 3 of 3 ask Kelsey which days or times suit her |
+| seed-ro-48261-intermittent-stall | promises the test "tomorrow morning" | 3 of 3 say a longer test is needed, with no day |
+
+None of the six briefs names a day, time or slot in any field. Six runs on two
+conversations show the rule working where it failed, not that it always holds; the
+follow-up run covers the rest of the set. These calls also queued for 26 to 41 seconds
+before their first words, which is the 3.8 queueing recorded in
+[its own finding](./2026-12-11-gemini-3-8-flash-queued-on-the-free-tier.md), not
+the request.
 
 ### Follow-up
 

@@ -2,6 +2,7 @@
   "model": "gemini-3.6-flash",
   "baseUrl": "https://generativelanguage.googleapis.com/v1beta/openai/",
   "fixtureNow": "2026-12-11T23:10:42.922Z",
+  "fixtureHash": "0687c6e2be41ab8179a2c82853a9e19c3c2220459f8a76111e3f4ed2a907f4e0",
   "gapMs": 6000,
   "variants": [
     "baseline",

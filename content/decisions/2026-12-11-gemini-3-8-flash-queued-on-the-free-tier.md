@@ -31,6 +31,11 @@ prompt. That wait is in the provider, not in our request:
 \* The SDK was still retrying on its own then. The likeliest reading is a first attempt
 cut off at the script's 60-second timeout, then a retry. The script no longer retries.
 
+Six more 3.8 calls on 2026-12-12 between 01:25 and 01:35 UTC (the prompt-rule recheck
+in the [brief decision](./2026-12-11-a-brief-streams-and-thinks-less.md)) waited 25.9
+to 40.9 seconds for their first words, with the full brief 1.1 to 2.1 seconds after
+that. The queue was still there two hours later; the generation itself was quick.
+
 Every response that reported a tier said `standard`. The three bench calls are kept as
 [raw samples](../feature-assets/brief-latency/probes-2026-12-11-gemini-3.8-flash-bench.json).
 

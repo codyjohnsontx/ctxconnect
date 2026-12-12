@@ -13,6 +13,7 @@
  * does, and spends one paid call per conversation per variant, spaced by
  * --gap-ms to stay inside a free tier's requests-per-minute.
  */
+import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
@@ -241,6 +242,10 @@ function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+// Generous on purpose: this measures the provider, and a slow answer is a
+// measurement, not a failure. gemini-3.8-flash queued for 43-75 s on 2026-12-11.
+const CALL_TIMEOUT_MS = 150_000;
+
 async function callOnce(client: OpenAI, variant: Variant, input: AiOpsBriefInput, now: Date) {
   const request = requestFor(variant, input, now);
   const started = performance.now();
@@ -251,7 +256,7 @@ async function callOnce(client: OpenAI, variant: Variant, input: AiOpsBriefInput
   let usage: OpenAI.CompletionUsage | null | undefined;
 
   if ("stream" in request && request.stream) {
-    const stream = await client.chat.completions.create(request, { timeout: 60_000 });
+    const stream = await client.chat.completions.create(request, { timeout: CALL_TIMEOUT_MS });
 
     for await (const chunk of stream) {
       usage = chunk.usage ?? usage;
@@ -268,7 +273,7 @@ async function callOnce(client: OpenAI, variant: Variant, input: AiOpsBriefInput
   } else {
     const completion = await client.chat.completions.create(
       request as OpenAI.ChatCompletionCreateParamsNonStreaming,
-      { timeout: 60_000 },
+      { timeout: CALL_TIMEOUT_MS },
     );
     text = completion.choices[0]?.message?.content ?? "";
     finishReason = completion.choices[0]?.finish_reason ?? null;
@@ -315,9 +320,12 @@ async function run() {
   }
 
   const limit = Number(flag("limit", "20"));
+  // --keys runs only the named conversations, to re-check a few without the rest.
+  const keys = flag("keys", "").split(",").filter(Boolean);
   const gapMs = Number(flag("gap-ms", "6000"));
   const out = path.resolve(flag("out", path.join(ASSETS, `results-${new Date().toISOString().slice(0, 10)}.json`)));
   const fixture = await loadFixture();
+  const fixtureHash = createHash("sha256").update(await readFile(FIXTURE)).digest("hex");
   const now = new Date(fixture.now);
   // No retries: a retry the SDK makes on its own is a second paid call hidden
   // inside one sample's timing, and on a 429 it only spends more of the quota.
@@ -328,7 +336,13 @@ async function run() {
     ? await readFile(out, "utf8")
         .then(
           (text) =>
-            JSON.parse(text) as { model?: string; baseUrl?: string; fixtureNow?: string; samples: Sample[] },
+            JSON.parse(text) as {
+              model?: string;
+              baseUrl?: string;
+              fixtureNow?: string;
+              fixtureHash?: string;
+              samples: Sample[];
+            },
         )
         .catch(() => null)
     : null;
@@ -339,17 +353,21 @@ async function run() {
     saved &&
     (saved.model !== process.env.OPENAI_MODEL ||
       saved.baseUrl !== getAiOpsBriefBaseUrl() ||
-      saved.fixtureNow !== fixture.now)
+      saved.fixtureNow !== fixture.now ||
+      // The capture time does not move when a conversation is edited by hand.
+      saved.fixtureHash !== fixtureHash)
   ) {
     throw new Error(
-      `${path.relative(process.cwd(), out)} was measured on ${saved.model} at ${saved.baseUrl} with the fixture of ${saved.fixtureNow}; resume it with the same, or write to a new --out.`,
+      `${path.relative(process.cwd(), out)} was measured on ${saved.model} at ${saved.baseUrl} with the fixture of ${saved.fixtureNow} (${saved.fixtureHash ?? "no content hash"}); resume it with the same, or write to a new --out.`,
     );
   }
 
   const previous: Sample[] = saved?.samples.filter((sample) => sample.ok) ?? [];
   const samples: Sample[] = [...previous];
   const done = new Set(previous.map((sample) => `${sample.key}/${sample.variant}`));
-  const conversations = fixture.conversations.slice(0, limit);
+  const conversations = fixture.conversations
+    .filter((entry) => keys.length === 0 || keys.includes(entry.key))
+    .slice(0, limit);
 
   for (const [index, { key, input }] of conversations.entries()) {
     // The order rotates so no variant always goes first, after a pause, into
@@ -419,7 +437,7 @@ async function run() {
         samples.pop();
         await writeFile(
           out,
-          `${JSON.stringify({ model: process.env.OPENAI_MODEL, baseUrl: getAiOpsBriefBaseUrl(), fixtureNow: fixture.now, gapMs, variants, samples }, null, 2)}\n`,
+          `${JSON.stringify({ model: process.env.OPENAI_MODEL, baseUrl: getAiOpsBriefBaseUrl(), fixtureNow: fixture.now, fixtureHash, gapMs, variants, samples }, null, 2)}\n`,
         );
         throw new Error(`Rate limited at ${key} ${variant}; ${samples.length} samples kept. Run again with --resume once the quota resets.`);
       }
@@ -430,7 +448,7 @@ async function run() {
       // Written after every call, so a run cut short keeps what it measured.
       await writeFile(
         out,
-        `${JSON.stringify({ model: process.env.OPENAI_MODEL, baseUrl: getAiOpsBriefBaseUrl(), fixtureNow: fixture.now, gapMs, variants, samples }, null, 2)}\n`,
+        `${JSON.stringify({ model: process.env.OPENAI_MODEL, baseUrl: getAiOpsBriefBaseUrl(), fixtureNow: fixture.now, fixtureHash, gapMs, variants, samples }, null, 2)}\n`,
       );
       await sleep(gapMs);
     }
