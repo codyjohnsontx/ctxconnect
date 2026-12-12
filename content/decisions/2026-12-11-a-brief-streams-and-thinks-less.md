@@ -296,6 +296,7 @@ brief at a median of 1.7 seconds (2.6 s at worst). Streaming moved the first clo
 Thinking less is the likely lever behind the second, inferred rather than counted,
 because the endpoint does not report thinking tokens. Two of the
 ideas lost on the evidence. The word budgets did not shorten briefs that were already
-short. TOON, despite a 20% character saving, sent no fewer tokens than compact JSON on
-the 8 threads measured so far; that verdict is provisional until all 20, the long ones
-among them, have run on the current prompt. Production stays on JSON.
+short. TOON sent no fewer tokens than compact JSON on the 8 threads measured so far,
+despite a 14% character saving on them (20% across all 20); that verdict is provisional
+until all 20, the long ones among them, have run on the current prompt. Production
+stays on JSON.
