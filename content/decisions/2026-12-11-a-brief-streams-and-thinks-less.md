@@ -244,9 +244,10 @@ the request.
 The 23 samples above predate the appointment-time rule, so they cannot be finished in
 the same file: the rest would be measured on a different prompt and the report would
 present both as one request. The results file records a hash of every request the
-benchmark sends (each arm's prompt, schema, thinking, ceiling and serialised context, over
-all 20 conversations) as `requestHash`, and `--resume` refuses a file whose hash differs or is missing, as the 2026-12-11 file's is. That file
-stays as it is, marked provisional.
+benchmark sends (each arm's prompt, schema, thinking, ceiling and serialised context,
+over all 20 conversations) as `requestHash`, and `--resume` refuses a file whose hash
+differs or is missing, as the 2026-12-11 file's is. That file stays as it is, marked
+provisional.
 
 The full run starts again: `baseline`, `json` and `toon` on all 20 conversations, 60
 samples, on the current prompt and to a new file. It stops at the first 429 and keeps
