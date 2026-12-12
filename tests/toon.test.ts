@@ -73,6 +73,21 @@ describe("encodeToon", () => {
     );
   });
 
+  it("quotes a cell that starts with # so the row is not read as a comment, and a signed number", () => {
+    // Spec section 5.1: a line whose first non-space character is "#" is a comment
+    // a decoder drops. A task title leads its table row, so "#48219 check tires"
+    // unquoted would delete that task from what the model reads.
+    assert.equal(
+      encodeToon({
+        tasks: [
+          { title: "#48219 check tires", status: "OPEN" },
+          { title: "Order a chain #2", status: "+1" },
+        ],
+      }),
+      ["tasks[2]{title,status}:", '  "#48219 check tires",OPEN', '  Order a chain #2,"+1"'].join("\n"),
+    );
+  });
+
   it("keeps null, booleans and numbers bare", () => {
     assert.equal(
       encodeToon({ sender: null, ok: true, confidence: 82, minus: -0 }),

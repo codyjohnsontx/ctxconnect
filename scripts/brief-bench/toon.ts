@@ -149,9 +149,12 @@ function needsQuotes(value: string) {
     value === "true" ||
     value === "false" ||
     value === "null" ||
-    /^-?\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(value) ||
-    /^0\d+$/.test(value) ||
+    // The spec's numeric-like pattern (section 7.2), which also covers "+1" and "05".
+    /^[+-]?[0-9]+(?:\.[0-9]+)?(?:e[+-]?[0-9]+)?$/i.test(value) ||
+    // A leading "-" reads as a list item, and a line that starts with "#" is a
+    // comment a decoder drops - a table row whose first cell is "#48219 ..." would vanish.
     value.startsWith("-") ||
+    value.startsWith("#") ||
     /[,:"\\[\]{}\u0000-\u001f]/.test(value)
   );
 }

@@ -163,9 +163,17 @@ async function exportFixture() {
     orderBy: { lastMessageAt: "desc" },
     select: { id: true, subject: true },
   });
+  // Only a missing fixture starts fresh: one that cannot be read or parsed holds
+  // hand-written conversations this export would otherwise overwrite.
   const existing = await readFile(FIXTURE, "utf8")
     .then((text) => JSON.parse(text) as Fixture)
-    .catch(() => null);
+    .catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") {
+        return null;
+      }
+
+      throw error;
+    });
   const exported: Fixture["conversations"] = [];
 
   for (const { id, subject } of conversations) {

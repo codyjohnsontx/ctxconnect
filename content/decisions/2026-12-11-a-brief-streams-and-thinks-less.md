@@ -113,9 +113,11 @@ To reproduce:
 
 ```bash
 pnpm brief:bench sizes                      # offline, no key
+# A new file, never a committed one: without --resume, run overwrites --out.
+OUT=content/feature-assets/brief-latency/results-$(date +%F)-gemini-3.6-flash.json
 OPENAI_API_KEY=... OPENAI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/ \
-  OPENAI_MODEL=gemini-3.6-flash pnpm brief:bench run --variants baseline,json,toon
-pnpm brief:bench report --in content/feature-assets/brief-latency/results-2026-12-11-gemini-3.6-flash.json
+  OPENAI_MODEL=gemini-3.6-flash pnpm brief:bench run --variants baseline,json,toon --out "$OUT"
+pnpm brief:bench report --in "$OUT"
 ```
 
 ## Results
