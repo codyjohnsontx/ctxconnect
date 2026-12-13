@@ -1,0 +1,1324 @@
+{
+  "now": "2026-12-11T23:10:42.922Z",
+  "conversations": [
+    {
+      "key": "seed-ro-48219-service-update",
+      "source": "demo-seed",
+      "input": {
+        "dealershipName": "CTX MotoWorks",
+        "conversation": {
+          "id": "seed-1",
+          "department": "SERVICE",
+          "status": "FOLLOW_UP_NEEDED",
+          "priority": "HIGH",
+          "subject": "RO 48219 service update",
+          "customer": {
+            "name": "Nina Caldwell",
+            "smsConsent": "GRANTED",
+            "notes": "Nina Caldwell is part of the CTX MotoWorks demo workflow."
+          },
+          "messages": [
+            {
+              "direction": "INBOUND",
+              "body": "Any update on my Tiger? I need it for a trip this weekend.",
+              "deliveryStatus": "RECEIVED",
+              "createdAt": "2026-12-11T19:03:22.538Z",
+              "senderName": null
+            },
+            {
+              "direction": "INTERNAL",
+              "body": "RO 48219 waiting on customer approval for rear tire and brake pads.",
+              "deliveryStatus": "INTERNAL",
+              "createdAt": "2026-12-11T20:03:22.538Z",
+              "senderName": "Cody Johnson"
+            },
+            {
+              "direction": "OUTBOUND",
+              "body": "Estimate sent. We still need approval before we can complete the tire and brake work.",
+              "deliveryStatus": "DELIVERED",
+              "createdAt": "2026-12-11T21:03:22.538Z",
+              "senderName": "Alyssa Torres"
+            },
+            {
+              "direction": "INBOUND",
+              "body": "I am in meetings, can someone leave a clear voicemail?",
+              "deliveryStatus": "RECEIVED",
+              "createdAt": "2026-12-11T22:03:22.538Z",
+              "senderName": null
+            },
+            {
+              "direction": "INTERNAL",
+              "body": "AI Ops Brief note: Customer needs estimate approval before weekend trip; service should call with tire and brake options.",
+              "deliveryStatus": "INTERNAL",
+              "createdAt": "2026-12-11T22:18:22.878Z",
+              "senderName": "Alyssa Torres"
+            }
+          ],
+          "tasks": [
+            {
+              "title": "Call Nina with estimate approval",
+              "dueDate": "2026-12-11T20:03:22.455Z",
+              "status": "OPEN",
+              "priority": "HIGH"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "seed-accessory-availability",
+      "source": "demo-seed",
+      "input": {
+        "dealershipName": "CTX MotoWorks",
+        "conversation": {
+          "id": "seed-2",
+          "department": "GENERAL",
+          "status": "WAITING_ON_STAFF",
+          "priority": "NORMAL",
+          "subject": "Accessory availability",
+          "customer": {
+            "name": "Lena Ortiz",
+            "smsConsent": "REVOKED",
+            "notes": "SMS opt-out captured through seeded STOP workflow. Use phone or email for outreach."
+          },
+          "messages": [
+            {
+              "direction": "INBOUND",
+              "body": "Do you have the lower Monster seat in stock?",
+              "deliveryStatus": "RECEIVED",
+              "createdAt": "2026-12-11T20:03:22.801Z",
+              "senderName": null
+            },
+            {
+              "direction": "INBOUND",
+              "body": "STOP",
+              "deliveryStatus": "RECEIVED",
+              "createdAt": "2026-12-11T21:03:22.801Z",
+              "senderName": null
+            },
+            {
+              "direction": "INTERNAL",
+              "body": "Customer opted out by SMS STOP. Do not send outbound SMS.",
+              "deliveryStatus": "INTERNAL",
+              "createdAt": "2026-12-11T22:03:22.801Z",
+              "senderName": "Cody Johnson"
+            }
+          ],
+          "tasks": [
+            {
+              "title": "Follow up with Lena by phone or email",
+              "dueDate": "2026-12-12T06:03:22.455Z",
+              "status": "OPEN",
+              "priority": "NORMAL"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "seed-test-ride-request",
+      "source": "demo-seed",
+      "input": {
+        "dealershipName": "CTX MotoWorks",
+        "conversation": {
+          "id": "seed-3",
+          "department": "SALES",
+          "status": "OPEN",
+          "priority": "NORMAL",
+          "subject": "Test ride request",
+          "customer": {
+            "name": "Theo Hamilton",
+            "smsConsent": "GRANTED",
+            "notes": "Theo Hamilton is part of the CTX MotoWorks demo workflow."
+          },
+          "messages": [
+            {
+              "direction": "INBOUND",
+              "body": "Do you allow test rides on the MV Agusta Brutale?",
+              "deliveryStatus": "RECEIVED",
+              "createdAt": "2026-12-11T22:03:22.779Z",
+              "senderName": null
+            }
+          ],
+          "tasks": [
+            {
+              "title": "Assign MV Brutale test ride request",
+              "dueDate": "2026-12-12T05:03:22.455Z",
+              "status": "OPEN",
+              "priority": "NORMAL"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "seed-financing-question",
+      "source": "demo-seed",
+      "input": {
+        "dealershipName": "CTX MotoWorks",
+        "conversation": {
+          "id": "seed-4",
+          "department": "FINANCE",
+          "status": "OPEN",
+          "priority": "HIGH",
+          "subject": "Financing question",
+          "customer": {
+            "name": "Camila Reyes",
+            "smsConsent": "GRANTED",
+            "notes": "Camila Reyes is part of the CTX MotoWorks demo workflow."
+          },
+          "messages": [
+            {
+              "direction": "INBOUND",
+              "body": "Can you text me the financing options on the RSV4?",
+              "deliveryStatus": "RECEIVED",
+              "createdAt": "2026-12-11T20:03:22.755Z",
+              "senderName": null
+            },
+            {
+              "direction": "OUTBOUND",
+              "body": "Yes. I can send the worksheet with estimated monthly options and cash due at signing.",
+              "deliveryStatus": "DELIVERED",
+              "createdAt": "2026-12-11T21:03:22.755Z",
+              "senderName": "Dana Parker"
+            },
+            {
+              "direction": "INBOUND",
+              "body": "Please include the lowest payment option and the shortest term option.",
+              "deliveryStatus": "RECEIVED",
+              "createdAt": "2026-12-11T22:03:22.755Z",
+              "senderName": null
+            }
+          ],
+          "tasks": [
+            {
+              "title": "Send finance worksheet options",
+              "dueDate": "2026-12-12T02:03:22.455Z",
+              "status": "OPEN",
+              "priority": "HIGH"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "seed-trade-in-follow-up",
+      "source": "demo-seed",
+      "input": {
+        "dealershipName": "CTX MotoWorks",
+        "conversation": {
+          "id": "seed-5",
+          "department": "SALES",
+          "status": "FOLLOW_UP_NEEDED",
+          "priority": "HIGH",
+          "subject": "Trade-in follow-up",
+          "customer": {
+            "name": "Owen Price",
+            "smsConsent": "GRANTED",
+            "notes": "Owen Price is part of the CTX MotoWorks demo workflow."
+          },
+          "messages": [
+            {
+              "direction": "INBOUND",
+              "body": "I uploaded photos of my Street Triple. What do you think it is worth?",
+              "deliveryStatus": "RECEIVED",
+              "createdAt": "2026-12-11T22:03:22.734Z",
+              "senderName": null
+            }
+          ],
+          "tasks": [
+            {
+              "title": "Review Street Triple trade photos",
+              "dueDate": "2026-12-12T03:03:22.455Z",
+              "status": "OPEN",
+              "priority": "HIGH"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "seed-first-service-scheduling",
+      "source": "demo-seed",
+      "input": {
+        "dealershipName": "CTX MotoWorks",
+        "conversation": {
+          "id": "seed-6",
+          "department": "SERVICE",
+          "status": "OPEN",
+          "priority": "LOW",
+          "subject": "First service scheduling",
+          "customer": {
+            "name": "Kelsey Nakamura",
+            "smsConsent": "GRANTED",
+            "notes": "Kelsey Nakamura is part of the CTX MotoWorks demo workflow."
+          },
+          "messages": [
+            {
+              "direction": "INBOUND",
+              "body": "My Ninja is coming up on its 600 mile service. What days do you have open next week?",
+              "deliveryStatus": "RECEIVED",
+              "createdAt": "2026-12-11T22:03:22.713Z",
+              "senderName": null
+            }
+          ],
+          "tasks": [
+            {
+              "title": "Offer Kelsey two first-service slots",
+              "dueDate": "2026-12-13T23:03:22.455Z",
+              "status": "OPEN",
+              "priority": "LOW"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "seed-ro-48244-repeat-repair",
+      "source": "demo-seed",
+      "input": {
+        "dealershipName": "CTX MotoWorks",
+        "conversation": {
+          "id": "seed-7",
+          "department": "SERVICE",
+          "status": "FOLLOW_UP_NEEDED",
+          "priority": "HIGH",
+          "subject": "RO 48244 repeat repair",
+          "customer": {
+            "name": "Grant Delaney",
+            "smsConsent": "GRANTED",
+            "notes": "Grant Delaney is part of the CTX MotoWorks demo workflow."
+          },
+          "messages": [
+            {
+              "direction": "INBOUND",
+              "body": "The fork seal you replaced last month is weeping again.",
+              "deliveryStatus": "RECEIVED",
+              "createdAt": "2026-12-11T20:03:22.692Z",
+              "senderName": null
+            },
+            {
+              "direction": "OUTBOUND",
+              "body": "Sorry about that. Bring it in and we will look at it under our workmanship warranty.",
+              "deliveryStatus": "DELIVERED",
+              "createdAt": "2026-12-11T21:03:22.692Z",
+              "senderName": "Alyssa Torres"
+            },
+            {
+              "direction": "INTERNAL",
+              "body": "Comeback on RO 48244. Same tech, same fork. Check the seal supplier lot.",
+              "deliveryStatus": "INTERNAL",
+              "createdAt": "2026-12-11T22:03:22.692Z",
+              "senderName": "Cody Johnson"
+            }
+          ],
+          "tasks": [
+            {
+              "title": "Book Grant's comeback and pull the original RO",
+              "dueDate": "2026-12-12T05:03:22.455Z",
+              "status": "OPEN",
+              "priority": "HIGH"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "seed-ro-48261-intermittent-stall",
+      "source": "demo-seed",
+      "input": {
+        "dealershipName": "CTX MotoWorks",
+        "conversation": {
+          "id": "seed-8",
+          "department": "SERVICE",
+          "status": "WAITING_ON_STAFF",
+          "priority": "HIGH",
+          "subject": "RO 48261 intermittent stall",
+          "customer": {
+            "name": "Ruben Ortega",
+            "smsConsent": "GRANTED",
+            "notes": "Ruben Ortega is part of the CTX MotoWorks demo workflow."
+          },
+          "messages": [
+            {
+              "direction": "INBOUND",
+              "body": "Any word from the tech on the stalling? I dropped it off Thursday.",
+              "deliveryStatus": "RECEIVED",
+              "createdAt": "2026-12-11T20:03:22.671Z",
+              "senderName": null
+            },
+            {
+              "direction": "INTERNAL",
+              "body": "Tech could not reproduce the stall on the first road test. Needs a longer cold-start test.",
+              "deliveryStatus": "INTERNAL",
+              "createdAt": "2026-12-11T21:03:22.671Z",
+              "senderName": "Cody Johnson"
+            },
+            {
+              "direction": "INBOUND",
+              "body": "I am supposed to ride to Big Bend on Saturday. Should I make other plans?",
+              "deliveryStatus": "RECEIVED",
+              "createdAt": "2026-12-11T22:03:22.671Z",
+              "senderName": null
+            }
+          ],
+          "tasks": [
+            {
+              "title": "Give Ruben a diagnostic answer before Saturday",
+              "dueDate": "2026-12-12T01:03:22.455Z",
+              "status": "OPEN",
+              "priority": "HIGH"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "seed-ro-48257-warranty-claim",
+      "source": "demo-seed",
+      "input": {
+        "dealershipName": "CTX MotoWorks",
+        "conversation": {
+          "id": "seed-9",
+          "department": "SERVICE",
+          "status": "WAITING_ON_STAFF",
+          "priority": "URGENT",
+          "subject": "RO 48257 warranty claim",
+          "customer": {
+            "name": "Renee Whitlock",
+            "smsConsent": "GRANTED",
+            "notes": "Renee Whitlock is part of the CTX MotoWorks demo workflow."
+          },
+          "messages": [
+            {
+              "direction": "INBOUND",
+              "body": "This is the third time I have asked about the warranty claim on my GS. It has been in your shop for nine days.",
+              "deliveryStatus": "RECEIVED",
+              "createdAt": "2026-12-11T19:03:22.644Z",
+              "senderName": null
+            },
+            {
+              "direction": "INTERNAL",
+              "body": "Warranty claim submitted 9 days ago, still unpaid. Regional rep has not replied to two emails.",
+              "deliveryStatus": "INTERNAL",
+              "createdAt": "2026-12-11T20:03:22.644Z",
+              "senderName": "Cody Johnson"
+            },
+            {
+              "direction": "OUTBOUND",
+              "body": "I am chasing the warranty approval today and will call you the moment it clears.",
+              "deliveryStatus": "DELIVERED",
+              "createdAt": "2026-12-11T21:03:22.644Z",
+              "senderName": "Alyssa Torres"
+            },
+            {
+              "direction": "INBOUND",
+              "body": "I need a real answer or I want the bike back unrepaired. Who is your service manager?",
+              "deliveryStatus": "RECEIVED",
+              "createdAt": "2026-12-11T22:03:22.644Z",
+              "senderName": null
+            }
+          ],
+          "tasks": [
+            {
+              "title": "Escalate GS warranty claim to service manager",
+              "dueDate": "2026-12-11T18:03:22.455Z",
+              "status": "OPEN",
+              "priority": "URGENT"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "seed-bike-ready-for-pickup",
+      "source": "demo-seed",
+      "input": {
+        "dealershipName": "CTX MotoWorks",
+        "conversation": {
+          "id": "seed-10",
+          "department": "SERVICE",
+          "status": "WAITING_ON_CUSTOMER",
+          "priority": "HIGH",
+          "subject": "Bike ready for pickup",
+          "customer": {
+            "name": "Priya Patel",
+            "smsConsent": "GRANTED",
+            "notes": "Priya Patel is part of the CTX MotoWorks demo workflow."
+          },
+          "messages": [
+            {
+              "direction": "OUTBOUND",
+              "body": "Your V85 TT is ready for pickup. We are here until 6.",
+              "deliveryStatus": "DELIVERED",
+              "createdAt": "2026-12-11T21:03:22.616Z",
+              "senderName": "Alyssa Torres"
+            },
+            {
+              "direction": "INTERNAL",
+              "body": "RO paid. Bike parked in service delivery row.",
+              "deliveryStatus": "INTERNAL",
+              "createdAt": "2026-12-11T22:03:22.616Z",
+              "senderName": "Cody Johnson"
+            }
+          ],
+          "tasks": [
+            {
+              "title": "Confirm pickup time",
+              "dueDate": "2026-12-12T00:03:22.455Z",
+              "status": "OPEN",
+              "priority": "HIGH"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "seed-missed-call-follow-up",
+      "source": "demo-seed",
+      "input": {
+        "dealershipName": "CTX MotoWorks",
+        "conversation": {
+          "id": "seed-11",
+          "department": "GENERAL",
+          "status": "OPEN",
+          "priority": "NORMAL",
+          "subject": "Missed call follow-up",
+          "customer": {
+            "name": "Jules Bennett",
+            "smsConsent": "GRANTED",
+            "notes": "Jules Bennett is part of the CTX MotoWorks demo workflow."
+          },
+          "messages": [
+            {
+              "direction": "OUTBOUND",
+              "body": "Hi Jules, sorry we missed your call. How can we help today?",
+              "deliveryStatus": "DELIVERED",
+              "createdAt": "2026-12-11T22:03:22.593Z",
+              "senderName": "Dana Parker"
+            }
+          ],
+          "tasks": [
+            {
+              "title": "Route missed call if no reply",
+              "dueDate": "2026-12-12T04:03:22.455Z",
+              "status": "OPEN",
+              "priority": "NORMAL"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "seed-tires-arrival",
+      "source": "demo-seed",
+      "input": {
+        "dealershipName": "CTX MotoWorks",
+        "conversation": {
+          "id": "seed-12",
+          "department": "PARTS",
+          "status": "WAITING_ON_STAFF",
+          "priority": "NORMAL",
+          "subject": "Tires arrival",
+          "customer": {
+            "name": "Marco Silva",
+            "smsConsent": "GRANTED",
+            "notes": "Marco Silva is part of the CTX MotoWorks demo workflow."
+          },
+          "messages": [
+            {
+              "direction": "INBOUND",
+              "body": "Did the Pirelli tires for my Tuareg arrive yet?",
+              "deliveryStatus": "RECEIVED",
+              "createdAt": "2026-12-11T20:03:22.569Z",
+              "senderName": null
+            },
+            {
+              "direction": "OUTBOUND",
+              "body": "Front arrived this morning. Rear is still showing tomorrow.",
+              "deliveryStatus": "FAILED",
+              "createdAt": "2026-12-11T21:03:22.569Z",
+              "senderName": "Ben Whitaker"
+            },
+            {
+              "direction": "INTERNAL",
+              "body": "Rear tire ETA slipped from supplier; check alternate distributor.",
+              "deliveryStatus": "INTERNAL",
+              "createdAt": "2026-12-11T22:03:22.569Z",
+              "senderName": "Cody Johnson"
+            }
+          ],
+          "tasks": [
+            {
+              "title": "Text Marco when rear tire lands",
+              "dueDate": "2026-12-12T23:03:22.455Z",
+              "status": "OPEN",
+              "priority": "NORMAL"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "seed-panigale-v4-availability",
+      "source": "demo-seed",
+      "input": {
+        "dealershipName": "CTX MotoWorks",
+        "conversation": {
+          "id": "seed-13",
+          "department": "SALES",
+          "status": "WAITING_ON_STAFF",
+          "priority": "URGENT",
+          "subject": "Panigale V4 availability",
+          "customer": {
+            "name": "Evan Brooks",
+            "smsConsent": "GRANTED",
+            "notes": "Evan Brooks is part of the CTX MotoWorks demo workflow."
+          },
+          "messages": [
+            {
+              "direction": "INBOUND",
+              "body": "Is the red Panigale V4 still available? I can come by after lunch.",
+              "deliveryStatus": "RECEIVED",
+              "createdAt": "2026-12-11T18:03:22.485Z",
+              "senderName": null
+            },
+            {
+              "direction": "OUTBOUND",
+              "body": "It is available. I can have it pulled up front around 1:30.",
+              "deliveryStatus": "DELIVERED",
+              "createdAt": "2026-12-11T19:03:22.485Z",
+              "senderName": "Mason Reed"
+            },
+            {
+              "direction": "INBOUND",
+              "body": "Great. Can you send the OTD number before I leave work?",
+              "deliveryStatus": "RECEIVED",
+              "createdAt": "2026-12-11T20:03:22.485Z",
+              "senderName": null
+            },
+            {
+              "direction": "INTERNAL",
+              "body": "Sales floor confirmed red Panigale is still available.",
+              "deliveryStatus": "INTERNAL",
+              "createdAt": "2026-12-11T21:03:22.485Z",
+              "senderName": "Cody Johnson"
+            },
+            {
+              "direction": "INBOUND",
+              "body": "If the number works I can put a deposit down today.",
+              "deliveryStatus": "RECEIVED",
+              "createdAt": "2026-12-11T22:03:22.485Z",
+              "senderName": null
+            }
+          ],
+          "tasks": [
+            {
+              "title": "Send OTD quote and confirm 1:30 visit",
+              "dueDate": "2026-12-12T00:03:22.875Z",
+              "status": "OPEN",
+              "priority": "URGENT"
+            },
+            {
+              "title": "Send Panigale V4 OTD quote",
+              "dueDate": "2026-12-12T01:03:22.455Z",
+              "status": "DONE",
+              "priority": "URGENT"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "hand-ro-48302-parts-delay",
+      "source": "hand-written",
+      "input": {
+        "dealershipName": "CTX MotoWorks",
+        "conversation": {
+          "id": "hand-1",
+          "department": "SERVICE",
+          "status": "WAITING_ON_STAFF",
+          "priority": "HIGH",
+          "subject": "RO 48302 clutch job, parts delay",
+          "customer": {
+            "name": "Derek Vann",
+            "smsConsent": "GRANTED",
+            "notes": "Commutes daily on the bike; no second vehicle."
+          },
+          "messages": [
+            {
+              "direction": "INBOUND",
+              "body": "Hi, dropping the Street Triple off Monday for the clutch. It's slipping in 3rd and 4th, worse when warm.",
+              "deliveryStatus": "RECEIVED",
+              "createdAt": "2026-12-07T21:10:42.922Z",
+              "senderName": null
+            },
+            {
+              "direction": "OUTBOUND",
+              "body": "Thanks Derek, you're booked for Monday 8am. Plan on about 2 days once we confirm parts.",
+              "deliveryStatus": "DELIVERED",
+              "createdAt": "2026-12-07T22:10:42.922Z",
+              "senderName": "Alyssa Torres"
+            },
+            {
+              "direction": "INTERNAL",
+              "body": "Teardown done. Friction plates worn past spec, basket notched. Need basket + plate kit. Ordered from distributor, ETA Wednesday.",
+              "deliveryStatus": "INTERNAL",
+              "createdAt": "2026-12-08T21:10:42.922Z",
+              "senderName": "Marcus Lee"
+            },
+            {
+              "direction": "OUTBOUND",
+              "body": "Update: clutch basket is also worn, so we ordered it with the plate kit. Parts due Wednesday, bike ready Thursday afternoon.",
+              "deliveryStatus": "DELIVERED",
+              "createdAt": "2026-12-08T22:10:42.922Z",
+              "senderName": "Alyssa Torres"
+            },
+            {
+              "direction": "INBOUND",
+              "body": "Ok. Is the basket covered? Bike is only 14 months old.",
+              "deliveryStatus": "RECEIVED",
+              "createdAt": "2026-12-08T23:10:42.922Z",
+              "senderName": null
+            },
+            {
+              "direction": "INTERNAL",
+              "body": "Checked warranty: 24 months factory. Basket wear could be covered, need photos for the claim.",
+              "deliveryStatus": "INTERNAL",
+              "createdAt": "2026-12-09T01:10:42.922Z",
+              "senderName": "Marcus Lee"
+            },
+            {
+              "direction": "OUTBOUND",
+              "body": "Good question. The bike is under factory warranty, so we're submitting the basket for a claim. We'll confirm before you pay anything.",
+              "deliveryStatus": "DELIVERED",
+              "createdAt": "2026-12-09T02:10:42.922Z",
+              "senderName": "Alyssa Torres"
+            },
+            {
+              "direction": "INTERNAL",
+              "body": "Distributor pushed the basket to next Tuesday. Plate kit arrived.",
+              "deliveryStatus": "INTERNAL",
+              "createdAt": "2026-12-10T21:10:42.922Z",
+              "senderName": "Marcus Lee"
+            },
+            {
+              "direction": "INBOUND",
+              "body": "Is it still Thursday? I need it for work Friday.",
+              "deliveryStatus": "RECEIVED",
+              "createdAt": "2026-12-10T22:10:42.922Z",
+              "senderName": null
+            },
+            {
+              "direction": "INBOUND",
+              "body": "Hello? Nobody answered yesterday. I need to know if I'm renting something for Friday.",
+              "deliveryStatus": "RECEIVED",
+              "createdAt": "2026-12-11T17:10:42.922Z",
+              "senderName": null
+            },
+            {
+              "direction": "INBOUND",
+              "body": "Calling the shop now, this is frustrating.",
+              "deliveryStatus": "RECEIVED",
+              "createdAt": "2026-12-11T21:10:42.922Z",
+              "senderName": null
+            }
+          ],
+          "tasks": [
+            {
+              "title": "Confirm warranty claim decision with Derek",
+              "dueDate": "2026-12-11T03:10:42.922Z",
+              "status": "OPEN",
+              "priority": "HIGH"
+            },
+            {
+              "title": "Order clutch basket",
+              "dueDate": "2026-12-08T23:10:42.922Z",
+              "status": "DONE",
+              "priority": "HIGH"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "hand-sales-trade-and-finance",
+      "source": "hand-written",
+      "input": {
+        "dealershipName": "CTX MotoWorks",
+        "conversation": {
+          "id": "hand-2",
+          "department": "SALES",
+          "status": "OPEN",
+          "priority": "NORMAL",
+          "subject": "Tracer 9 GT trade-in and financing",
+          "customer": {
+            "name": "Renee Ocampo",
+            "smsConsent": "GRANTED",
+            "notes": null
+          },
+          "messages": [
+            {
+              "direction": "INBOUND",
+              "body": "Saw the 2026 Tracer 9 GT+ in blue on your site. Is it still there? I'd trade my 2019 MT-07, about 11k miles.",
+              "deliveryStatus": "RECEIVED",
+              "createdAt": "2026-12-04T21:10:42.922Z",
+              "senderName": null
+            },
+            {
+              "direction": "OUTBOUND",
+              "body": "Hi Renee, yes it's here. Want to bring the MT-07 by for an appraisal? Saturday works well.",
+              "deliveryStatus": "DELIVERED",
+              "createdAt": "2026-12-04T22:10:42.922Z",
+              "senderName": "Priya Shah"
+            },
+            {
+              "direction": "INBOUND",
+              "body": "Saturday 10am. Also what APR are you seeing? Credit is around 740.",
+              "deliveryStatus": "RECEIVED",
+              "createdAt": "2026-12-04T23:10:42.922Z",
+              "senderName": null
+            },
+            {
+              "direction": "OUTBOUND",
+              "body": "Booked for Saturday at 10. Our finance team will go over rates then, they depend on the lender and term.",
+              "deliveryStatus": "DELIVERED",
+              "createdAt": "2026-12-05T00:10:42.922Z",
+              "senderName": "Priya Shah"
+            },
+            {
+              "direction": "INTERNAL",
+              "body": "Appraised MT-07: clean, small scuff on the right bar end. Offer $5,400. Customer wanted $6,000.",
+              "deliveryStatus": "INTERNAL",
+              "createdAt": "2026-12-06T23:10:42.922Z",
+              "senderName": "Priya Shah"
+            },
+            {
+              "direction": "OUTBOUND",
+              "body": "Thanks for coming in today. Our trade number is $5,400. Want me to run payments with that?",
+              "deliveryStatus": "DELIVERED",
+              "createdAt": "2026-12-07T00:10:42.922Z",
+              "senderName": "Priya Shah"
+            },
+            {
+              "direction": "INBOUND",
+              "body": "5400 is low. Online offers showed 5900. Can you do 5800?",
+              "deliveryStatus": "RECEIVED",
+              "createdAt": "2026-12-07T01:10:42.922Z",
+              "senderName": null
+            },
+            {
+              "direction": "INTERNAL",
+              "body": "Manager approved up to $5,700 if they buy today or tomorrow.",
+              "deliveryStatus": "INTERNAL",
+              "createdAt": "2026-12-07T19:10:42.922Z",
+              "senderName": "Marcus Lee"
+            },
+            {
+              "direction": "OUTBOUND",
+              "body": "I talked with my manager, we can do $5,700 on the trade if you're ready to move forward this week.",
+              "deliveryStatus": "DELIVERED",
+              "createdAt": "2026-12-07T20:10:42.922Z",
+              "senderName": "Priya Shah"
+            },
+            {
+              "direction": "INBOUND",
+              "body": "Let me think. What would 60 months look like with 2k down?",
+              "deliveryStatus": "RECEIVED",
+              "createdAt": "2026-12-07T23:10:42.922Z",
+              "senderName": null
+            },
+            {
+              "direction": "OUTBOUND",
+              "body": "Sending that over shortly once finance runs it.",
+              "deliveryStatus": "DELIVERED",
+              "createdAt": "2026-12-08T00:10:42.922Z",
+              "senderName": "Priya Shah"
+            },
+            {
+              "direction": "INBOUND",
+              "body": "Still waiting on the 60 month number.",
+              "deliveryStatus": "RECEIVED",
+              "createdAt": "2026-12-10T17:10:42.922Z",
+              "senderName": null
+            }
+          ],
+          "tasks": [
+            {
+              "title": "Send Renee 60-month payment quote",
+              "dueDate": "2026-12-08T05:10:42.922Z",
+              "status": "OPEN",
+              "priority": "NORMAL"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "hand-no-consent-recall",
+      "source": "hand-written",
+      "input": {
+        "dealershipName": "CTX MotoWorks",
+        "conversation": {
+          "id": "hand-3",
+          "department": "SERVICE",
+          "status": "OPEN",
+          "priority": "URGENT",
+          "subject": "Recall notice, fuel pump",
+          "customer": {
+            "name": "Hal Briggs",
+            "smsConsent": "NONE",
+            "notes": "Walk-in customer, phone on file from paperwork only. Prefers phone calls."
+          },
+          "messages": [
+            {
+              "direction": "INTERNAL",
+              "body": "Recall 26V-118 applies to VIN ending 4471 (fuel pump relay). Customer has not been contacted.",
+              "deliveryStatus": "INTERNAL",
+              "createdAt": "2026-12-09T21:10:42.922Z",
+              "senderName": "Marcus Lee"
+            },
+            {
+              "direction": "INTERNAL",
+              "body": "Tried calling, voicemail full.",
+              "deliveryStatus": "INTERNAL",
+              "createdAt": "2026-12-09T22:10:42.922Z",
+              "senderName": "Alyssa Torres"
+            },
+            {
+              "direction": "INBOUND",
+              "body": "Got a letter about a recall. Is my bike safe to ride? I ride it to work.",
+              "deliveryStatus": "RECEIVED",
+              "createdAt": "2026-12-11T03:10:42.922Z",
+              "senderName": null
+            },
+            {
+              "direction": "INTERNAL",
+              "body": "No SMS consent on file. Do not text. Need a phone call or email.",
+              "deliveryStatus": "INTERNAL",
+              "createdAt": "2026-12-11T04:10:42.922Z",
+              "senderName": "Alyssa Torres"
+            },
+            {
+              "direction": "INTERNAL",
+              "body": "Second call attempt, no answer.",
+              "deliveryStatus": "INTERNAL",
+              "createdAt": "2026-12-11T19:10:42.922Z",
+              "senderName": "Alyssa Torres"
+            }
+          ],
+          "tasks": [
+            {
+              "title": "Reach Hal about recall 26V-118 by phone",
+              "dueDate": "2026-12-10T23:10:42.922Z",
+              "status": "OPEN",
+              "priority": "URGENT"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "hand-failed-delivery-pickup",
+      "source": "hand-written",
+      "input": {
+        "dealershipName": "CTX MotoWorks",
+        "conversation": {
+          "id": "hand-4",
+          "department": "SERVICE",
+          "status": "WAITING_ON_CUSTOMER",
+          "priority": "NORMAL",
+          "subject": "RO 48290 ready for pickup",
+          "customer": {
+            "name": "Tomás Rivera",
+            "smsConsent": "GRANTED",
+            "notes": "Pays with card on file."
+          },
+          "messages": [
+            {
+              "direction": "INBOUND",
+              "body": "Can you do the 16k service on the Africa Twin this week? Also the chain is clunking.",
+              "deliveryStatus": "RECEIVED",
+              "createdAt": "2026-12-09T21:10:42.922Z",
+              "senderName": null
+            },
+            {
+              "direction": "OUTBOUND",
+              "body": "Yes, Thursday works. We'll check the chain and sprockets too.",
+              "deliveryStatus": "DELIVERED",
+              "createdAt": "2026-12-09T22:10:42.922Z",
+              "senderName": "Alyssa Torres"
+            },
+            {
+              "direction": "INTERNAL",
+              "body": "16k service done. Chain and both sprockets replaced, customer approved by phone. Total $812.40.",
+              "deliveryStatus": "INTERNAL",
+              "createdAt": "2026-12-10T17:10:42.922Z",
+              "senderName": "Marcus Lee"
+            },
+            {
+              "direction": "OUTBOUND",
+              "body": "Your Africa Twin is ready. Total is $812.40. We're open until 6 today.",
+              "deliveryStatus": "FAILED",
+              "createdAt": "2026-12-11T15:10:42.922Z",
+              "senderName": "Alyssa Torres"
+            },
+            {
+              "direction": "OUTBOUND",
+              "body": "Hi Tomás, your bike is ready for pickup. We close at 6 tonight.",
+              "deliveryStatus": "FAILED",
+              "createdAt": "2026-12-11T16:10:42.922Z",
+              "senderName": "Alyssa Torres"
+            },
+            {
+              "direction": "INTERNAL",
+              "body": "Both texts failed, carrier error 30003. Number may be off.",
+              "deliveryStatus": "INTERNAL",
+              "createdAt": "2026-12-11T17:10:42.922Z",
+              "senderName": "Alyssa Torres"
+            }
+          ],
+          "tasks": [
+            {
+              "title": "Call Tomás about pickup",
+              "dueDate": "2026-12-11T21:10:42.922Z",
+              "status": "OPEN",
+              "priority": "NORMAL"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "hand-parts-backorder-angry",
+      "source": "hand-written",
+      "input": {
+        "dealershipName": "CTX MotoWorks",
+        "conversation": {
+          "id": "hand-5",
+          "department": "PARTS",
+          "status": "WAITING_ON_STAFF",
+          "priority": "HIGH",
+          "subject": "Windscreen special order",
+          "customer": {
+            "name": "Bea Lindqvist",
+            "smsConsent": "GRANTED",
+            "notes": "Paid deposit $150 on special order."
+          },
+          "messages": [
+            {
+              "direction": "INBOUND",
+              "body": "Ordering the tall touring windscreen for the R 1300 GS. Deposit is fine.",
+              "deliveryStatus": "RECEIVED",
+              "createdAt": "2026-11-25T07:10:42.922Z",
+              "senderName": null
+            },
+            {
+              "direction": "OUTBOUND",
+              "body": "Done, deposit taken. Usually 7 to 10 business days.",
+              "deliveryStatus": "DELIVERED",
+              "createdAt": "2026-11-25T08:10:42.922Z",
+              "senderName": "Priya Shah"
+            },
+            {
+              "direction": "INBOUND",
+              "body": "It's been two weeks. Any tracking?",
+              "deliveryStatus": "RECEIVED",
+              "createdAt": "2026-12-03T15:10:42.922Z",
+              "senderName": null
+            },
+            {
+              "direction": "OUTBOUND",
+              "body": "Checking with BMW, will update you today.",
+              "deliveryStatus": "DELIVERED",
+              "createdAt": "2026-12-03T17:10:42.922Z",
+              "senderName": "Priya Shah"
+            },
+            {
+              "direction": "INTERNAL",
+              "body": "BMW shows backorder, no ETA.",
+              "deliveryStatus": "INTERNAL",
+              "createdAt": "2026-12-03T18:10:42.922Z",
+              "senderName": "Priya Shah"
+            },
+            {
+              "direction": "INBOUND",
+              "body": "Never heard back.",
+              "deliveryStatus": "RECEIVED",
+              "createdAt": "2026-12-06T23:10:42.922Z",
+              "senderName": null
+            },
+            {
+              "direction": "OUTBOUND",
+              "body": "Sorry Bea, it's on backorder with no date yet. We'll watch it daily.",
+              "deliveryStatus": "DELIVERED",
+              "createdAt": "2026-12-07T00:10:42.922Z",
+              "senderName": "Priya Shah"
+            },
+            {
+              "direction": "INBOUND",
+              "body": "That was 4 days ago. I leave for a trip in 9 days. If it won't make it I want my deposit back.",
+              "deliveryStatus": "RECEIVED",
+              "createdAt": "2026-12-10T17:10:42.922Z",
+              "senderName": null
+            },
+            {
+              "direction": "INBOUND",
+              "body": "Please answer. Refund or windscreen.",
+              "deliveryStatus": "RECEIVED",
+              "createdAt": "2026-12-11T20:10:42.922Z",
+              "senderName": null
+            }
+          ],
+          "tasks": [
+            {
+              "title": "Check BMW windscreen backorder",
+              "dueDate": "2026-12-07T19:10:42.922Z",
+              "status": "OPEN",
+              "priority": "NORMAL"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "hand-finance-docs-closed",
+      "source": "hand-written",
+      "input": {
+        "dealershipName": "CTX MotoWorks",
+        "conversation": {
+          "id": "hand-6",
+          "department": "FINANCE",
+          "status": "CLOSED",
+          "priority": "LOW",
+          "subject": "Title and payoff paperwork",
+          "customer": {
+            "name": "Gus Ferreira",
+            "smsConsent": "GRANTED",
+            "notes": null
+          },
+          "messages": [
+            {
+              "direction": "INBOUND",
+              "body": "Do you need anything else for the payoff on my old bike?",
+              "deliveryStatus": "RECEIVED",
+              "createdAt": "2026-11-29T11:10:42.922Z",
+              "senderName": null
+            },
+            {
+              "direction": "OUTBOUND",
+              "body": "Just the lender's 10-day payoff letter. You can email or text a photo.",
+              "deliveryStatus": "DELIVERED",
+              "createdAt": "2026-11-29T12:10:42.922Z",
+              "senderName": "Marcus Lee"
+            },
+            {
+              "direction": "INBOUND",
+              "body": "Sent it to your email.",
+              "deliveryStatus": "RECEIVED",
+              "createdAt": "2026-11-29T13:10:42.922Z",
+              "senderName": null
+            },
+            {
+              "direction": "OUTBOUND",
+              "body": "Got it, payoff sent to the lender today. You're all set.",
+              "deliveryStatus": "DELIVERED",
+              "createdAt": "2026-12-01T13:10:42.922Z",
+              "senderName": "Marcus Lee"
+            },
+            {
+              "direction": "INBOUND",
+              "body": "Thanks!",
+              "deliveryStatus": "RECEIVED",
+              "createdAt": "2026-12-01T14:10:42.922Z",
+              "senderName": null
+            }
+          ],
+          "tasks": [
+            {
+              "title": "Send payoff to lender",
+              "dueDate": "2026-12-01T03:10:42.922Z",
+              "status": "DONE",
+              "priority": "LOW"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "hand-repeat-warranty-long",
+      "source": "hand-written",
+      "input": {
+        "dealershipName": "CTX MotoWorks",
+        "conversation": {
+          "id": "hand-7",
+          "department": "SERVICE",
+          "status": "WAITING_ON_STAFF",
+          "priority": "NORMAL",
+          "subject": "Used Scrambler check engine light",
+          "customer": {
+            "name": "Ivy Okafor",
+            "smsConsent": "GRANTED",
+            "notes": "Bought used Scrambler 1100 from us, 60-day dealer warranty."
+          },
+          "messages": [
+            {
+              "direction": "INBOUND",
+              "body": "Bought a used Scrambler 1100 from you last month. The check engine light came on.",
+              "deliveryStatus": "RECEIVED",
+              "createdAt": "2026-11-28T15:10:42.922Z",
+              "senderName": null
+            },
+            {
+              "direction": "OUTBOUND",
+              "body": "Sorry to hear that. Can you send a photo of the dash? Does it run normally?",
+              "deliveryStatus": "DELIVERED",
+              "createdAt": "2026-11-29T06:10:42.922Z",
+              "senderName": "Alyssa Torres"
+            },
+            {
+              "direction": "INBOUND",
+              "body": "Runs fine, light is solid amber.",
+              "deliveryStatus": "RECEIVED",
+              "createdAt": "2026-11-29T21:10:42.922Z",
+              "senderName": null
+            },
+            {
+              "direction": "OUTBOUND",
+              "body": "Likely a sensor. We can read the code Friday morning.",
+              "deliveryStatus": "DELIVERED",
+              "createdAt": "2026-11-30T12:10:42.922Z",
+              "senderName": "Alyssa Torres"
+            },
+            {
+              "direction": "INTERNAL",
+              "body": "Code P0130, O2 sensor bank 1. Under our 60-day used warranty.",
+              "deliveryStatus": "INTERNAL",
+              "createdAt": "2026-12-01T03:10:42.922Z",
+              "senderName": "Marcus Lee"
+            },
+            {
+              "direction": "OUTBOUND",
+              "body": "It's the O2 sensor. Covered under your 60-day warranty. Part arrives Tuesday.",
+              "deliveryStatus": "DELIVERED",
+              "createdAt": "2026-12-01T18:10:42.922Z",
+              "senderName": "Alyssa Torres"
+            },
+            {
+              "direction": "INBOUND",
+              "body": "Great, thanks.",
+              "deliveryStatus": "RECEIVED",
+              "createdAt": "2026-12-02T09:10:42.922Z",
+              "senderName": null
+            },
+            {
+              "direction": "OUTBOUND",
+              "body": "Part's in. Can you bring it Wednesday?",
+              "deliveryStatus": "DELIVERED",
+              "createdAt": "2026-12-03T00:10:42.922Z",
+              "senderName": "Alyssa Torres"
+            },
+            {
+              "direction": "INBOUND",
+              "body": "Wednesday works.",
+              "deliveryStatus": "RECEIVED",
+              "createdAt": "2026-12-03T15:10:42.922Z",
+              "senderName": null
+            },
+            {
+              "direction": "INTERNAL",
+              "body": "O2 sensor replaced, cleared code, test ride ok.",
+              "deliveryStatus": "INTERNAL",
+              "createdAt": "2026-12-04T06:10:42.922Z",
+              "senderName": "Marcus Lee"
+            },
+            {
+              "direction": "OUTBOUND",
+              "body": "All done, light cleared. Ready any time.",
+              "deliveryStatus": "DELIVERED",
+              "createdAt": "2026-12-04T21:10:42.922Z",
+              "senderName": "Alyssa Torres"
+            },
+            {
+              "direction": "INBOUND",
+              "body": "Picked it up, thanks. Light is back on though, came on 20 miles later.",
+              "deliveryStatus": "RECEIVED",
+              "createdAt": "2026-12-05T12:10:42.922Z",
+              "senderName": null
+            },
+            {
+              "direction": "OUTBOUND",
+              "body": "That's not right. Let's get it back in, would Monday work?",
+              "deliveryStatus": "DELIVERED",
+              "createdAt": "2026-12-06T03:10:42.922Z",
+              "senderName": "Alyssa Torres"
+            },
+            {
+              "direction": "INBOUND",
+              "body": "Monday I can't. Tuesday?",
+              "deliveryStatus": "RECEIVED",
+              "createdAt": "2026-12-06T18:10:42.922Z",
+              "senderName": null
+            },
+            {
+              "direction": "OUTBOUND",
+              "body": "Tuesday 8am it is.",
+              "deliveryStatus": "DELIVERED",
+              "createdAt": "2026-12-07T09:10:42.922Z",
+              "senderName": "Alyssa Torres"
+            },
+            {
+              "direction": "INTERNAL",
+              "body": "Same code returned. Wiring harness chafed near the subframe. Repairing harness, warranty.",
+              "deliveryStatus": "INTERNAL",
+              "createdAt": "2026-12-08T00:10:42.922Z",
+              "senderName": "Marcus Lee"
+            },
+            {
+              "direction": "OUTBOUND",
+              "body": "Found it: a chafed wire near the subframe was the real cause. Repairing it under warranty, ready tomorrow.",
+              "deliveryStatus": "DELIVERED",
+              "createdAt": "2026-12-08T15:10:42.922Z",
+              "senderName": "Alyssa Torres"
+            },
+            {
+              "direction": "INBOUND",
+              "body": "Ok. Third trip though. Can I get a loaner next time?",
+              "deliveryStatus": "RECEIVED",
+              "createdAt": "2026-12-09T06:10:42.922Z",
+              "senderName": null
+            },
+            {
+              "direction": "INTERNAL",
+              "body": "GM ok'd a $50 accessory credit for the hassle. Loaner fleet is full this week.",
+              "deliveryStatus": "INTERNAL",
+              "createdAt": "2026-12-09T21:10:42.922Z",
+              "senderName": "Marcus Lee"
+            },
+            {
+              "direction": "INBOUND",
+              "body": "Also are you covering my Uber both days? That's $64.",
+              "deliveryStatus": "RECEIVED",
+              "createdAt": "2026-12-10T12:10:42.922Z",
+              "senderName": null
+            }
+          ],
+          "tasks": [
+            {
+              "title": "Decide on Uber reimbursement for Ivy",
+              "dueDate": "2026-12-11T13:10:42.922Z",
+              "status": "OPEN",
+              "priority": "NORMAL"
+            },
+            {
+              "title": "Repair harness under warranty",
+              "dueDate": "2026-12-10T17:10:42.922Z",
+              "status": "DONE",
+              "priority": "NORMAL"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

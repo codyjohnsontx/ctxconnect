@@ -10,6 +10,7 @@
     "lint": "prisma format --check && eslint",
     "test": "node --import tsx --test tests/*.test.ts",
     "twilio:replay": "node --import tsx scripts/twilio-replay.ts",
+    "brief:bench": "node --import tsx scripts/brief-bench.ts",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "prisma:migrate:deploy": "prisma migrate deploy",

@@ -1,0 +1,113 @@
+{
+  "model": "gemini-3.8-flash",
+  "baseUrl": "https://generativelanguage.googleapis.com/v1beta/openai/",
+  "fixtureNow": "2026-12-11T23:10:42.922Z",
+  "gapMs": 6000,
+  "variants": [
+    "baseline",
+    "json",
+    "toon"
+  ],
+  "samples": [
+    {
+      "key": "seed-ro-48219-service-update",
+      "variant": "baseline",
+      "order": 0,
+      "startedAt": "2026-12-11T23:39:32.258Z",
+      "firstTokenMs": 57912.998750000006,
+      "firstWordsMs": 57912.998750000006,
+      "totalMs": 57912.999584000005,
+      "promptTokens": 793,
+      "completionTokens": 264,
+      "reasoningTokens": null,
+      "finishReason": "stop",
+      "ok": true,
+      "error": null,
+      "brief": {
+        "summary": "Nina Caldwell requested an update on her Tiger for an upcoming weekend trip. CTX MotoWorks requires approval on RO 48219 for rear tire and brake pad work. Nina indicated she is in meetings and asked for a clear voicemail with the details.",
+        "customerNeed": "A clear voicemail detailing the estimate and options for rear tire and brake pads so she can approve work before her weekend trip.",
+        "riskLevel": "HIGH",
+        "riskReasons": [
+          "Conversation priority is set to HIGH.",
+          "Task 'Call Nina with estimate approval' is overdue.",
+          "Customer has an impending weekend trip deadline.",
+          "Repair work is currently blocked awaiting customer estimate approval."
+        ],
+        "escalationRecommended": true,
+        "escalationReason": "High priority follow-up task is overdue while service approval is pending for an upcoming weekend trip.",
+        "suggestedDepartment": "SERVICE",
+        "suggestedNextAction": "Place a phone call to Nina Caldwell and leave a detailed voicemail outlining the rear tire and brake pad estimate options for RO 48219.",
+        "suggestedReply": "Hi Nina, we received your note. We will call you shortly to leave a detailed voicemail with your tire and brake pad estimate details for RO 48219.",
+        "suggestedTaskTitle": "Leave detailed voicemail with estimate details for Nina Caldwell",
+        "confidence": 95
+      },
+      "modelHeldReply": null
+    },
+    {
+      "key": "seed-ro-48219-service-update",
+      "variant": "json",
+      "order": 1,
+      "startedAt": "2026-12-11T23:40:36.179Z",
+      "firstTokenMs": 106345.06775000002,
+      "firstWordsMs": 106648.342167,
+      "totalMs": 108399.777417,
+      "promptTokens": 580,
+      "completionTokens": 263,
+      "reasoningTokens": null,
+      "finishReason": "stop",
+      "ok": true,
+      "error": null,
+      "brief": {
+        "summary": "Nina Caldwell requested a voicemail update on her Tiger for an upcoming weekend trip. RO 48219 is awaiting her approval for rear tire and brake pad work.",
+        "customerNeed": "The customer needs a clear voicemail detailing estimate options for rear tire and brake pad approval.",
+        "riskLevel": "HIGH",
+        "riskReasons": [
+          "High priority ticket status",
+          "Open call task is overdue",
+          "Customer needs motorcycle for weekend trip"
+        ],
+        "escalationRecommended": true,
+        "escalationReason": "The task to call the customer with estimate options is significantly overdue while work is pending for a weekend trip.",
+        "suggestedDepartment": "SERVICE",
+        "suggestedNextAction": "Call Nina immediately to leave a detailed voicemail with tire and brake options, then text to confirm it was sent.",
+        "suggestedReply": "Hi Nina, we just called and left you a detailed voicemail regarding the tire and brake pad options for your Tiger so we can get your approval. Let us know if you have any questions!",
+        "suggestedTaskTitle": "Leave detailed voicemail for Nina regarding estimate",
+        "confidence": 95
+      },
+      "modelHeldReply": null
+    },
+    {
+      "key": "seed-ro-48219-service-update",
+      "variant": "toon",
+      "order": 2,
+      "startedAt": "2026-12-11T23:42:30.582Z",
+      "firstTokenMs": 54836.19125,
+      "firstWordsMs": 55094.521917000005,
+      "totalMs": 56633.866167,
+      "promptTokens": 566,
+      "completionTokens": 243,
+      "reasoningTokens": null,
+      "finishReason": "stop",
+      "ok": true,
+      "error": null,
+      "brief": {
+        "summary": "Nina Caldwell requested a voicemail regarding RO 48219 updates for her upcoming weekend trip. The service team is waiting on estimate approval for her rear tire and brake pads.",
+        "customerNeed": "The customer needs a detailed voicemail with tire and brake options to approve her service estimate.",
+        "riskLevel": "HIGH",
+        "riskReasons": [
+          "Priority is marked HIGH",
+          "Open task is overdue",
+          "Customer needs bike for weekend trip"
+        ],
+        "escalationRecommended": true,
+        "escalationReason": "The high-priority task to call the customer with estimate details is significantly overdue.",
+        "suggestedDepartment": "SERVICE",
+        "suggestedNextAction": "Call Nina and leave a detailed voicemail with tire and brake options for RO 48219 approval.",
+        "suggestedReply": "Hi Nina, we received your message and will call to leave a detailed voicemail with your tire and brake options shortly.",
+        "suggestedTaskTitle": "Call Nina to leave estimate voicemail",
+        "confidence": 95
+      },
+      "modelHeldReply": null
+    }
+  ]
+}
