@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { demoRepliesKey, parseDemoReplies, threadInOrder } from "../src/lib/demo-replies";
-import { demoUnbriefedCustomerPhone } from "../src/lib/demo-fixtures";
+import { demoUnbriefedCustomerPhone, demoUnbriefedCustomerSavedBrief } from "../src/lib/demo-fixtures";
 import { demoVisit, heldBackBriefPhone } from "../src/lib/demo-visit";
 import { draftWithReply } from "../src/lib/use-reply";
 
@@ -36,6 +36,15 @@ describe("Use reply", () => {
       draftWithReply({ body: typed, blanks: [] }, "I can call tomorrow.").body,
       `${typed}\n\nI can call tomorrow.`,
     );
+  });
+});
+
+describe("the saved brief a demo visitor falls back to", () => {
+  it("suggests a reply that Use reply can take", () => {
+    const { suggestedReply } = demoUnbriefedCustomerSavedBrief;
+
+    assert.ok(suggestedReply, "the saved brief suggests no reply, so Use reply is greyed out");
+    assert.equal(draftWithReply({ body: "", blanks: [] }, suggestedReply).body, suggestedReply);
   });
 });
 

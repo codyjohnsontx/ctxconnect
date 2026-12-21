@@ -77,7 +77,8 @@ watch the AI write a brief.
   shared. Visitors past the caps (5 an hour and 20 a day by default) see the saved brief
   rather than one being written.
 - The first saved brief of the day is the seed's, written before the last note on the
-  thread, so it is marked as an earlier brief and suggests no reply.
+  thread, so it is marked as an earlier brief. It suggests a reply, so `Use reply` works
+  there too.
 - Known limit: each visitor who has one written saves another brief, and the Command Center lists high-risk
   briefs rather than conversations, so a visitor who has asked can see that customer there
   more than once.
