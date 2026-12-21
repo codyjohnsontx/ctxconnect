@@ -2,7 +2,10 @@
 
 ## Status
 
-Built
+Built, with the message-volume and response-time non-goal superseded on
+2026-12-21: both windows now read the dealership's day from
+`src/lib/dealership-day.ts`, so `getCommandCenterData` holds one "today". The
+scope, non-goal and risk below describe the state this change shipped into.
 
 ## Date
 

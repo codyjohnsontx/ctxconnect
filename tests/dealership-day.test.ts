@@ -3,7 +3,11 @@ import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, it } from "node:test";
-import { dealershipTimeZone, endOfDealershipDay } from "../src/lib/dealership-day";
+import {
+  dealershipTimeZone,
+  endOfDealershipDay,
+  startOfDealershipDay,
+} from "../src/lib/dealership-day";
 
 // A due date is an instant, and an instant is not a day until something picks a
 // timezone to read it in. Three surfaces used to pick the server's, which is
@@ -87,6 +91,67 @@ describe("when the dealership's day ends", () => {
         wallClock(now, timeZone).split(",")[0],
         `${timeZone} ends on a different day than it is`,
       );
+    }
+  });
+});
+
+describe("when the dealership's day begins", () => {
+  it("opens the day the advisor is standing in, not the one the server is", () => {
+    // 00:30 UTC on the 1st is still the evening of the 31st in Chicago, so a
+    // message sent then is one of the 31st's.
+    const now = new Date("2026-09-01T00:30:00.000Z");
+
+    assert.equal(
+      startOfDealershipDay(now, { timeZone: "America/Chicago" }).toISOString(),
+      "2026-08-31T05:00:00.000Z",
+    );
+  });
+
+  it("counts days back in calendar days, so a window across a clock change starts at midnight", () => {
+    // Chicago falls back on 1 November; 14 days before the 10th is 27 October,
+    // which was on daylight time.
+    const start = startOfDealershipDay(new Date("2026-11-10T18:00:00.000Z"), {
+      daysBack: 14,
+      timeZone: "America/Chicago",
+    });
+
+    assert.equal(start.toISOString(), "2026-10-27T05:00:00.000Z");
+    assert.match(wallClock(start, "America/Chicago"), /, 00:00:00$/);
+  });
+
+  it("opens at the first midnight when the clocks fall back across midnight", () => {
+    // Atlantic/Azores falls back at 01:00Z on 25 October 2026, so its wall
+    // reads 00:00 at 00:00Z and again at 01:00Z. Asked before and after the
+    // change, the day still starts at the first one.
+    for (const now of ["2026-10-25T00:30:00.000Z", "2026-10-25T12:00:00.000Z"]) {
+      assert.equal(
+        startOfDealershipDay(new Date(now), { timeZone: "Atlantic/Azores" }).toISOString(),
+        "2026-10-25T00:00:00.000Z",
+        `asked at ${now}`,
+      );
+    }
+  });
+
+  it("lands on the first moment of that day in every zone it is given", () => {
+    const now = new Date("2026-08-31T20:24:58.000Z");
+
+    for (const timeZone of [
+      "America/Chicago",
+      "UTC",
+      "Europe/Berlin",
+      "Asia/Kolkata",
+      "Pacific/Kiritimati",
+    ]) {
+      const start = startOfDealershipDay(now, { timeZone });
+
+      assert.match(wallClock(start, timeZone), /, 00:00:00$/, `${timeZone} does not start at midnight`);
+      assert.equal(
+        wallClock(start, timeZone).split(",")[0],
+        wallClock(now, timeZone).split(",")[0],
+        `${timeZone} starts on a different day than it is`,
+      );
+      // The day it opens is the day endOfDealershipDay closes.
+      assert.equal(endOfDealershipDay(start, timeZone).getTime(), endOfDealershipDay(now, timeZone).getTime());
     }
   });
 });

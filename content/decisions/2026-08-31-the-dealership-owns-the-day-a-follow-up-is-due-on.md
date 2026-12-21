@@ -102,6 +102,8 @@ var can become a column the day a second dealership exists, and
   response-time windows still run on the server's day. Left deliberately - it is
   a different question about a different clock, and folding it in would widen a
   defect fix into a rewrite of the analytics window.
+  Superseded on 2026-12-21: both windows now read the dealership's day from
+  `src/lib/dealership-day.ts`.
 
 ## Feature Notes
 

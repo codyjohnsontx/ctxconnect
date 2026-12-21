@@ -1,4 +1,4 @@
-import { startOfDay, endOfDay, subDays } from "date-fns";
+import { subDays } from "date-fns";
 import {
   ConversationStatus,
   DeliveryStatus,
@@ -34,7 +34,7 @@ import {
   notificationHref,
   syncOperationalNotifications,
 } from "@/lib/notifications";
-import { endOfDealershipDay } from "@/lib/dealership-day";
+import { endOfDealershipDay, startOfDealershipDay } from "@/lib/dealership-day";
 import { type NewestReplyRow, newestRepliesQuery } from "@/lib/newest-reply-query";
 import { scopedTaskWhere } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
@@ -685,15 +685,12 @@ export async function getCommandCenterData(
 
   const scope = scopedConversationWhere(user);
   const now = new Date();
-  const todayStart = startOfDay(now);
-  const todayEnd = endOfDay(now);
-  // Whether a follow-up is due today is answered on the dealership's day, not
-  // on the server's - see src/lib/dealership-day.ts. todayStart/todayEnd above
-  // still bound the message-volume and response-time windows on the server's
-  // day; that is a different question about a different clock, and deliberately
-  // left where it was.
+  // "Today" is the dealership's day, not the server's - see
+  // src/lib/dealership-day.ts. One boundary bounds the follow-ups due today,
+  // the message volume and the 14-day response-time window.
+  const todayStart = startOfDealershipDay(now);
   const dueDayEnd = endOfDealershipDay(now);
-  const responseWindowStart = subDays(todayStart, 14);
+  const responseWindowStart = startOfDealershipDay(now, { daysBack: 14 });
   const selectedFocus = isCommandCenterFocus(focusParam) ? focusParam : undefined;
   const userCanSeeAll = canSeeAll(user);
   const taskScope = scopedTaskWhere(user);
@@ -847,7 +844,7 @@ export async function getCommandCenterData(
     }),
     prisma.message.count({
       where: {
-        createdAt: { gte: todayStart, lte: todayEnd },
+        createdAt: { gte: todayStart, lte: dueDayEnd },
         conversation: scope,
       },
     }),
