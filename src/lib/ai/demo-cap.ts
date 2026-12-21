@@ -191,3 +191,7 @@ export const DEMO_DAILY_CAP_MESSAGE =
 
 /** Said with the saved brief a visitor gets when a cap stops theirs being written. */
 export const DEMO_SAVED_BRIEF_MESSAGE = "The demo has used its new briefs for now, so this is the saved one.";
+
+/** Said with the saved brief a visitor gets when the provider fails to write theirs. */
+export const DEMO_PROVIDER_FAILURE_MESSAGE =
+  "The AI could not write a new brief just now, so this is the saved one.";

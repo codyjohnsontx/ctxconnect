@@ -24,7 +24,8 @@ export type BriefDraft = {
 /** One line of the streamed answer from POST /api/ai/ops-brief. */
 export type BriefStreamEvent<Insight> =
   | { draft: BriefDraft }
-  | { insight: Insight }
+  /** `notice` says why this is not a brief just written, when it is not. */
+  | { insight: Insight; notice?: string }
   | { error: string; status: number };
 
 export const BRIEF_STREAM_CONTENT_TYPE = "application/x-ndjson";
