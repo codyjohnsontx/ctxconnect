@@ -11,7 +11,7 @@ import {
   remainingDemoAiCallsToday,
   remainingDemoBriefQuota,
 } from "@/lib/ai/demo-cap";
-import { DEMO_BRIEF_COOKIE, demoBriefCookieOptions, demoVisit } from "@/lib/demo-visit";
+import { DEMO_BRIEF_COOKIE, heldBackBriefPhone, withoutHeldBack } from "@/lib/demo-visit";
 import { prisma } from "@/lib/prisma";
 import {
   ConversationStatus,
@@ -1584,22 +1584,16 @@ export async function runAiBriefPass(): Promise<string> {
     beforeBrief = (conversationId) => recordDemoAiCall({ source: "run_pass", userId: user.id, conversationId });
   }
 
+  const heldBackPhone = heldBackBriefPhone(user, (await cookies()).get(DEMO_BRIEF_COOKIE)?.value);
+
   // Scoped to what this user can see: an advisor's button should not spend
   // briefs on the sales lane she cannot open.
   const result = await runAmbientBriefPass({
     userId: user.id,
     maxBriefs,
-    scope: scopedConversationWhere(user),
+    scope: withoutHeldBack(scopedConversationWhere(user), heldBackPhone),
     beforeBrief,
   });
-
-  // A pass covers the thread held back from this visitor too, so they now see
-  // its brief; otherwise the result would name a brief that is not on screen.
-  const visit = demoVisit(user);
-
-  if (visit !== null) {
-    (await cookies()).set(DEMO_BRIEF_COOKIE, visit, demoBriefCookieOptions);
-  }
 
   revalidatePath("/inbox");
   revalidatePath("/command-center");
@@ -1609,7 +1603,9 @@ export async function runAiBriefPass(): Promise<string> {
   }
 
   if (result.eligible === 0) {
-    return "Nothing to brief. Every conversation already has a brief newer than its last message.";
+    return heldBackPhone === null
+      ? "Nothing to brief. Every conversation already has a brief newer than its last message."
+      : "Nothing else to brief. To watch a brief being written, open the second conversation and press Generate brief.";
   }
 
   // One shape for every outcome, so no branch can report a run by the part of it

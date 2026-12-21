@@ -81,7 +81,8 @@ If someone asks whether the AI is really running: `Run pass` in the header runs 
 in front of them and says what it did. The shared demo writes a few new briefs an hour,
 so do not press it twice in a row in front of a room. It also has a daily allowance that
 runs out by itself on a busy day; once it is spent, `Run pass` says new briefs resume
-after midnight Pacific, and the briefs already written still show.
+after midnight Pacific, and the briefs already written still show. It leaves Nina
+Caldwell's thread for you, so `Generate brief` there still works afterwards.
 
 ---
 

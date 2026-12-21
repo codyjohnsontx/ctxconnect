@@ -185,8 +185,6 @@ export function InboxView({
   const clearFiltersTarget = clearFiltersHref(searchParams, selectedConversation?.id);
   const inboxHeading = <h1 className="text-600 font-semibold tracking-tight">Inbox</h1>;
   const filterControlsKey = INBOX_FILTER_KEYS.map((key) => searchParams[key] ?? "").join("|");
-  // The thread is rendered oldest message first, so its newest is the last one.
-  const latestMessage = selectedConversation?.messages.at(-1) ?? null;
 
   // Exactly the space between the demo strip and the phone's bottom bar (4rem,
   // the shell's own padding for it), so neither the page nor the strip scrolls:
@@ -579,8 +577,11 @@ export function InboxView({
               conversationId={selectedConversation.id}
               demoVisit={demoVisit}
               demoSenderName={currentUser.name ?? "Staff"}
-              latestMessageId={latestMessage?.id ?? null}
-              latestMessageIsHers={latestMessage?.senderUserId === currentUser.id}
+              messages={selectedConversation.messages.map((message) => ({
+                id: message.id,
+                createdAt: message.createdAt,
+                isHers: message.senderUserId === currentUser.id,
+              }))}
               // On a phone the conversation is part of the page rather than a
               // window inside it: a fixed-height box gave a 390x844 screen a
               // 287px porthole onto the thread, with its own scrollbar inside a

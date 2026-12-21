@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import { after, before, beforeEach, describe, it } from "node:test";
 import { Department, MessageDirection, Priority, Role } from "../src/generated/prisma/enums";
 import { demoUnbriefedCustomerPhone } from "../src/lib/demo-fixtures";
-import { type Browser, postAs, signIn } from "./signed-in-request";
+import { type Browser, postAs, runAs, signIn } from "./signed-in-request";
 
 // Gemini's free tier allows 20 calls a day per Google project, so the demo's
 // deployment counts every model call it makes - a visitor's brief, Run pass,
@@ -341,6 +341,66 @@ describe("the demo's daily AI allowance", { skip: !databaseUrl && "TEST_DATABASE
         assert.equal((await onScreen(browser)).panel, "Saved brief.");
       });
     }
+
+    /** The Command Center page as this browser is served it. */
+    async function commandCenter(browser: Browser) {
+      const { default: CommandCenterPage } = await import("../src/app/(app)/command-center/page");
+      const { renderToStaticMarkup } = await import("react-dom/server");
+
+      return renderToStaticMarkup(
+        await runAs(browser, () => CommandCenterPage({ searchParams: Promise.resolve({}) })),
+      );
+    }
+
+    const highRiskCount = (html: string) =>
+      Number(/>(\d+)<\/div><div[^>]*>High-risk briefs</.exec(html)?.[1]);
+
+    it("keeps the saved brief off the Command Center until this visitor has asked", async () => {
+      process.env.DEMO_AI_HOURLY_LIMIT = "0";
+      const [asked, notAsked] = [await visitor(), await visitor()];
+      const staff = await signIn({ id: advisorId, isDemo: false });
+
+      await askForBrief(asked);
+
+      const withoutIt = await commandCenter(notAsked);
+      assert.ok(!withoutIt.includes("Saved brief."));
+
+      for (const browser of [asked, staff]) {
+        const withIt = await commandCenter(browser);
+
+        assert.ok(withIt.includes("Saved brief."));
+        assert.equal(highRiskCount(withIt), highRiskCount(withoutIt) + 1);
+      }
+    });
+
+    it("leaves the thread for the visitor to brief when they press Run pass first", async () => {
+      const { runAiBriefPass } = await import("../src/app/actions");
+      process.env.DEMO_AI_HOURLY_LIMIT = "50";
+      providerSummary = "Written by the pass.";
+      // Behind its thread, so a pass that considered it would brief it.
+      await prisma.conversationAiInsight.updateMany({
+        where: { conversationId },
+        data: { createdAt: new Date(Date.now() - 120_000) },
+      });
+      const briefs = () => prisma.conversationAiInsight.count({ where: { conversationId } });
+      const browser = await visitor();
+
+      await runAs(browser, runAiBriefPass);
+
+      assert.equal(await briefs(), 1);
+      assert.equal((await onScreen(browser)).panel, null);
+
+      providerSummary = "Written in front of them.";
+      assert.equal((await askForBrief(browser)).insight.summary, "Written in front of them.");
+
+      // Staff press the same button and the thread is theirs like any other.
+      await prisma.conversationAiInsight.updateMany({
+        where: { conversationId },
+        data: { createdAt: new Date(Date.now() - 120_000) },
+      });
+      await runAs(await signIn({ id: advisorId, isDemo: false }), runAiBriefPass);
+      assert.equal(await briefs(), 3);
+    });
 
     it("shows the saved brief on the next render when the provider refuses", async () => {
       const browser = await visitor();

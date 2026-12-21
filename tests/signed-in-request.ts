@@ -7,9 +7,11 @@ import { encode } from "next-auth/jwt";
  * Outside a request Next's `cookies()` and `headers()` throw, so they are
  * swapped for this browser's own. Everything behind them is real: the session
  * is a signed NextAuth token and the account is read from the database, so a
- * route decides who is asking exactly as it does in the app.
+ * route decides who is asking exactly as it does in the app. `revalidatePath()`
+ * throws there too, and has no page cache to clear.
  */
 const require = createRequire(import.meta.url);
+(require("next/cache") as Record<string, unknown>).revalidatePath = () => {};
 const nextHeaders = require("next/headers") as Record<string, unknown>;
 
 let jar = new Map<string, string>();
@@ -36,9 +38,14 @@ export async function signIn(account: { id: string; isDemo: boolean; signedInAt?
   return new Map([["next-auth.session-token", token]]);
 }
 
-/** Calls a route's POST as that browser, keeping any cookie the route sets. */
-export function postAs(browser: Browser, post: (request: Request) => Promise<Response>, body: unknown) {
+/** Runs a server action or a page as that browser, keeping any cookie it sets. */
+export function runAs<Result>(browser: Browser, run: () => Promise<Result>): Promise<Result> {
   jar = browser;
 
-  return post(new Request("http://localhost/", { method: "POST", body: JSON.stringify(body) }));
+  return run();
+}
+
+/** Calls a route's POST as that browser, keeping any cookie the route sets. */
+export function postAs(browser: Browser, post: (request: Request) => Promise<Response>, body: unknown) {
+  return runAs(browser, () => post(new Request("http://localhost/", { method: "POST", body: JSON.stringify(body) })));
 }

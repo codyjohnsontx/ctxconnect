@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { demoRepliesKey, parseDemoReplies } from "../src/lib/demo-replies";
+import { demoRepliesKey, parseDemoReplies, threadInOrder } from "../src/lib/demo-replies";
 import { demoUnbriefedCustomerPhone } from "../src/lib/demo-fixtures";
 import { demoVisit, heldBackBriefPhone } from "../src/lib/demo-visit";
 import { draftWithReply } from "../src/lib/use-reply";
@@ -54,5 +54,24 @@ describe("one demo visitor and the next", () => {
     assert.deepEqual(parseDemoReplies(JSON.stringify([reply, null, { id: 1 }, { ...reply, sentAt: "soon" }])), [reply]);
     assert.deepEqual(parseDemoReplies("not json"), []);
     assert.deepEqual(parseDemoReplies(null), []);
+  });
+});
+
+describe("a simulated reply among the thread's saved messages", () => {
+  const saved = (id: string, time: string) => ({ id, createdAt: new Date(`2026-12-21T${time}Z`) });
+  const reply = { id: "reply", body: "Hello", sentAt: "2026-12-21T10:05:00.000Z" };
+  const order = (messages: Array<ReturnType<typeof saved>>, replies = [reply]) =>
+    threadInOrder(messages, replies).map((entry) => entry.id);
+
+  it("sits above a note saved after it, which is then the newest", () => {
+    assert.deepEqual(order([saved("text", "10:00:00.000"), saved("note", "10:06:00.000")]), ["text", "reply", "note"]);
+  });
+
+  it("sits below a note saved before it, and is then the newest", () => {
+    assert.deepEqual(order([saved("text", "10:00:00.000"), saved("note", "10:04:00.000")]), ["text", "note", "reply"]);
+  });
+
+  it("leaves a thread without one exactly as it was saved", () => {
+    assert.deepEqual(order([saved("b", "10:01:00.000"), saved("a", "10:00:00.000")], []), ["b", "a"]);
   });
 });

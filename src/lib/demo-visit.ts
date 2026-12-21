@@ -2,6 +2,7 @@
  * What tells one demo visitor from the next. They all share one account, so
  * the account cannot: the moment they signed in, already in the session, does.
  */
+import type { Prisma } from "@/generated/prisma/client";
 import { demoUnbriefedCustomerPhone } from "@/lib/demo-fixtures";
 
 type DemoSession = { isDemo?: boolean; signedInAt?: number | null };
@@ -33,4 +34,12 @@ export function heldBackBriefPhone(user: DemoSession, briefCookie: string | unde
   const visit = demoVisit(user);
 
   return visit !== null && briefCookie !== visit ? demoUnbriefedCustomerPhone : null;
+}
+
+/** `scope` without the held-back customer's threads, or `scope` itself when nothing is held back. */
+export function withoutHeldBack(
+  scope: Prisma.ConversationWhereInput,
+  heldBackPhone: string | null,
+): Prisma.ConversationWhereInput {
+  return heldBackPhone === null ? scope : { AND: [scope, { customer: { phone: { not: heldBackPhone } } }] };
 }

@@ -41,7 +41,8 @@ watch the AI write a brief.
 3. **An unbriefed second conversation.** Nina Caldwell's thread is second and has no brief
    until this visitor presses `Generate brief`, whoever was there before. The press is a
    real model call inside the existing caps. Once a cap is spent, the saved brief shows
-   with a line saying so.
+   with a line saying so. Until the press, the Command Center leaves her brief out and
+   `Run pass` leaves her thread alone.
 
 ## Non-Goals
 
@@ -62,6 +63,9 @@ watch the AI write a brief.
 - Given a real account, when a reply is sent, then it takes the same path as before.
 - Given two visitors, when the first sends replies and has the second conversation
   briefed, then the second visitor sees neither.
+- Given a visitor who has not pressed `Generate brief` there, when they open the Command
+  Center or press `Run pass`, then that conversation's brief is still not shown.
+- Given a simulated reply, when a note is saved after it, then the note shows below it.
 - Given a spent hourly or daily cap, when `Generate brief` is pressed on that
   conversation, then the saved brief shows and no model call is made.
 
@@ -72,6 +76,9 @@ watch the AI write a brief.
   and 20 a day by default) see the saved brief rather than one being written.
 - The first saved brief of the day is the seed's, written before the last note on the
   thread, so it is marked as an earlier brief and suggests no reply.
+- Known limit: each press saves another brief, and the Command Center lists high-risk
+  briefs rather than conversations, so a visitor who has asked can see that customer there
+  more than once.
 - Simulated replies last as long as the browser tab.
 
 ## Feature Notes

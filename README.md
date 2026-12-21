@@ -234,8 +234,8 @@ Entry points:
   `vercel.json`, after the demo reseed. It skips the one thread the seed
   deliberately leaves stale, matched on the seeded customer in
   `src/lib/demo-fixtures.ts`, so the reseed's curated state lasts the whole day
-  instead of until the sweep runs. `Run pass` is a person asking, so it still
-  briefs it.
+  instead of until the sweep runs. `Run pass` still briefs it for staff; a demo
+  visitor's leaves it alone until they have asked for its brief themselves.
 - `Run pass` in the inbox header, which runs the same pass scoped to the
   conversations the signed-in user can see, and reports what it did.
 
@@ -303,10 +303,11 @@ shares the one account and the one database.
 
 The second conversation in the demo's queue, Nina Caldwell's, reaches each visitor
 without a brief, so they can press `Generate brief` and watch one being written. Her
-saved brief stays in the database and is only held back from the page, until a cookie
-says this visit has asked for it (`src/lib/demo-visit.ts`). Each visitor's press is a
+saved brief stays in the database and is only held back from the inbox and the Command
+Center, until a cookie says this visit has asked for it (`src/lib/demo-visit.ts`). Each visitor's press is a
 real model call inside the demo's caps; once a cap is spent they get the saved brief
-instead, with a line saying so. `Run pass` shows the visitor her brief too.
+instead, with a line saying so. Until then `Run pass` leaves her thread out, so the
+visitor still gets to press the button.
 
 New AI briefs are capped by `DEMO_AI_HOURLY_LIMIT` and
 `DEMO_AI_DAILY_CALL_LIMIT`.

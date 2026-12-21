@@ -16,6 +16,20 @@ export function demoRepliesKey(visit: string, conversationId: string) {
   return `${KEY_PREFIX}:${visit}:${conversationId}`;
 }
 
+/**
+ * The thread as it reads, oldest first: each simulated reply among the saved
+ * messages by its time. Without replies this is the saved messages, untouched.
+ */
+export function threadInOrder<Saved extends { createdAt: Date }>(
+  saved: Saved[],
+  replies: DemoReply[],
+): Array<Saved | DemoReply> {
+  const at = (entry: Saved | DemoReply) =>
+    "sentAt" in entry ? Date.parse(entry.sentAt) : entry.createdAt.getTime();
+
+  return replies.length === 0 ? saved : [...saved, ...replies].sort((a, b) => at(a) - at(b));
+}
+
 /** What the tab holds, or nothing when it cannot be read. */
 export function parseDemoReplies(raw: string | null): DemoReply[] {
   if (!raw) {
