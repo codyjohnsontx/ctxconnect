@@ -45,7 +45,7 @@ export function parseDemoReplies(raw: string | null): DemoReply[] {
   }
 }
 
-function isDemoReply(value: unknown): value is DemoReply {
+export function isDemoReply(value: unknown): value is DemoReply {
   const reply = value as Partial<DemoReply> | null;
 
   return (

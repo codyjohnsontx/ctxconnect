@@ -7,9 +7,9 @@ import { LocalTimestamp } from "@/components/local-timestamp";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Label, Select, Textarea } from "@/components/ui/field";
-import { addDemoReply, type DemoReply, demoRepliesKey } from "@/lib/demo-replies";
+import { addDemoReply, demoRepliesKey } from "@/lib/demo-replies";
 import { type Draft, draftStorageKey, parseDraft, serializeDraft } from "@/lib/drafts";
-import { type SendAnswer, sendOutcome, showsSendError } from "@/lib/send-answer";
+import { type SendOutcome, demoSendOutcome, sendOutcome, showsSendError } from "@/lib/send-answer";
 import type { SendBlock } from "@/lib/send-gate";
 import { smsTooLong } from "@/lib/sms-length";
 import { fillTemplate, listBlanks, remainingBlanks } from "@/lib/templates";
@@ -246,24 +246,24 @@ export function MessageComposer({
         body: JSON.stringify({ conversationId, body }),
       }).catch(() => null);
 
-      // The server decides a send was simulated, never this component: it
-      // answers the demo account with the reply to show and sends nothing.
-      const answered = (await response?.json().catch(() => null)) as
-        | (NonNullable<SendAnswer["payload"]> & { demoReply?: DemoReply })
-        | null
-        | undefined;
+      const payload = await response?.json().catch(() => null);
+      let outcome: SendOutcome;
 
-      if (demoVisit !== null && response?.ok && answered?.demoReply) {
-        addDemoReply(demoRepliesKey(demoVisit, conversationId), answered.demoReply);
+      if (demoVisit === null) {
+        outcome = sendOutcome(
+          response && { ok: response.ok, status: response.status, payload: response.ok ? null : payload },
+        );
+      } else {
+        // The server simulates the send, never this component: it answers the
+        // demo account with the reply to show and sends nothing.
+        const { reply, ...simulated } = demoSendOutcome(response && { ok: response.ok, payload });
+
+        if (reply) {
+          addDemoReply(demoRepliesKey(demoVisit, conversationId), reply);
+        }
+
+        outcome = simulated;
       }
-
-      const outcome = sendOutcome(
-        response && {
-          ok: response.ok,
-          status: response.status,
-          payload: response.ok ? null : (answered ?? null),
-        },
-      );
 
       setError(outcome.error);
 

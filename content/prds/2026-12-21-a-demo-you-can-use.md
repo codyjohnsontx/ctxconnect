@@ -71,12 +71,14 @@ watch the AI write a brief.
 
 ## Risks / Open Questions
 
-- Each visitor who presses `Generate brief` on that conversation spends a call, where a
-  second press used to be answered from the database. Visitors past the caps (5 an hour
-  and 20 a day by default) see the saved brief rather than one being written.
+- Each visitor's first `Generate brief` on that conversation spends a call, even when an
+  earlier visitor already had it briefed. Pressing again while that brief is current
+  answers "Brief is up to date." and spends nothing, because the calls are capped and
+  shared. Visitors past the caps (5 an hour and 20 a day by default) see the saved brief
+  rather than one being written.
 - The first saved brief of the day is the seed's, written before the last note on the
   thread, so it is marked as an earlier brief and suggests no reply.
-- Known limit: each press saves another brief, and the Command Center lists high-risk
+- Known limit: each visitor who has one written saves another brief, and the Command Center lists high-risk
   briefs rather than conversations, so a visitor who has asked can see that customer there
   more than once.
 - Simulated replies last as long as the browser tab.

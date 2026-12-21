@@ -347,9 +347,20 @@ describe("the demo's daily AI allowance", { skip: !databaseUrl && "TEST_DATABASE
       const { default: CommandCenterPage } = await import("../src/app/(app)/command-center/page");
       const { renderToStaticMarkup } = await import("react-dom/server");
 
-      return renderToStaticMarkup(
-        await runAs(browser, () => CommandCenterPage({ searchParams: Promise.resolve({}) })),
-      );
+      // The page raises alerts for every manager in the database, and a suite
+      // running beside this one may delete its own manager in the middle of
+      // that. Only that collision is worth loading the page again for.
+      for (let attempt = 1; ; attempt += 1) {
+        try {
+          return renderToStaticMarkup(
+            await runAs(browser, () => CommandCenterPage({ searchParams: Promise.resolve({}) })),
+          );
+        } catch (error) {
+          if ((error as { code?: string }).code !== "P2003" || attempt === 5) {
+            throw error;
+          }
+        }
+      }
     }
 
     const highRiskCount = (html: string) =>
@@ -394,11 +405,18 @@ describe("the demo's daily AI allowance", { skip: !databaseUrl && "TEST_DATABASE
       assert.equal((await askForBrief(browser)).insight.summary, "Written in front of them.");
 
       // Staff press the same button and the thread is theirs like any other.
-      await prisma.conversationAiInsight.updateMany({
-        where: { conversationId },
-        data: { createdAt: new Date(Date.now() - 120_000) },
+      // A pass takes the most recent threads up to its ceiling, and suites
+      // running beside this one add threads too, so this one is put first.
+      await prisma.conversation.update({
+        where: { id: conversationId },
+        data: { lastMessageAt: new Date(Date.now() + 3_600_000) },
       });
-      await runAs(await signIn({ id: advisorId, isDemo: false }), runAiBriefPass);
+      process.env.AI_PASS_MAX_BRIEFS = "1";
+      try {
+        await runAs(await signIn({ id: advisorId, isDemo: false }), runAiBriefPass);
+      } finally {
+        delete process.env.AI_PASS_MAX_BRIEFS;
+      }
       assert.equal(await briefs(), 3);
     });
 

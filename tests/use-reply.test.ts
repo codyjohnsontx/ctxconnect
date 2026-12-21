@@ -23,6 +23,19 @@ describe("Use reply", () => {
     const once = draftWithReply({ body: "Hi.", blanks: [] }, reply);
 
     assert.equal(draftWithReply(once, reply), once);
+
+    // Still there once she has gone on typing under it.
+    const continued = { body: `${once.body}\nThanks.`, blanks: [] };
+    assert.equal(draftWithReply(continued, reply), continued);
+  });
+
+  it("adds the reply when its words are only part of a longer sentence", () => {
+    const typed = "I cannot promise that I can call tomorrow.";
+
+    assert.equal(
+      draftWithReply({ body: typed, blanks: [] }, "I can call tomorrow.").body,
+      `${typed}\n\nI can call tomorrow.`,
+    );
   });
 });
 

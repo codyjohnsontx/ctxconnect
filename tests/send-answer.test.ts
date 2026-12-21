@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { UNCONFIRMED_SEND, sendOutcome, showsSendError } from "../src/lib/send-answer";
+import { DEMO_SEND_FAILED, UNCONFIRMED_SEND, demoSendOutcome, sendOutcome, showsSendError } from "../src/lib/send-answer";
 
 describe("sendOutcome", () => {
   // The request reached the route, Twilio sent the text, and the connection
@@ -87,4 +87,33 @@ describe("showsSendError", () => {
       assert.equal(showsSendError(error, block), shown);
     });
   }
+});
+
+// Nothing is ever texted from the demo, so the only thing at stake is what the
+// visitor typed: it leaves the box when it is in the thread, and not before.
+describe("demoSendOutcome", () => {
+  const demoReply = { id: "r1", body: "Hello", sentAt: "2026-12-21T10:00:00.000Z" };
+  const retry = { reply: null, error: { message: DEMO_SEND_FAILED, deliveryUnknown: false }, clearDraft: false };
+
+  it("clears the draft once there is a reply to show", () => {
+    assert.deepEqual(demoSendOutcome({ ok: true, payload: { demoReply } }), {
+      reply: demoReply,
+      error: null,
+      clearDraft: true,
+    });
+  });
+
+  it("keeps the draft and offers a retry when the request failed or its answer cannot be used", () => {
+    assert.deepEqual(demoSendOutcome(null), retry);
+    assert.deepEqual(demoSendOutcome({ ok: true, payload: null }), retry);
+    assert.deepEqual(demoSendOutcome({ ok: true, payload: { demoReply: { id: "r1" } } }), retry);
+    assert.deepEqual(demoSendOutcome({ ok: false, payload: null }), retry);
+  });
+
+  it("keeps the draft and the server's own words when it refused", () => {
+    assert.deepEqual(demoSendOutcome({ ok: false, payload: { error: "This reply is too long." } }), {
+      ...retry,
+      error: { message: "This reply is too long.", deliveryUnknown: false },
+    });
+  });
 });

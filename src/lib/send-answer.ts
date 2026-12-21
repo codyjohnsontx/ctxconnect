@@ -4,6 +4,7 @@
  * is decided somewhere a test can reach.
  */
 
+import { type DemoReply, isDemoReply } from "@/lib/demo-replies";
 import type { SendBlock } from "@/lib/send-gate";
 
 /** A send with no answer is not proof nothing went out, so this does not claim it. */
@@ -47,6 +48,31 @@ export function sendOutcome(answer: SendAnswer | null): SendOutcome {
   return {
     error: { message: answer.payload?.error ?? UNCONFIRMED_SEND, deliveryUnknown },
     clearDraft: deliveryUnknown,
+  };
+}
+
+export const DEMO_SEND_FAILED = "Your reply was not added to the thread. Try again.";
+
+/**
+ * The same decision for a simulated send. Nothing is ever texted from the
+ * demo, so there is no delivery to be unsure of: the draft stays until the
+ * server has handed back a reply the thread can show.
+ */
+export function demoSendOutcome(
+  answer: { ok: boolean; payload: { error?: unknown; demoReply?: unknown } | null } | null,
+): SendOutcome & { reply: DemoReply | null } {
+  const reply = answer?.ok ? answer.payload?.demoReply : null;
+
+  if (isDemoReply(reply)) {
+    return { reply, error: null, clearDraft: true };
+  }
+
+  const refusal = answer?.payload?.error;
+
+  return {
+    reply: null,
+    error: { message: typeof refusal === "string" ? refusal : DEMO_SEND_FAILED, deliveryUnknown: false },
+    clearDraft: false,
   };
 }
 
