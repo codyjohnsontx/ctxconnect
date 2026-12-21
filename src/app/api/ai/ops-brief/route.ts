@@ -79,7 +79,8 @@ export async function POST(request: Request) {
     briefIfProviderFails = conversation?.aiInsights[0] ?? null;
 
     // A held-back thread is written for each visitor who asks, whoever has
-    // already had it briefed; the saved brief is only for when the caps are spent.
+    // already had it briefed; the saved brief is only for when the caps are
+    // spent or the provider fails.
     const savedBrief = heldBack ? (conversation?.aiInsights[0] ?? null) : null;
     const storedBrief = conversation && !heldBack ? storedBriefToServe(conversation) : null;
 

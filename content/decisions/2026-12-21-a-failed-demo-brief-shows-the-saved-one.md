@@ -59,9 +59,10 @@ counts against the daily allowance.
 ## Tradeoffs
 
 - While Google is overloaded, a visitor still does not see a brief being written.
-- Pressing again asks the model again, and spends another call, only while the saved brief
-  is older than the thread's newest message, as Nina Caldwell's is. A saved brief that is
-  still current is returned as up to date, as before.
+- Pressing again asks the model again, and spends another call, while the saved brief is
+  older than the thread's newest message, as Nina Caldwell's is, or has been dismissed. A
+  current brief nobody has dismissed is returned as up to date, as before. So during an
+  outage, every press on a stale or dismissed brief uses up some of the daily allowance.
 - The demo can look healthy while the provider is failing. The log and the
   `AI_INSIGHT_FAILED` events are where that shows.
 
