@@ -1,3 +1,4 @@
+import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { type ConversationAiInsight, ProductEventType } from "@/generated/prisma/client";
@@ -5,11 +6,13 @@ import { BRIEF_STREAM_CONTENT_TYPE, type BriefStreamEvent } from "@/lib/ai/brief
 import { generateAndSaveBrief } from "@/lib/ai/brief-runner";
 import {
   DEMO_DAILY_CAP_MESSAGE,
+  DEMO_SAVED_BRIEF_MESSAGE,
   recordDemoAiCall,
   remainingDemoAiCallsToday,
   remainingDemoBriefQuota,
   storedBriefToServe,
 } from "@/lib/ai/demo-cap";
+import { DEMO_BRIEF_COOKIE, demoBriefCookieOptions, demoVisit, heldBackBriefPhone } from "@/lib/demo-visit";
 import { prisma } from "@/lib/prisma";
 import { requireConversationAccess } from "@/lib/permissions";
 import { conversationAccessErrorResponse } from "@/lib/route-errors";
@@ -52,12 +55,29 @@ export async function POST(request: Request) {
   if (user.isDemo) {
     const conversation = await prisma.conversation.findUnique({
       where: { id: parsed.data.conversationId },
-      select: { lastMessageAt: true, aiInsights: { orderBy: { createdAt: "desc" }, take: 1 } },
+      select: {
+        lastMessageAt: true,
+        customer: { select: { phone: true } },
+        aiInsights: { orderBy: { createdAt: "desc" }, take: 1 },
+      },
     });
-    const storedBrief = conversation ? storedBriefToServe(conversation) : null;
+    const jar = await cookies();
+    const heldBack =
+      conversation !== null && conversation.customer.phone === heldBackBriefPhone(user, jar.get(DEMO_BRIEF_COOKIE)?.value);
+
+    // This visitor has now asked, so from here on they see the thread's brief
+    // like any other - including the saved one, should this request fail.
+    if (heldBack) {
+      jar.set(DEMO_BRIEF_COOKIE, demoVisit(user) ?? "", demoBriefCookieOptions);
+    }
+
+    // A held-back thread is written for each visitor who asks, whoever has
+    // already had it briefed; the saved brief is only for when the caps are spent.
+    const savedBrief = heldBack ? (conversation?.aiInsights[0] ?? null) : null;
+    const storedBrief = conversation && !heldBack ? storedBriefToServe(conversation) : null;
 
     if (storedBrief) {
-      return NextResponse.json({ insight: storedBrief, current: true });
+      return NextResponse.json({ insight: storedBrief, notice: "Brief is up to date." });
     }
 
     // The day's allowance first: once it is spent, waiting an hour changes
@@ -73,6 +93,10 @@ export async function POST(request: Request) {
           metadata: { source: "inbox", reason: "demo_daily_cap", limit: daily.limit },
         },
       });
+
+      if (savedBrief) {
+        return NextResponse.json({ insight: savedBrief, notice: DEMO_SAVED_BRIEF_MESSAGE });
+      }
 
       return NextResponse.json({ error: DEMO_DAILY_CAP_MESSAGE, reason: "demo_daily_cap" }, { status: 429 });
     }
@@ -92,6 +116,10 @@ export async function POST(request: Request) {
           },
         },
       });
+
+      if (savedBrief) {
+        return NextResponse.json({ insight: savedBrief, notice: DEMO_SAVED_BRIEF_MESSAGE });
+      }
 
       return NextResponse.json(
         { error: "Demo limit reached: the shared demo writes a few new briefs an hour. Try again later." },

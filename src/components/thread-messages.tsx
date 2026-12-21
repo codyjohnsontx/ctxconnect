@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, type ReactNode } from "react";
+import { DemoReplyBubble, useDemoReplies } from "@/components/demo-replies";
 import {
   CONVERSATION_PANEL_ATTRIBUTE,
   isShowingLatest,
@@ -10,6 +11,11 @@ import {
 } from "@/lib/thread-scroll";
 
 type ThreadMessagesProps = {
+  conversationId: string;
+  /** The demo visit whose simulated replies follow the thread; null for a real account. */
+  demoVisit: string | null;
+  /** The signed-in advisor, whose name a simulated reply carries. */
+  demoSenderName: string;
   /** The last message in the rendered thread, or null for an empty one. */
   latestMessageId: string | null;
   /** Whether the signed-in advisor wrote that last message. */
@@ -73,15 +79,22 @@ function showLatest(box: HTMLElement) {
  * The thread's messages, opened on the newest one.
  *
  * The messages themselves are still rendered on the server and passed straight
- * through as children - this owns nothing but the scroll position, which is the
- * one thing a server render cannot decide.
+ * through as children - this owns the scroll position, which a server render
+ * cannot decide, and the demo's simulated replies, which the server never has.
  */
 export function ThreadMessages({
-  latestMessageId,
-  latestMessageIsHers,
+  conversationId,
+  demoVisit,
+  demoSenderName,
+  latestMessageId: latestSavedMessageId,
+  latestMessageIsHers: latestSavedMessageIsHers,
   className,
   children,
 }: ThreadMessagesProps) {
+  const demoReplies = useDemoReplies(demoVisit, conversationId);
+  const latestDemoReply = demoReplies.at(-1);
+  const latestMessageId = latestDemoReply?.id ?? latestSavedMessageId;
+  const latestMessageIsHers = latestDemoReply ? true : latestSavedMessageIsHers;
   const box = useRef<HTMLDivElement | null>(null);
   const shownMessageId = useRef<string | null>(null);
   const showingLatest = useRef(true);
@@ -162,6 +175,14 @@ export function ThreadMessages({
   return (
     <div ref={attach} className={className}>
       {children}
+      {demoReplies.map((reply, index) => (
+        <DemoReplyBubble
+          key={reply.id}
+          reply={reply}
+          fromEnd={demoReplies.length - 1 - index}
+          senderName={demoSenderName}
+        />
+      ))}
     </div>
   );
 }

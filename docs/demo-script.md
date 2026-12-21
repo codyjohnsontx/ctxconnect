@@ -55,18 +55,16 @@ Point at the top of the list and say:
 > matters. Six conversations, and the ones it has read carry the reason they are where
 > they are."
 
-Do not claim every row has an AI reason. One does not: Priya Patel's thread has no
+Do not claim every row has an AI reason. Two do not. Priya Patel's thread has no
 inbound customer message, so the pass has nothing to read and leaves it alone. Her row
 carries the priority staff set and no AI line. If anyone points at it, that is the
 honest and useful answer - the pass skips what it cannot assess rather than inventing
 a rating for it.
 
-One more label to expect, for the same reason. Nina Caldwell's row carries an
-`earlier brief` marker beside its AI rank, because a staff note landed in her thread
-after her brief was written. The app says so rather than presenting an out-of-date
-read as current. The scheduled pass leaves that one thread alone so the marker is on
-screen whenever you present. If the room wants to see the pass move, Nina's thread is
-exactly what `Run pass` re-briefs.
+Nina Caldwell, second in the queue, has no AI line either, on purpose: her thread
+reaches every `View demo` visit unbriefed. If the room wants to see a brief being
+written, open her thread and press `Generate brief`. It is a real model call; if the
+demo's caps are spent, her saved brief shows instead and says so.
 
 Then read the top row out loud, because it does the work for you:
 

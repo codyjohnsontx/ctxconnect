@@ -7,11 +7,13 @@ import { LocalTimestamp } from "@/components/local-timestamp";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Label, Select, Textarea } from "@/components/ui/field";
+import { addDemoReply, type DemoReply, demoRepliesKey } from "@/lib/demo-replies";
 import { type Draft, draftStorageKey, parseDraft, serializeDraft } from "@/lib/drafts";
 import { type SendAnswer, sendOutcome, showsSendError } from "@/lib/send-answer";
 import type { SendBlock } from "@/lib/send-gate";
 import { smsTooLong } from "@/lib/sms-length";
 import { fillTemplate, listBlanks, remainingBlanks } from "@/lib/templates";
+import { USE_REPLY_EVENT, type UseReplyDetail, draftWithReply } from "@/lib/use-reply";
 import type { Department } from "@/generated/prisma/client";
 
 type Template = {
@@ -37,7 +39,8 @@ type MessageComposerProps = {
   templates: Template[];
   /** Why the send gate will not let a text go to this customer, or null when it will. */
   sendBlock?: SendBlock | null;
-  demoBlocked?: boolean;
+  /** The demo visit a simulated reply is kept under; null for a real account. */
+  demoVisit?: string | null;
   /** The last reply staff wrote that the customer never received, if any. */
   unsentBody?: string | null;
 };
@@ -104,7 +107,7 @@ export function MessageComposer({
   department,
   templates,
   sendBlock,
-  demoBlocked,
+  demoVisit = null,
   unsentBody,
 }: MessageComposerProps) {
   const disabled = Boolean(sendBlock);
@@ -146,7 +149,7 @@ export function MessageComposer({
   // The unsent reply is only worth offering back while the box is empty. Once
   // she has started typing, replacing what she wrote would cost more than the
   // retyping it saves.
-  const canRestoreUnsent = Boolean(unsentBody) && !body.trim() && !disabled && !demoBlocked && !isPending;
+  const canRestoreUnsent = Boolean(unsentBody) && !body.trim() && !disabled && !isPending;
 
   // A draft too old to put back is cleared rather than left behind: the read
   // above already refused it, and a shared front-desk browser must not still be
@@ -199,6 +202,35 @@ export function MessageComposer({
     }
   }
 
+  // "Use reply" on the brief. Subscribed again on every render so it always
+  // adds to the draft on screen.
+  useEffect(() => {
+    function takeReply(event: Event) {
+      const { conversationId: forConversation, reply } = (event as CustomEvent<UseReplyDetail>).detail;
+
+      if (forConversation !== conversationId || disabled || isPending) {
+        return;
+      }
+
+      event.preventDefault();
+
+      const next = draftWithReply(draft, reply);
+      commitDraft(next);
+      setError(null);
+
+      // After the render that puts the text in the box, so the cursor lands at
+      // its end, ready to edit.
+      requestAnimationFrame(() => {
+        bodyRef.current?.focus();
+        bodyRef.current?.setSelectionRange(next.body.length, next.body.length);
+      });
+    }
+
+    window.addEventListener(USE_REPLY_EVENT, takeReply);
+
+    return () => window.removeEventListener(USE_REPLY_EVENT, takeReply);
+  });
+
   async function sendMessage() {
     if (!body.trim() || unfilled.length > 0 || tooLong) {
       return;
@@ -214,11 +246,22 @@ export function MessageComposer({
         body: JSON.stringify({ conversationId, body }),
       }).catch(() => null);
 
+      // The server decides a send was simulated, never this component: it
+      // answers the demo account with the reply to show and sends nothing.
+      const answered = (await response?.json().catch(() => null)) as
+        | (NonNullable<SendAnswer["payload"]> & { demoReply?: DemoReply })
+        | null
+        | undefined;
+
+      if (demoVisit !== null && response?.ok && answered?.demoReply) {
+        addDemoReply(demoRepliesKey(demoVisit, conversationId), answered.demoReply);
+      }
+
       const outcome = sendOutcome(
         response && {
           ok: response.ok,
           status: response.status,
-          payload: response.ok ? null : ((await response.json().catch(() => null)) as SendAnswer["payload"]),
+          payload: response.ok ? null : (answered ?? null),
         },
       );
 
@@ -279,15 +322,13 @@ export function MessageComposer({
         onChange={(event) => commitDraft({ body: event.target.value, blanks })}
         aria-label="Reply"
         placeholder={
-          demoBlocked
-            ? "Texts are not sent in the demo."
-            : sendBlock?.reason === "SEND_UNCONFIRMED"
-              ? "Waiting to hear whether your last text went."
-              : sendBlock
-                ? "Texting is blocked for this customer."
-                : "Type a customer message..."
+          sendBlock?.reason === "SEND_UNCONFIRMED"
+            ? "Waiting to hear whether your last text went."
+            : sendBlock
+              ? "Texting is blocked for this customer."
+              : "Type a customer message..."
         }
-        disabled={disabled || demoBlocked || isPending}
+        disabled={disabled || isPending}
       />
       <div className="flex items-center justify-between gap-2 text-200 text-text-faint">
         {/* Says out loud that leaving the thread is safe - the reassurance is
@@ -311,7 +352,7 @@ export function MessageComposer({
         </span>
         <Button
           onClick={sendMessage}
-          disabled={disabled || demoBlocked || isPending || !body.trim() || unfilled.length > 0 || Boolean(tooLong)}
+          disabled={disabled || isPending || !body.trim() || unfilled.length > 0 || Boolean(tooLong)}
           title="Send message"
           className="shrink-0"
         >
@@ -330,10 +371,7 @@ export function MessageComposer({
           {tooLong.message}
         </Alert>
       ) : null}
-      {/* Nothing here for the demo: the strip at the top of the app says texts
-          are not sent, and the box's own placeholder says it again where she
-          would type. */}
-      {!demoBlocked && sendBlock ? (
+      {sendBlock ? (
         // A wait is a warning; a customer who cannot be texted is critical, the
         // same tone the consent badge in the header already carries.
         <Alert variant={sendBlock.reason === "SEND_UNCONFIRMED" || sendBlock.reason === "QUIET_HOURS" ? "warning" : "critical"} inline>

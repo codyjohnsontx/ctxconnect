@@ -50,7 +50,7 @@ stale. To recapture them the same way (last done 2026-12-11):
    key to any placeholder value anyway, because the inbox checks only that one is
    present and otherwise leaves `Run pass` and `Generate new brief` off the screen.
 2. Start `pnpm dev` with `DEMO_USER_EMAIL=service@ctxchat.local`, so `View demo`
-   signs in as the seeded service advisor with the demo SMS cap in place, and with
+   signs in as the seeded service advisor with sends simulated, and with
    `NEXTAUTH_URL` set to the URL that server is listening on (`http://localhost:3000`
    by default). Auth.js redirects there after sign-in, so a value left over from
    another port turns a successful `View demo` into an unreachable page.
@@ -295,8 +295,20 @@ Leaving `DEMO_USER_EMAIL` unset hides the button and disables the demo provider.
 
 The demo account sees one quiet strip at the top of every screen, `Demo dealership.
 Texts are not sent.`, and nothing else announcing the demo. The strip is only the
-notice: `POST /api/messages/send` refuses the demo account before it reaches any send
-logic, whatever the screen says. New AI briefs are capped by `DEMO_AI_HOURLY_LIMIT` and
+notice: `POST /api/messages/send` answers the demo account with a simulated reply before
+it reaches any send logic, whatever the screen says. The reply shows in the thread
+marked `Demo, not texted`; it is never texted and never saved. It lives in the visitor's
+own browser tab, under that sign-in (`src/lib/demo-replies.ts`), because every visitor
+shares the one account and the one database.
+
+The second conversation in the demo's queue, Nina Caldwell's, reaches each visitor
+without a brief, so they can press `Generate brief` and watch one being written. Her
+saved brief stays in the database and is only held back from the page, until a cookie
+says this visit has asked for it (`src/lib/demo-visit.ts`). Each visitor's press is a
+real model call inside the demo's caps; once a cap is spent they get the saved brief
+instead, with a line saying so. `Run pass` shows the visitor her brief too.
+
+New AI briefs are capped by `DEMO_AI_HOURLY_LIMIT` and
 `DEMO_AI_DAILY_CALL_LIMIT`.
 
 Required on deploy: `.env.example` is a template, not configuration. An environment

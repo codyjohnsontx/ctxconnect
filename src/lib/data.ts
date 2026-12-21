@@ -173,7 +173,15 @@ function filterWhere(filters: InboxFilters): Prisma.ConversationWhereInput {
   return where;
 }
 
-export async function getInboxData(user: AppUser, filters: InboxFilters, selectedId?: string) {
+/**
+ * `heldBackBriefPhone` names the customer whose saved brief this demo visitor
+ * has not asked for yet - see src/lib/demo-visit.ts. Null for everyone else.
+ */
+export async function getInboxData(
+  user: AppUser,
+  filters: InboxFilters,
+  { selectedId, heldBackBriefPhone = null }: { selectedId?: string; heldBackBriefPhone?: string | null } = {},
+) {
   const searchTerm = normalizeSearchTerm(filters.q);
   // Scope, filters and search, ANDed in one place - see conversationQueryWhere
   // for why the search must not join the filters' own OR.
@@ -185,7 +193,7 @@ export async function getInboxData(user: AppUser, filters: InboxFilters, selecte
 
   const [
     conversations,
-    selectedConversation,
+    openConversation,
     users,
     tags,
     templates,
@@ -279,6 +287,33 @@ export async function getInboxData(user: AppUser, filters: InboxFilters, selecte
     getDealershipSettings(),
   ]);
 
+  const aiConfigured = isAiOpsBriefConfigured();
+
+  // Without a key nobody could write the brief, so nothing is held back.
+  function isHeldBack(conversation: { customer: { phone: string } }) {
+    return aiConfigured && conversation.customer.phone === heldBackBriefPhone;
+  }
+
+  function withBriefHeldBack<T extends { customer: { phone: string }; aiInsights: unknown[] }>(conversation: T): T {
+    return isHeldBack(conversation) ? { ...conversation, aiInsights: [] } : conversation;
+  }
+
+  // Its rank comes from whatever brief the last visitor had written, so until
+  // this visitor asks for theirs it is placed rather than ranked.
+  function keepHeldBackSecond<T extends { customer: { phone: string } }>(ranked: T[]): T[] {
+    const heldBack = ranked.find(isHeldBack);
+
+    if (!heldBack) {
+      return ranked;
+    }
+
+    const others = ranked.filter((conversation) => conversation !== heldBack);
+
+    return [...others.slice(0, 1), heldBack, ...others.slice(1)];
+  }
+
+  const selectedConversation = openConversation && withBriefHeldBack(openConversation);
+
   // The newest message staff sent in each of those conversations, which is a
   // different message from the one the row previews as soon as anyone writes
   // anything afterwards. The row's undelivered marker has to be asked of this
@@ -297,8 +332,8 @@ export async function getInboxData(user: AppUser, filters: InboxFilters, selecte
 
   // The list query orders by recency; the AI pass decides what actually matters,
   // so the queue the advisor sees is ranked by its output. See queue-rank.ts.
-  const rankedConversations = rankConversationQueue(conversations).map((conversation) => ({
-    ...conversation,
+  const rankedConversations = keepHeldBackSecond(rankConversationQueue(conversations)).map((conversation) => ({
+    ...withBriefHeldBack(conversation),
     newestReply: newestReplyByConversation.get(conversation.id) ?? null,
   }));
 
@@ -338,7 +373,7 @@ export async function getInboxData(user: AppUser, filters: InboxFilters, selecte
     dealershipSettings,
     // Whether briefs can be written at all. Without a key the inbox shows the
     // briefs it already has and offers nothing that would ask for a new one.
-    aiConfigured: isAiOpsBriefConfigured(),
+    aiConfigured,
   };
 }
 

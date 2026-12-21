@@ -7,6 +7,7 @@ import {
   Clipboard,
   Copy,
   Loader2,
+  MessageSquareReply,
   Sparkles,
   StickyNote,
   ThumbsDown,
@@ -21,6 +22,7 @@ import { SectionHeader } from "@/components/ui/section-header";
 import { Department, Priority } from "@/generated/prisma/client";
 import { findMatchingFollowUp } from "@/lib/follow-ups";
 import { CONFIRMATION_MS } from "@/lib/motion";
+import { offerReply } from "@/lib/use-reply";
 import { labelize } from "@/lib/utils";
 import { BRIEF_STREAM_CONTENT_TYPE, type BriefDraft, readBriefStream } from "@/lib/ai/brief-draft";
 import { mayReplace, writtenBefore } from "@/lib/brief-recency";
@@ -77,6 +79,8 @@ type AiOpsBriefProps = {
    * the thread already has and offers no button that could only fail.
    */
   aiConfigured?: boolean;
+  /** Whether the message box is open for this customer, so a reply has somewhere to go. */
+  canReply?: boolean;
 };
 
 // The AI speaks in the info tone, so a Normal risk is info rather than neutral:
@@ -86,6 +90,13 @@ const riskTone: Record<Priority, PriorityTone> = {
   NORMAL: "info",
   HIGH: "warning",
   URGENT: "critical",
+};
+
+// What a screen reader hears while a button shows its tick.
+const tickAnnouncement = {
+  accept: "Recommendation accepted.",
+  copy: "Suggested reply copied.",
+  use: "Suggested reply added to the message box.",
 };
 
 function riskReasons(value: unknown) {
@@ -103,6 +114,7 @@ export function AiOpsBrief({
   openFollowUps = [],
   briefIsCurrent = true,
   aiConfigured = true,
+  canReply = true,
 }: AiOpsBriefProps) {
   const router = useRouter();
   const [insight, setInsight] = useState<AiOpsBriefInsight | null>(initialInsight);
@@ -121,7 +133,7 @@ export function AiOpsBrief({
   // Which button is showing its tick, for which brief, and for how long. The
   // brief id is kept because a pass can swap the brief in while the tick is
   // still up, and a tick for the old brief must not read as one for the new.
-  const [confirmed, setConfirmed] = useState<{ action: "accept" | "copy"; insightId: string } | null>(null);
+  const [confirmed, setConfirmed] = useState<{ action: "accept" | "copy" | "use"; insightId: string } | null>(null);
   // A pass can land a brief on this thread while the panel is open; the server
   // render then hands down a brief this panel has never seen. Adopt it as an
   // arrival rather than keeping the older one until the thread is reopened -
@@ -188,7 +200,7 @@ export function AiOpsBrief({
       // not write itself in a second time when it lands.
       let streamed = false;
 
-      function land(arrived: AiOpsBriefInsight, current?: boolean) {
+      function land(arrived: AiOpsBriefInsight, noticeText?: string) {
         const shown = shownRef.current;
 
         // A newer brief adopted while this request ran stays; the server's
@@ -210,8 +222,8 @@ export function AiOpsBrief({
 
         router.refresh();
 
-        if (current) {
-          setNotice({ text: "Brief is up to date.", insightId: arrived.id });
+        if (noticeText) {
+          setNotice({ text: noticeText, insightId: arrived.id });
         }
       }
 
@@ -235,6 +247,9 @@ export function AiOpsBrief({
             } else {
               setDraft(null);
               setError({ message: event.error, status: event.status });
+              // A demo visitor whose brief failed is no longer kept from the
+              // thread's saved one; the server render hands it down.
+              router.refresh();
             }
           });
           return;
@@ -242,7 +257,7 @@ export function AiOpsBrief({
 
         const payload = (await response.json().catch(() => null)) as {
           insight?: AiOpsBriefInsight;
-          current?: boolean;
+          notice?: string;
           error?: string;
           reason?: string;
         } | null;
@@ -257,7 +272,7 @@ export function AiOpsBrief({
         }
 
         if (payload?.insight) {
-          land(payload.insight, payload.current);
+          land(payload.insight, payload.notice);
         }
       } catch {
         setDraft(null);
@@ -350,6 +365,25 @@ export function AiOpsBrief({
       if (await recordAction("REPLY_COPIED")) {
         setConfirmed({ action: "copy", insightId: insight.id });
       }
+    });
+  }
+
+  function useReply() {
+    if (!insight?.suggestedReply) {
+      return;
+    }
+
+    setNotice(null);
+
+    if (!offerReply({ conversationId, reply: insight.suggestedReply })) {
+      setError({ message: "The message box is busy sending. Try again in a moment." });
+      return;
+    }
+
+    setConfirmed({ action: "use", insightId: insight.id });
+    // Counted with the copies: both are the advisor taking the suggested reply.
+    startTransition(async () => {
+      await recordAction("REPLY_COPIED");
     });
   }
 
@@ -495,6 +529,17 @@ export function AiOpsBrief({
                 {insight.acceptedAt ? "Accepted" : "Accept"}
               </TickButtonLabel>
             </Button>
+            <Button
+              onClick={useReply}
+              disabled={isPending || !insight.suggestedReply || !canReply}
+              variant="secondary"
+              size="sm"
+            >
+              <TickButtonLabel ticking={ticking === "use"} tickLabel="Added">
+                <MessageSquareReply className="size-3.5" />
+                Use reply
+              </TickButtonLabel>
+            </Button>
             <Button onClick={copyReply} disabled={isPending || !insight.suggestedReply} variant="secondary" size="sm">
               <TickButtonLabel ticking={ticking === "copy"} tickLabel="Copied">
                 <Copy className="size-3.5" />
@@ -614,7 +659,7 @@ export function AiOpsBrief({
           {/* Spoken, not shown: the tick on the button is the visible half. */}
           {ticking ? (
             <span className="sr-only">
-              {ticking === "accept" ? "Recommendation accepted." : "Suggested reply copied."}
+              {tickAnnouncement[ticking]}
             </span>
           ) : null}
         </div>

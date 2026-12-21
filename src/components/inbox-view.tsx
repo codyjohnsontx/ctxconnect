@@ -78,8 +78,9 @@ const panelSectionClass = "flex flex-col gap-3 border-b border-border p-4";
 type InboxViewProps = InboxData & {
   selectedId?: string;
   searchParams: Record<string, string | undefined>;
-  isDemo?: boolean;
-  currentUser: AppUser;
+  /** This demo visit, from `demoVisit`; null for a real account. */
+  demoVisit: string | null;
+  currentUser: AppUser & { name?: string | null };
   /** The send gate's answer for the open thread, from `previewSendBlock`. */
   sendBlock?: SendBlock | null;
 };
@@ -127,7 +128,7 @@ export function InboxView({
   aiConfigured,
   search,
   searchParams,
-  isDemo,
+  demoVisit,
   currentUser,
   sendBlock = null,
 }: InboxViewProps) {
@@ -575,6 +576,9 @@ export function InboxView({
                 and React wants the two keys to differ. */}
             <ThreadMessages
               key={`messages-${selectedConversation.id}`}
+              conversationId={selectedConversation.id}
+              demoVisit={demoVisit}
+              demoSenderName={currentUser.name ?? "Staff"}
               latestMessageId={latestMessage?.id ?? null}
               latestMessageIsHers={latestMessage?.senderUserId === currentUser.id}
               // On a phone the conversation is part of the page rather than a
@@ -664,7 +668,7 @@ export function InboxView({
               department={selectedConversation.department}
               templates={templates}
               sendBlock={sendBlock}
-              demoBlocked={isDemo}
+              demoVisit={demoVisit}
               unsentBody={lastUndeliveredOutbound(selectedConversation.messages)?.body ?? null}
             />
           </div>
@@ -678,6 +682,7 @@ export function InboxView({
                 openFollowUps={openFollowUps}
                 briefIsCurrent={selectedBriefIsCurrent}
                 aiConfigured={aiConfigured}
+                canReply={!sendBlock}
               />
             </section>
 

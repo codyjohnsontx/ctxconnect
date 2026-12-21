@@ -1,5 +1,7 @@
+import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import type { DemoReply } from "@/lib/demo-replies";
 import { smsTooLong } from "@/lib/sms-length";
 import { sendCustomerText } from "@/lib/sms-send";
 import { requireConversationAccess } from "@/lib/permissions";
@@ -18,13 +20,6 @@ export async function POST(request: Request) {
 
   if (!user) {
     return NextResponse.json({ error: "Authentication required." }, { status: 401 });
-  }
-
-  if (user.isDemo) {
-    return NextResponse.json(
-      { error: "Demo mode: outbound SMS is disabled. Everything else is live." },
-      { status: 403 },
-    );
   }
 
   const parsed = sendSchema.safeParse(await request.json().catch(() => null));
@@ -58,6 +53,15 @@ export async function POST(request: Request) {
       error,
     });
     return NextResponse.json({ error: "Failed to load conversation." }, { status: 500 });
+  }
+
+  // The demo's send is a simulation, and it ends here: nothing is texted, and
+  // nothing is saved either, because every visitor shares this account. The
+  // visitor's own browser keeps the reply it is handed back.
+  if (user.isDemo) {
+    const demoReply: DemoReply = { id: randomUUID(), body: parsed.data.body, sentAt: new Date().toISOString() };
+
+    return NextResponse.json({ demoReply });
   }
 
   // Everything past the access guard - the consent gate, the write it

@@ -2,6 +2,7 @@
 
 import { hash } from "bcryptjs";
 import { revalidatePath } from "next/cache";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { maxBriefsPerPass, runAmbientBriefPass } from "@/lib/ai/ambient-pass";
 import {
@@ -10,6 +11,7 @@ import {
   remainingDemoAiCallsToday,
   remainingDemoBriefQuota,
 } from "@/lib/ai/demo-cap";
+import { DEMO_BRIEF_COOKIE, demoBriefCookieOptions, demoVisit } from "@/lib/demo-visit";
 import { prisma } from "@/lib/prisma";
 import {
   ConversationStatus,
@@ -1590,6 +1592,14 @@ export async function runAiBriefPass(): Promise<string> {
     scope: scopedConversationWhere(user),
     beforeBrief,
   });
+
+  // A pass covers the thread held back from this visitor too, so they now see
+  // its brief; otherwise the result would name a brief that is not on screen.
+  const visit = demoVisit(user);
+
+  if (visit !== null) {
+    (await cookies()).set(DEMO_BRIEF_COOKIE, visit, demoBriefCookieOptions);
+  }
 
   revalidatePath("/inbox");
   revalidatePath("/command-center");
