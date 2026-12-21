@@ -1,6 +1,7 @@
 /**
- * When the dealership's day ends, for the two surfaces that have to answer "is
- * this follow-up due today?" with nobody to ask.
+ * When the dealership's day begins and ends, for the surfaces that have to
+ * answer "is this today?" with nobody to ask: whether a follow-up is due today,
+ * and which messages Command Center counts as today's or as the last 14 days'.
  *
  * A due date is stored as an instant, and an instant only becomes a day once
  * something picks a timezone to read it in. Reading it in the server's timezone
@@ -145,4 +146,21 @@ export function endOfDealershipDay(now: Date, timeZone = dealershipTimeZone()) {
   const guess = new Date(lastWallMs - offsetAt(now, timeZone));
 
   return new Date(lastWallMs - offsetAt(guess, timeZone));
+}
+
+/**
+ * The first instant of the dealership's day containing `now`, or of the day
+ * `daysBack` days before it. Counted in the dealership's calendar days, not in
+ * 24-hour steps, so a window that spans a clock change still starts at
+ * midnight. The offset is read twice for the same reason as above.
+ */
+export function startOfDealershipDay(
+  now: Date,
+  { daysBack = 0, timeZone = dealershipTimeZone() }: { daysBack?: number; timeZone?: string } = {},
+) {
+  const { year, month, day } = wallClockAt(now, timeZone);
+  const firstWallMs = Date.UTC(year, month - 1, day - daysBack, 0, 0, 0, 0);
+  const guess = new Date(firstWallMs - offsetAt(now, timeZone));
+
+  return new Date(firstWallMs - offsetAt(guess, timeZone));
 }
