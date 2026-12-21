@@ -161,6 +161,18 @@ export function startOfDealershipDay(
   const { year, month, day } = wallClockAt(now, timeZone);
   const firstWallMs = Date.UTC(year, month - 1, day - daysBack, 0, 0, 0, 0);
   const guess = new Date(firstWallMs - offsetAt(now, timeZone));
+  const settled = new Date(firstWallMs - offsetAt(guess, timeZone));
 
-  return new Date(firstWallMs - offsetAt(guess, timeZone));
+  // Where the clocks fall back across midnight (Atlantic/Azores), the wall
+  // reads 00:00 twice. The day starts at the first of them: the offset in
+  // force an hour before the one found gives the earlier midnight, if any.
+  const earlier = new Date(firstWallMs - offsetAt(new Date(settled.getTime() - HOUR_MS), timeZone));
+  const wall = wallClockAt(earlier, timeZone);
+  const earlierIsMidnight =
+    earlier < settled &&
+    Date.UTC(wall.year, wall.month - 1, wall.day, wall.hour, wall.minute, wall.second) === firstWallMs;
+
+  return earlierIsMidnight ? earlier : settled;
 }
+
+const HOUR_MS = 60 * 60 * 1000;

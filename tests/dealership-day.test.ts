@@ -119,6 +119,19 @@ describe("when the dealership's day begins", () => {
     assert.match(wallClock(start, "America/Chicago"), /, 00:00:00$/);
   });
 
+  it("opens at the first midnight when the clocks fall back across midnight", () => {
+    // Atlantic/Azores falls back at 01:00Z on 25 October 2026, so its wall
+    // reads 00:00 at 00:00Z and again at 01:00Z. Asked before and after the
+    // change, the day still starts at the first one.
+    for (const now of ["2026-10-25T00:30:00.000Z", "2026-10-25T12:00:00.000Z"]) {
+      assert.equal(
+        startOfDealershipDay(new Date(now), { timeZone: "Atlantic/Azores" }).toISOString(),
+        "2026-10-25T00:00:00.000Z",
+        `asked at ${now}`,
+      );
+    }
+  });
+
   it("lands on the first moment of that day in every zone it is given", () => {
     const now = new Date("2026-08-31T20:24:58.000Z");
 
