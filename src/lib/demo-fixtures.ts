@@ -25,7 +25,7 @@ export const demoStaleBriefCustomerPhone = "+15125550102";
  * The second conversation in the demo advisor's queue, which each demo visitor
  * meets without a brief so they can press Generate brief and watch one being
  * written. Nina Caldwell again: she is second, and her saved brief is what the
- * visitor gets instead when the demo's caps are spent.
+ * visitor gets instead when the demo's caps are spent or the provider fails.
  */
 export const demoUnbriefedCustomerPhone = demoStaleBriefCustomerPhone;
 

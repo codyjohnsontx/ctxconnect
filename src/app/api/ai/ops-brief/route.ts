@@ -6,6 +6,7 @@ import { BRIEF_STREAM_CONTENT_TYPE, type BriefStreamEvent } from "@/lib/ai/brief
 import { generateAndSaveBrief } from "@/lib/ai/brief-runner";
 import {
   DEMO_DAILY_CAP_MESSAGE,
+  DEMO_PROVIDER_FAILURE_MESSAGE,
   DEMO_SAVED_BRIEF_MESSAGE,
   recordDemoAiCall,
   remainingDemoAiCallsToday,
@@ -52,6 +53,10 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Failed to load conversation." }, { status: 500 });
   }
 
+  // What a demo visitor is shown if the provider fails. Null for a real
+  // account, which is told of the failure instead.
+  let briefIfProviderFails: ConversationAiInsight | null = null;
+
   if (user.isDemo) {
     const conversation = await prisma.conversation.findUnique({
       where: { id: parsed.data.conversationId },
@@ -71,8 +76,11 @@ export async function POST(request: Request) {
       jar.set(DEMO_BRIEF_COOKIE, demoVisit(user) ?? "", demoBriefCookieOptions);
     }
 
+    briefIfProviderFails = conversation?.aiInsights[0] ?? null;
+
     // A held-back thread is written for each visitor who asks, whoever has
-    // already had it briefed; the saved brief is only for when the caps are spent.
+    // already had it briefed; the saved brief is only for when the caps are
+    // spent or the provider fails.
     const savedBrief = heldBack ? (conversation?.aiInsights[0] ?? null) : null;
     const storedBrief = conversation && !heldBack ? storedBriefToServe(conversation) : null;
 
@@ -161,11 +169,14 @@ export async function POST(request: Request) {
           onDraft: (draft) => send({ draft }),
         });
 
-        send(
-          result.ok
-            ? { insight: result.insight }
-            : { error: result.message, status: statusByReason[result.reason] },
-        );
+        if (result.ok) {
+          send({ insight: result.insight });
+        } else if (result.reason === "provider_failure" && briefIfProviderFails) {
+          // The runner has already logged and recorded the failure.
+          send({ insight: briefIfProviderFails, notice: DEMO_PROVIDER_FAILURE_MESSAGE });
+        } else {
+          send({ error: result.message, status: statusByReason[result.reason] });
+        }
       } catch (error) {
         // Only the runner's reads before the provider call can throw; it
         // records and reports every failure from the call on.

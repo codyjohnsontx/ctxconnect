@@ -26,9 +26,9 @@ export const demoBriefCookieOptions = {
  * The customer whose saved brief this visitor has not asked for yet, or null.
  *
  * The brief is only held back from the page; the row stays in the database for
- * the visitors who have asked and as the fallback once the demo's caps are
- * spent. The cookie names the visit rather than just existing, so a second
- * `View demo` in the same browser starts fresh.
+ * the visitors who have asked and as the fallback when the demo's caps are
+ * spent or the provider fails. The cookie names the visit rather than just
+ * existing, so a second `View demo` in the same browser starts fresh.
  */
 export function heldBackBriefPhone(user: DemoSession, briefCookie: string | undefined): string | null {
   const visit = demoVisit(user);

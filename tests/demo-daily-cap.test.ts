@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, before, beforeEach, describe, it } from "node:test";
-import { Department, MessageDirection, Priority, Role } from "../src/generated/prisma/enums";
+import { Department, MessageDirection, Priority, ProductEventType, Role } from "../src/generated/prisma/enums";
 import { demoUnbriefedCustomerPhone } from "../src/lib/demo-fixtures";
 import { type Browser, postAs, runAs, signIn } from "./signed-in-request";
 
@@ -30,6 +30,10 @@ let provider: Server;
 let providerRequests = 0;
 // The summary the provider answers with, or null for a refusal.
 let providerSummary: string | null = null;
+// Answers 503 with no body, as Gemini does while a model is overloaded.
+let providerOverloaded = false;
+// Stops the answer part way through the brief, after its first words.
+let providerStopsEarly = false;
 let customerId = "";
 let advisorId = "";
 
@@ -78,9 +82,17 @@ describe("the demo's daily AI allowance", { skip: !databaseUrl && "TEST_DATABASE
       providerRequests += 1;
       request.resume();
 
+      if (providerOverloaded) {
+        response.writeHead(503).end();
+        return;
+      }
+
       if (providerSummary !== null) {
+        const brief = streamedBrief(providerSummary);
+
         response.writeHead(200, { "content-type": "text/event-stream" });
-        response.end(streamedBrief(providerSummary));
+        // The whole text without its "stop": a brief nobody can call finished.
+        response.end(providerStopsEarly ? brief.slice(0, brief.indexOf("\n\n") + 2) : brief);
         return;
       }
 
@@ -128,6 +140,8 @@ describe("the demo's daily AI allowance", { skip: !databaseUrl && "TEST_DATABASE
   beforeEach(async () => {
     providerRequests = 0;
     providerSummary = null;
+    providerOverloaded = false;
+    providerStopsEarly = false;
     await prisma.auditLog.deleteMany({ where: { entity: allowanceEntity } });
   });
 
@@ -226,9 +240,12 @@ describe("the demo's daily AI allowance", { skip: !databaseUrl && "TEST_DATABASE
     async function askForBrief(browser: Browser) {
       const { POST } = await import("../src/app/api/ai/ops-brief/route");
       const response = await postAs(browser, POST, { conversationId });
-      const lines = (await response.text()).trim().split("\n");
+      const events = (await response.text())
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line));
 
-      return { status: response.status, ...JSON.parse(lines.at(-1) as string) };
+      return { status: response.status, drafts: events.filter((event) => event.draft).length, ...events.at(-1) };
     }
 
     /** The brief this browser's inbox shows on the thread, and the thread's place in the queue. */
@@ -420,11 +437,83 @@ describe("the demo's daily AI allowance", { skip: !databaseUrl && "TEST_DATABASE
       assert.equal(await briefs(), 3);
     });
 
-    it("shows the saved brief on the next render when the provider refuses", async () => {
-      const browser = await visitor();
+    // The live demo's failure on 2026-12-21: Gemini answered 503 for an
+    // overloaded model, and the visitor got a red error with a saved brief
+    // sitting in the database.
+    describe("when the provider fails", () => {
+      const failures = () =>
+        prisma.productEvent.findMany({ where: { conversationId, type: ProductEventType.AI_INSIGHT_FAILED } });
 
-      assert.equal((await askForBrief(browser)).status, 502);
-      assert.equal((await onScreen(browser)).panel, "Saved brief.");
+      async function assertSavedBriefServed(answer: Awaited<ReturnType<typeof askForBrief>>) {
+        assert.equal(answer.error, undefined);
+        assert.equal(answer.insight.summary, "Saved brief.");
+        assert.equal(answer.notice, demoCap.DEMO_PROVIDER_FAILURE_MESSAGE);
+        // The visitor sees a brief, and the failure is on record all the same.
+        assert.equal(providerRequests, 1);
+        assert.equal(await prisma.auditLog.count({ where: { entity: allowanceEntity } }), 1);
+        assert.deepEqual(
+          (await failures()).map((event) => (event.metadata as { reason: string }).reason),
+          ["provider_failure"],
+        );
+      }
+
+      // Behind its thread, so asking again asks the model.
+      const makeSavedBriefStale = () =>
+        prisma.conversationAiInsight.updateMany({
+          where: { conversationId },
+          data: { createdAt: new Date(Date.now() - 120_000) },
+        });
+
+      it("answers the first press with the saved brief and says so", async () => {
+        providerOverloaded = true;
+        const browser = await visitor();
+
+        await assertSavedBriefServed(await askForBrief(browser));
+        assert.equal((await onScreen(browser)).panel, "Saved brief.");
+      });
+
+      it("answers a later press the same way", async () => {
+        const browser = await visitor();
+        process.env.DEMO_AI_DAILY_CALL_LIMIT = "0";
+        await askForBrief(browser);
+        await prisma.productEvent.deleteMany({ where: { userId: advisorId } });
+        process.env.DEMO_AI_DAILY_CALL_LIMIT = "20";
+        await makeSavedBriefStale();
+        providerOverloaded = true;
+
+        await assertSavedBriefServed(await askForBrief(browser));
+      });
+
+      it("replaces a half-written draft with the saved brief", async () => {
+        providerSummary = "Half of a brief.";
+        providerStopsEarly = true;
+
+        const answer = await askForBrief(await visitor());
+
+        assert.ok(answer.drafts > 0, "some of the brief was on screen");
+        await assertSavedBriefServed(answer);
+      });
+
+      it("keeps the error on a thread with no saved brief", async () => {
+        await prisma.conversationAiInsight.deleteMany({ where: { conversationId } });
+        providerOverloaded = true;
+
+        const answer = await askForBrief(await visitor());
+
+        assert.equal(answer.error, "AI provider failed to generate a brief.");
+        assert.equal(answer.status, 502);
+        assert.equal(answer.insight, undefined);
+      });
+
+      it("keeps the error for a real account, saved brief or not", async () => {
+        await makeSavedBriefStale();
+        providerOverloaded = true;
+        const answer = await askForBrief(await signIn({ id: advisorId, isDemo: false }));
+
+        assert.equal(answer.error, "AI provider failed to generate a brief.");
+        assert.equal(answer.status, 502);
+        assert.equal(answer.insight, undefined);
+      });
     });
   });
 });

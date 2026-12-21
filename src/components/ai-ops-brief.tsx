@@ -243,7 +243,7 @@ export function AiOpsBrief({
               setDraft(event.draft);
             } else if ("insight" in event) {
               setDraft(null);
-              land(event.insight);
+              land(event.insight, event.notice);
             } else {
               setDraft(null);
               setError({ message: event.error, status: event.status });

@@ -309,6 +309,11 @@ visitor's first press is a real model call inside the demo's caps; once a cap is
 they get the saved brief instead, with a line saying so. Until they press it, `Run pass`
 leaves her thread out, so the button is still theirs to press.
 
+When the provider fails to write a brief for the demo account, any thread with a saved
+brief shows that one, also with a line saying so. The failure is still logged, recorded
+and counted. A thread with no saved brief shows the error, as every thread does for a
+real account.
+
 New AI briefs are capped by `DEMO_AI_HOURLY_LIMIT` and `DEMO_AI_DAILY_CALL_LIMIT`.
 
 Required on deploy: `.env.example` is a template, not configuration. An environment
