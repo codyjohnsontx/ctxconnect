@@ -518,12 +518,30 @@ describe("the cached consent status", { skip: !databaseUrl && "TEST_DATABASE_URL
       for (const statement of ['TRUNCATE TABLE "ConsentEvent" CASCADE', 'TRUNCATE TABLE "Customer" CASCADE']) {
         // Inside a transaction that is always rolled back, so a TRUNCATE that
         // got through would still leave the database as it was.
-        await client.query("BEGIN");
-        try {
-          await assert.rejects(client.query(statement), /append-only: TRUNCATE refused/, statement);
-        } finally {
+        //
+        // TRUNCATE locks every table it reaches before the trigger can refuse
+        // it, and suites running beside this one hold rows in those tables. It
+        // stops waiting well inside Postgres's one-second deadlock check and
+        // asks again, so neither side is ever picked as a deadlock's victim.
+        let refusal: { code?: string; message?: string } | null = null;
+
+        for (let attempt = 0; attempt < 50; attempt += 1) {
+          await client.query("BEGIN");
+          await client.query("SET LOCAL lock_timeout = '200ms'");
+          refusal = await client.query(statement).then(
+            () => null,
+            (error) => error,
+          );
           await client.query("ROLLBACK");
+
+          if (refusal?.code !== "55P03") {
+            break;
+          }
+
+          await new Promise((resolve) => setTimeout(resolve, 100));
         }
+
+        assert.match(refusal?.message ?? "TRUNCATE went through", /append-only: TRUNCATE refused/, statement);
       }
     } finally {
       await client.end();
