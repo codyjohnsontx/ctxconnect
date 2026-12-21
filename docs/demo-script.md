@@ -77,12 +77,12 @@ And the bottom row, because the contrast is the point:
 > **Kelsey Nakamura** - Low. A first-service scheduling question. It is at the bottom
 > because it should be.
 
-If someone asks whether the AI is really running: `Run pass` in the header runs it live
-in front of them and says what it did. The shared demo writes a few new briefs an hour,
-so do not press it twice in a row in front of a room. It also has a daily allowance that
-runs out by itself on a busy day; once it is spent, `Run pass` says new briefs resume
-after midnight Pacific, and the briefs already written still show. It leaves Nina
-Caldwell's thread for you, so `Generate brief` there still works afterwards.
+If someone asks whether the AI is really running, press `Generate brief` on Nina's
+thread, not `Run pass`. The pass leaves her thread for you, and with every other thread
+already read it usually says there is nothing else to brief. The shared demo writes a few
+new briefs an hour, and has a daily allowance that runs out by itself on a busy day; once
+that is spent, `Run pass` says new briefs resume after midnight Pacific, and the briefs
+already written still show.
 
 ---
 
@@ -131,8 +131,9 @@ Stop there. Ninety seconds.
 
 **"Is the AI real, or is that text?"**
 Real. Structured output against a fixed schema, re-validated before it is saved. Press
-`Run pass` and watch it run. With no key configured, the app shows the briefs it
-already has, offers no button that would write a new one, and never invents a brief.
+`Generate brief` on Nina Caldwell's thread and watch it write. With no key configured,
+the app shows the briefs it already has, offers no button that would write a new one,
+and never invents a brief.
 
 **"What happens at 500 conversations a day?"**
 Honestly: the pass is bounded per run and the inbox has no pagination yet. It is built

@@ -304,13 +304,12 @@ shares the one account and the one database.
 The second conversation in the demo's queue, Nina Caldwell's, reaches each visitor
 without a brief, so they can press `Generate brief` and watch one being written. Her
 saved brief stays in the database and is only held back from the inbox and the Command
-Center, until a cookie says this visit has asked for it (`src/lib/demo-visit.ts`). Each visitor's press is a
-real model call inside the demo's caps; once a cap is spent they get the saved brief
-instead, with a line saying so. Until then `Run pass` leaves her thread out, so the
-visitor still gets to press the button.
+Center, until a cookie says this visit has asked for it (`src/lib/demo-visit.ts`). Each
+visitor's press is a real model call inside the demo's caps; once a cap is spent they
+get the saved brief instead, with a line saying so. Until they press it, `Run pass`
+leaves her thread out, so the button is still theirs to press.
 
-New AI briefs are capped by `DEMO_AI_HOURLY_LIMIT` and
-`DEMO_AI_DAILY_CALL_LIMIT`.
+New AI briefs are capped by `DEMO_AI_HOURLY_LIMIT` and `DEMO_AI_DAILY_CALL_LIMIT`.
 
 Required on deploy: `.env.example` is a template, not configuration. An environment
 deployed before this value changed keeps whatever `DEMO_USER_EMAIL` it was given,
