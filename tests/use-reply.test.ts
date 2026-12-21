@@ -40,11 +40,11 @@ describe("Use reply", () => {
 });
 
 describe("the saved brief a demo visitor falls back to", () => {
-  it("suggests a reply that Use reply can take", () => {
-    const { suggestedReply } = demoUnbriefedCustomerSavedBrief;
-
-    assert.ok(suggestedReply, "the saved brief suggests no reply, so Use reply is greyed out");
-    assert.equal(draftWithReply({ body: "", blanks: [] }, suggestedReply).body, suggestedReply);
+  it("suggests the approved reply, word for word", () => {
+    assert.equal(
+      demoUnbriefedCustomerSavedBrief.suggestedReply,
+      "Hi Nina, we'll call and leave you a voicemail with the tire and brake options for your Tiger. Once you've listened, reply here and let us know if you'd like us to go ahead.",
+    );
   });
 });
 
