@@ -20,6 +20,7 @@ import {
 import {
   ConsentEventKind,
   ConsentMethod,
+  ConversationStatus,
   Department,
   MessageDirection,
   Role,
@@ -266,8 +267,10 @@ describe("the cached consent status", { skip: !databaseUrl && "TEST_DATABASE_URL
 
   it("refuses to rewrite or delete an event, but lets a deleted text clear the link to it", async () => {
     const customer = await newCustomer("append");
+    // Closed, so the operational sweep another suite runs over this database
+    // never raises an alert quoting the text this one is about to delete.
     const conversation = await prisma.conversation.create({
-      data: { customerId: customer.id, department: Department.SERVICE },
+      data: { customerId: customer.id, department: Department.SERVICE, status: ConversationStatus.CLOSED },
     });
     const text = await prisma.message.create({
       data: { conversationId: conversation.id, direction: MessageDirection.INBOUND, body: "STOP" },
