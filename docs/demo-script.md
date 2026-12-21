@@ -64,7 +64,7 @@ a rating for it.
 Nina Caldwell, second in the queue, has no AI line either, on purpose: her thread
 reaches every `View demo` visit unbriefed. If the room wants to see a brief being
 written, open her thread and press `Generate brief`. It is a real model call; if the
-demo's caps are spent, her saved brief shows instead and says so.
+demo's caps are spent, or the AI provider fails, her saved brief shows instead and says so.
 
 Then read the top row out loud, because it does the work for you:
 

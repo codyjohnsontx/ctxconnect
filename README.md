@@ -306,7 +306,10 @@ without a brief, so they can press `Generate brief` and watch one being written.
 saved brief stays in the database and is only held back from the inbox and the Command
 Center, until a cookie says this visit has asked for it (`src/lib/demo-visit.ts`). Each
 visitor's first press is a real model call inside the demo's caps; once a cap is spent
-they get the saved brief instead, with a line saying so. Until they press it, `Run pass`
+they get the saved brief instead, with a line saying so. The same happens on any thread
+with a saved brief when the provider fails to write a new one for the demo account; the
+failure is still logged, recorded and counted. A thread with no saved brief shows the
+error, as it does for every real account. Until they press it, `Run pass`
 leaves her thread out, so the button is still theirs to press.
 
 New AI briefs are capped by `DEMO_AI_HOURLY_LIMIT` and `DEMO_AI_DAILY_CALL_LIMIT`.
