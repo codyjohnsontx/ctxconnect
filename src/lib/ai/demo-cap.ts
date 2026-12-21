@@ -188,3 +188,6 @@ export async function recordDemoAiCall(
 /** What the demo says once today's calls are spent. Plain, because it is not a fault. */
 export const DEMO_DAILY_CAP_MESSAGE =
   "The demo has used today's new AI briefs. The briefs already written stay, and new ones resume after midnight Pacific time.";
+
+/** Said with the saved brief a visitor gets when a cap stops theirs being written. */
+export const DEMO_SAVED_BRIEF_MESSAGE = "The demo has used its new briefs for now, so this is the saved one.";

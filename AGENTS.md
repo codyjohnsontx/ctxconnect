@@ -1173,7 +1173,7 @@ If a command is unavailable, fails because of unrelated existing issues, or cann
 
 Running the app locally has traps that cost an hour each if you rediscover them - a
 gitignored `.env` pointing at a dead database, a `prisma dev` server that corrupts the
-Postgres wire protocol under concurrent queries, and a demo account that silently blocks
+Postgres wire protocol under concurrent queries, and a demo account that only simulates
 the send path. They are documented in
 [`.claude/skills/verify/SKILL.md`](./.claude/skills/verify/SKILL.md); read it before
 driving the app end to end, and add anything new you learn there rather than here.

@@ -63,7 +63,7 @@ computable today without new tracking:
 | `AI_INSIGHT_FAILED` | No key, provider error, or demo cap reached - with the reason in `metadata` |
 | `AI_RECOMMENDATION_ACCEPTED` | The advisor accepts the recommendation |
 | `AI_RECOMMENDATION_DISMISSED` | The advisor dismisses it |
-| `AI_REPLY_COPIED` | The suggested reply is copied to the clipboard |
+| `AI_REPLY_COPIED` | The suggested reply is copied to the clipboard, or put in the message box with `Use reply` |
 | `AI_FOLLOW_UP_CREATED` / `AI_NOTE_CREATED` | The recommendation is converted into a task or an internal note |
 
 The accept/dismiss loop is the part that matters: it measures whether the

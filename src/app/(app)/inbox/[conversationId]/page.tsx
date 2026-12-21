@@ -1,6 +1,8 @@
+import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
 import { InboxView } from "@/components/inbox-view";
 import { getInboxData } from "@/lib/data";
+import { DEMO_BRIEF_COOKIE, demoVisit, heldBackBriefPhone } from "@/lib/demo-visit";
 import { canAccessConversation } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/session";
@@ -35,7 +37,10 @@ export default async function ConversationPage({ params, searchParams }: PagePro
   // It runs before the thread is read because it may settle the thread's last
   // text, and the bubbles have to show what it settled.
   const sendBlock = await previewSendBlock({ customerId: conversation.customerId, conversationId });
-  const data = await getInboxData(user, query, conversationId);
+  const data = await getInboxData(user, query, {
+    selectedId: conversationId,
+    heldBackBriefPhone: heldBackBriefPhone(user, (await cookies()).get(DEMO_BRIEF_COOKIE)?.value),
+  });
 
   if (!data.selectedConversation) {
     notFound();
@@ -46,7 +51,7 @@ export default async function ConversationPage({ params, searchParams }: PagePro
       {...data}
       selectedId={conversationId}
       searchParams={query}
-      isDemo={Boolean(user.isDemo)}
+      demoVisit={demoVisit(user)}
       currentUser={user}
       sendBlock={sendBlock}
     />

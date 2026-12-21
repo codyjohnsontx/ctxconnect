@@ -1170,7 +1170,7 @@ export async function seedDemoData(prisma: PrismaClient, hasBudget: BriefBudget 
         senderUserId: service.id,
         direction: MessageDirection.INTERNAL,
         kind: MessageKind.NOTE,
-        body: "AI Ops Brief note: Customer needs estimate approval before weekend trip; service should call with tire and brake options.",
+        body: "Customer needs estimate approval before weekend trip; service should call with tire and brake options.",
         deliveryStatus: DeliveryStatus.INTERNAL,
         createdAt: noteCreatedAt,
       },

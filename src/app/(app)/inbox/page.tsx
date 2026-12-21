@@ -1,5 +1,7 @@
+import { cookies } from "next/headers";
 import { InboxView } from "@/components/inbox-view";
 import { getInboxData } from "@/lib/data";
+import { DEMO_BRIEF_COOKIE, demoVisit, heldBackBriefPhone } from "@/lib/demo-visit";
 import { requireUser } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
@@ -16,7 +18,9 @@ type PageProps = {
 export default async function InboxPage({ searchParams }: PageProps) {
   const user = await requireUser();
   const params = await searchParams;
-  const data = await getInboxData(user, params);
+  const data = await getInboxData(user, params, {
+    heldBackBriefPhone: heldBackBriefPhone(user, (await cookies()).get(DEMO_BRIEF_COOKIE)?.value),
+  });
 
-  return <InboxView {...data} searchParams={params} isDemo={Boolean(user.isDemo)} currentUser={user} />;
+  return <InboxView {...data} searchParams={params} demoVisit={demoVisit(user)} currentUser={user} />;
 }

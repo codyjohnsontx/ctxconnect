@@ -19,7 +19,7 @@ Built
 | `ai_recommendation_dismissed` | The advisor clicks `Dismiss` | Authenticated staff user | `userId`, `conversationId`, `aiInsightId`, `createdAt` | `action` | Which recommendations are ignored or judged unhelpful? |
 | `ai_note_created` | The advisor saves an internal note after using an AI suggestion | Authenticated staff user | `userId`, `conversationId`, `aiInsightId`, `createdAt` | `source` | Do AI suggestions convert into internal operational documentation? |
 | `ai_follow_up_created` | The advisor creates a follow-up after using an AI suggestion | Authenticated staff user | `userId`, `conversationId`, `aiInsightId`, `createdAt` | `source` | Do AI suggestions convert into follow-up workflow? |
-| `ai_reply_copied` | The advisor copies the suggested customer reply | Authenticated staff user | `userId`, `conversationId`, `aiInsightId`, `createdAt` | `action` | Are AI reply drafts useful enough to send to the customer? |
+| `ai_reply_copied` | The advisor copies the suggested customer reply, or puts it in the message box with `Use reply` | Authenticated staff user | `userId`, `conversationId`, `aiInsightId`, `createdAt` | `action` | Are AI reply drafts useful enough to send to the customer? |
 
 `source` on the three insight events is one of `inbox` (a person clicked), `ambient_pass`
 (the scheduled or on-demand pass), or `seed` (demo data regeneration).

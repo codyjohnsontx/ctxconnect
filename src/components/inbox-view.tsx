@@ -78,8 +78,9 @@ const panelSectionClass = "flex flex-col gap-3 border-b border-border p-4";
 type InboxViewProps = InboxData & {
   selectedId?: string;
   searchParams: Record<string, string | undefined>;
-  isDemo?: boolean;
-  currentUser: AppUser;
+  /** This demo visit, from `demoVisit`; null for a real account. */
+  demoVisit: string | null;
+  currentUser: AppUser & { name?: string | null };
   /** The send gate's answer for the open thread, from `previewSendBlock`. */
   sendBlock?: SendBlock | null;
 };
@@ -127,7 +128,7 @@ export function InboxView({
   aiConfigured,
   search,
   searchParams,
-  isDemo,
+  demoVisit,
   currentUser,
   sendBlock = null,
 }: InboxViewProps) {
@@ -184,8 +185,6 @@ export function InboxView({
   const clearFiltersTarget = clearFiltersHref(searchParams, selectedConversation?.id);
   const inboxHeading = <h1 className="text-600 font-semibold tracking-tight">Inbox</h1>;
   const filterControlsKey = INBOX_FILTER_KEYS.map((key) => searchParams[key] ?? "").join("|");
-  // The thread is rendered oldest message first, so its newest is the last one.
-  const latestMessage = selectedConversation?.messages.at(-1) ?? null;
 
   // Exactly the space between the demo strip and the phone's bottom bar (4rem,
   // the shell's own padding for it), so neither the page nor the strip scrolls:
@@ -575,8 +574,14 @@ export function InboxView({
                 and React wants the two keys to differ. */}
             <ThreadMessages
               key={`messages-${selectedConversation.id}`}
-              latestMessageId={latestMessage?.id ?? null}
-              latestMessageIsHers={latestMessage?.senderUserId === currentUser.id}
+              conversationId={selectedConversation.id}
+              demoVisit={demoVisit}
+              demoSenderName={currentUser.name ?? "Staff"}
+              messages={selectedConversation.messages.map((message) => ({
+                id: message.id,
+                createdAt: message.createdAt,
+                isHers: message.senderUserId === currentUser.id,
+              }))}
               // On a phone the conversation is part of the page rather than a
               // window inside it: a fixed-height box gave a 390x844 screen a
               // 287px porthole onto the thread, with its own scrollbar inside a
@@ -664,7 +669,7 @@ export function InboxView({
               department={selectedConversation.department}
               templates={templates}
               sendBlock={sendBlock}
-              demoBlocked={isDemo}
+              demoVisit={demoVisit}
               unsentBody={lastUndeliveredOutbound(selectedConversation.messages)?.body ?? null}
             />
           </div>
@@ -678,6 +683,7 @@ export function InboxView({
                 openFollowUps={openFollowUps}
                 briefIsCurrent={selectedBriefIsCurrent}
                 aiConfigured={aiConfigured}
+                canReply={!sendBlock}
               />
             </section>
 

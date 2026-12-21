@@ -3,7 +3,9 @@ import { randomUUID } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, before, beforeEach, describe, it } from "node:test";
-import { Department, MessageDirection, Role } from "../src/generated/prisma/enums";
+import { Department, MessageDirection, Priority, Role } from "../src/generated/prisma/enums";
+import { demoUnbriefedCustomerPhone } from "../src/lib/demo-fixtures";
+import { type Browser, postAs, runAs, signIn } from "./signed-in-request";
 
 // Gemini's free tier allows 20 calls a day per Google project, so the demo's
 // deployment counts every model call it makes - a visitor's brief, Run pass,
@@ -26,10 +28,38 @@ let demoCap: DemoCap;
 let prisma: Db;
 let provider: Server;
 let providerRequests = 0;
+// The summary the provider answers with, or null for a refusal.
+let providerSummary: string | null = null;
 let customerId = "";
 let advisorId = "";
 
 const allowanceEntity = "DemoAiAllowance";
+
+function streamedBrief(summary: string) {
+  const content = JSON.stringify({
+    summary,
+    customerNeed: "An answer.",
+    riskLevel: Priority.HIGH,
+    riskReasons: ["Waiting on staff."],
+    escalationRecommended: false,
+    escalationReason: "",
+    suggestedDepartment: Department.SERVICE,
+    suggestedNextAction: "Call the customer.",
+    suggestedReply: "",
+    suggestedTaskTitle: "",
+    confidence: 80,
+  });
+  const chunk = (delta: object, finish: string | null) =>
+    `data: ${JSON.stringify({
+      id: "chatcmpl-test",
+      object: "chat.completion.chunk",
+      created: 0,
+      model: "test-model",
+      choices: [{ index: 0, delta, finish_reason: finish }],
+    })}\n\n`;
+
+  return `${chunk({ role: "assistant", content }, null)}${chunk({}, "stop")}data: [DONE]\n\n`;
+}
 
 async function sweep() {
   const { GET } = await import("../src/app/api/ai/sweep/route");
@@ -41,11 +71,19 @@ describe("the demo's daily AI allowance", { skip: !databaseUrl && "TEST_DATABASE
   before(async () => {
     process.env.DATABASE_URL = databaseUrl;
 
-    // Refuses every call with a 400, which the provider client does not retry,
-    // so each brief attempted is exactly one request here.
+    // Refuses every call with a 400 unless a test gives it a brief to answer
+    // with. The provider client does not retry a 400, so each brief attempted
+    // is exactly one request here.
     provider = createServer((request, response) => {
       providerRequests += 1;
       request.resume();
+
+      if (providerSummary !== null) {
+        response.writeHead(200, { "content-type": "text/event-stream" });
+        response.end(streamedBrief(providerSummary));
+        return;
+      }
+
       response.writeHead(400, { "content-type": "application/json" });
       response.end(JSON.stringify({ error: { message: "refused by the test provider" } }));
     });
@@ -89,6 +127,7 @@ describe("the demo's daily AI allowance", { skip: !databaseUrl && "TEST_DATABASE
 
   beforeEach(async () => {
     providerRequests = 0;
+    providerSummary = null;
     await prisma.auditLog.deleteMany({ where: { entity: allowanceEntity } });
   });
 
@@ -171,5 +210,221 @@ describe("the demo's daily AI allowance", { skip: !databaseUrl && "TEST_DATABASE
     } finally {
       process.env.DEMO_USER_EMAIL = `demo-${suffix}@cap.test`;
     }
+  });
+
+  // Every visitor meets the second conversation unbriefed and may have it
+  // briefed in front of them, whoever was here before. In this suite because
+  // it spends the same allowance, and two files counting it at once would
+  // count each other's calls.
+  describe("the conversation each visitor meets unbriefed", () => {
+    let conversationId = "";
+    let heldCustomerId = "";
+    let visits = 0;
+
+    const visitor = () => signIn({ id: advisorId, isDemo: true, signedInAt: Date.now() + (visits += 1) });
+
+    async function askForBrief(browser: Browser) {
+      const { POST } = await import("../src/app/api/ai/ops-brief/route");
+      const response = await postAs(browser, POST, { conversationId });
+      const lines = (await response.text()).trim().split("\n");
+
+      return { status: response.status, ...JSON.parse(lines.at(-1) as string) };
+    }
+
+    /** The brief this browser's inbox shows on the thread, and the thread's place in the queue. */
+    async function onScreen(browser: Browser) {
+      const { getInboxData } = await import("../src/lib/data");
+      const { DEMO_BRIEF_COOKIE, heldBackBriefPhone } = await import("../src/lib/demo-visit");
+      const { decode } = await import("next-auth/jwt");
+      const session = await decode({ secret: "test-secret", token: browser.get("next-auth.session-token") });
+      const user = {
+        id: advisorId,
+        role: Role.SERVICE,
+        department: Department.SERVICE,
+        isDemo: session?.isDemo,
+        signedInAt: session?.signedInAt,
+      };
+      const data = await getInboxData(
+        user,
+        {},
+        { selectedId: conversationId, heldBackBriefPhone: heldBackBriefPhone(user, browser.get(DEMO_BRIEF_COOKIE)) },
+      );
+      const place = data.conversations.findIndex((row) => row.id === conversationId);
+
+      return {
+        place,
+        row: data.conversations[place].aiInsights[0]?.summary ?? null,
+        panel: data.selectedConversation?.aiInsights[0]?.summary ?? null,
+      };
+    }
+
+    before(async () => {
+      heldCustomerId = (
+        await prisma.customer.create({ data: { name: "Second Customer", phone: demoUnbriefedCustomerPhone } })
+      ).id;
+    });
+
+    beforeEach(async () => {
+      process.env.DEMO_AI_DAILY_CALL_LIMIT = "20";
+      delete process.env.DEMO_AI_HOURLY_LIMIT;
+      await prisma.conversation.deleteMany({ where: { customerId: heldCustomerId } });
+      await prisma.productEvent.deleteMany({ where: { userId: advisorId } });
+      conversationId = (
+        await prisma.conversation.create({
+          data: {
+            customerId: heldCustomerId,
+            assignedUserId: advisorId,
+            department: Department.SERVICE,
+            lastMessageAt: new Date(Date.now() - 60_000),
+            messages: { create: { direction: MessageDirection.INBOUND, body: "Any update?" } },
+            aiInsights: {
+              create: {
+                model: "seeded-demo",
+                summary: "Saved brief.",
+                customerNeed: "An answer.",
+                riskLevel: Priority.URGENT,
+                riskReasons: [],
+                escalationRecommended: true,
+                suggestedNextAction: "Call the customer.",
+                confidence: 80,
+              },
+            },
+          },
+        })
+      ).id;
+    });
+
+    after(async () => {
+      delete process.env.DEMO_AI_HOURLY_LIMIT;
+      await prisma.conversation.deleteMany({ where: { customerId: heldCustomerId } });
+      await prisma.productEvent.deleteMany({ where: { userId: advisorId } });
+      await prisma.customer.deleteMany({ where: { id: heldCustomerId } });
+    });
+
+    it("writes a brief for each visitor, whoever has already had one", async () => {
+      const [first, second] = [await visitor(), await visitor()];
+
+      const before = await onScreen(first);
+      assert.deepEqual(before, { place: 1, row: null, panel: null });
+
+      providerSummary = "Written for the first visitor.";
+      assert.equal((await askForBrief(first)).insight.summary, "Written for the first visitor.");
+      assert.equal((await onScreen(first)).panel, "Written for the first visitor.");
+
+      // The next visitor still meets it unbriefed and second, though the first
+      // visitor's brief would rank it differently, and is
+      // answered by the model rather than with the first visitor's brief.
+      assert.deepEqual(await onScreen(second), before);
+      providerSummary = "Written for the second visitor.";
+      assert.equal((await askForBrief(second)).insight.summary, "Written for the second visitor.");
+      assert.equal(providerRequests, 2);
+
+      // Asking again is an ordinary request: the current brief, and no call.
+      assert.equal((await askForBrief(second)).notice, "Brief is up to date.");
+      assert.equal(providerRequests, 2);
+    });
+
+    for (const [cap, name] of [
+      ["hourly", "DEMO_AI_HOURLY_LIMIT"],
+      ["daily", "DEMO_AI_DAILY_CALL_LIMIT"],
+    ] as const) {
+      it(`shows the saved brief, and makes no call, once the ${cap} cap is spent`, async () => {
+        process.env[name] = "0";
+        providerSummary = "Never asked for.";
+        const browser = await visitor();
+        const answer = await askForBrief(browser);
+
+        assert.equal(answer.status, 200);
+        assert.equal(answer.insight.summary, "Saved brief.");
+        assert.equal(answer.notice, demoCap.DEMO_SAVED_BRIEF_MESSAGE);
+        assert.equal(providerRequests, 0);
+        assert.equal((await onScreen(browser)).panel, "Saved brief.");
+      });
+    }
+
+    /** The Command Center page as this browser is served it. */
+    async function commandCenter(browser: Browser) {
+      const { default: CommandCenterPage } = await import("../src/app/(app)/command-center/page");
+      const { renderToStaticMarkup } = await import("react-dom/server");
+
+      // The page raises alerts for every manager in the database, and a suite
+      // running beside this one may delete its own manager in the middle of
+      // that. Only that collision is worth loading the page again for.
+      for (let attempt = 1; ; attempt += 1) {
+        try {
+          return renderToStaticMarkup(
+            await runAs(browser, () => CommandCenterPage({ searchParams: Promise.resolve({}) })),
+          );
+        } catch (error) {
+          if ((error as { code?: string }).code !== "P2003" || attempt === 5) {
+            throw error;
+          }
+        }
+      }
+    }
+
+    const highRiskCount = (html: string) =>
+      Number(/>(\d+)<\/div><div[^>]*>High-risk briefs</.exec(html)?.[1]);
+
+    it("keeps the saved brief off the Command Center until this visitor has asked", async () => {
+      process.env.DEMO_AI_HOURLY_LIMIT = "0";
+      const [asked, notAsked] = [await visitor(), await visitor()];
+      const staff = await signIn({ id: advisorId, isDemo: false });
+
+      await askForBrief(asked);
+
+      const withoutIt = await commandCenter(notAsked);
+      assert.ok(!withoutIt.includes("Saved brief."));
+
+      for (const browser of [asked, staff]) {
+        const withIt = await commandCenter(browser);
+
+        assert.ok(withIt.includes("Saved brief."));
+        assert.equal(highRiskCount(withIt), highRiskCount(withoutIt) + 1);
+      }
+    });
+
+    it("leaves the thread for the visitor to brief when they press Run pass first", async () => {
+      const { runAiBriefPass } = await import("../src/app/actions");
+      process.env.DEMO_AI_HOURLY_LIMIT = "50";
+      providerSummary = "Written by the pass.";
+      // Behind its thread, so a pass that considered it would brief it.
+      await prisma.conversationAiInsight.updateMany({
+        where: { conversationId },
+        data: { createdAt: new Date(Date.now() - 120_000) },
+      });
+      const briefs = () => prisma.conversationAiInsight.count({ where: { conversationId } });
+      const browser = await visitor();
+
+      await runAs(browser, runAiBriefPass);
+
+      assert.equal(await briefs(), 1);
+      assert.equal((await onScreen(browser)).panel, null);
+
+      providerSummary = "Written in front of them.";
+      assert.equal((await askForBrief(browser)).insight.summary, "Written in front of them.");
+
+      // Staff press the same button and the thread is theirs like any other.
+      // A pass takes the most recent threads up to its ceiling, and suites
+      // running beside this one add threads too, so this one is put first.
+      await prisma.conversation.update({
+        where: { id: conversationId },
+        data: { lastMessageAt: new Date(Date.now() + 3_600_000) },
+      });
+      process.env.AI_PASS_MAX_BRIEFS = "1";
+      try {
+        await runAs(await signIn({ id: advisorId, isDemo: false }), runAiBriefPass);
+      } finally {
+        delete process.env.AI_PASS_MAX_BRIEFS;
+      }
+      assert.equal(await briefs(), 3);
+    });
+
+    it("shows the saved brief on the next render when the provider refuses", async () => {
+      const browser = await visitor();
+
+      assert.equal((await askForBrief(browser)).status, 502);
+      assert.equal((await onScreen(browser)).panel, "Saved brief.");
+    });
   });
 });

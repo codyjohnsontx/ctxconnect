@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { cookies } from "next/headers";
 import Link from "next/link";
 import { formatDistanceToNow } from "date-fns";
 import {
@@ -17,6 +18,7 @@ import { Badge } from "@/components/ui/badge";
 import { SectionHeader } from "@/components/ui/section-header";
 import { LocalTimestamp } from "@/components/local-timestamp";
 import { getCommandCenterData } from "@/lib/data";
+import { DEMO_BRIEF_COOKIE, heldBackBriefPhone } from "@/lib/demo-visit";
 import { isManagerOrAdmin } from "@/lib/permissions";
 import { requireUser } from "@/lib/session";
 import { cn, labelize } from "@/lib/utils";
@@ -75,7 +77,9 @@ export default async function CommandCenterPage({ searchParams }: PageProps) {
     employeeStats,
     aiOpsAnalytics,
   } =
-    await getCommandCenterData(user, focus);
+    await getCommandCenterData(user, focus, {
+      heldBackBriefPhone: heldBackBriefPhone(user, (await cookies()).get(DEMO_BRIEF_COOKIE)?.value),
+    });
   const selectedMetric = metricConfig.find((metric) => metric.key === selectedFocus);
   const canSeeDealershipRollup = isManagerOrAdmin(user);
 

@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, type ReactNode } from "react";
+import { DemoReplyBubble, useDemoReplies } from "@/components/demo-replies";
+import { threadInOrder } from "@/lib/demo-replies";
 import {
   CONVERSATION_PANEL_ATTRIBUTE,
   isShowingLatest,
@@ -10,12 +12,16 @@ import {
 } from "@/lib/thread-scroll";
 
 type ThreadMessagesProps = {
-  /** The last message in the rendered thread, or null for an empty one. */
-  latestMessageId: string | null;
-  /** Whether the signed-in advisor wrote that last message. */
-  latestMessageIsHers: boolean;
+  conversationId: string;
+  /** The demo visit whose simulated replies join the thread; null for a real account. */
+  demoVisit: string | null;
+  /** The signed-in advisor, whose name a simulated reply carries. */
+  demoSenderName: string;
+  /** The saved messages, oldest first, and whether the signed-in advisor wrote each. */
+  messages: Array<{ id: string; createdAt: Date; isHers: boolean }>;
   className?: string;
-  children: ReactNode;
+  /** One bubble for each of `messages`, in the same order. */
+  children: ReactNode[];
 };
 
 /** Where the last message ends, or where the list ends when there are none. */
@@ -73,17 +79,27 @@ function showLatest(box: HTMLElement) {
  * The thread's messages, opened on the newest one.
  *
  * The messages themselves are still rendered on the server and passed straight
- * through as children - this owns nothing but the scroll position, which is the
- * one thing a server render cannot decide.
+ * through as children - this owns the scroll position, which a server render
+ * cannot decide, and the demo's simulated replies, which the server never has.
  */
 export function ThreadMessages({
-  latestMessageId,
-  latestMessageIsHers,
+  conversationId,
+  demoVisit,
+  demoSenderName,
+  messages,
   className,
   children,
 }: ThreadMessagesProps) {
+  const demoReplies = useDemoReplies(demoVisit, conversationId);
+  const entries = threadInOrder(
+    messages.map((message, index) => ({ ...message, bubble: children[index] })),
+    demoReplies,
+  );
+  const latest = entries.at(-1);
+  const latestMessageIsHers = latest !== undefined && ("sentAt" in latest || latest.isHers);
+  const threadEnd = `${latest?.id ?? ""}:${demoReplies.length}`;
   const box = useRef<HTMLDivElement | null>(null);
-  const shownMessageId = useRef<string | null>(null);
+  const shownThreadEnd = useRef<string | null>(null);
   const showingLatest = useRef(true);
 
   // A ref callback runs during the commit, before the browser paints, so the
@@ -142,8 +158,8 @@ export function ThreadMessages({
 
     // On the first run after mount this is the message the ref callback has
     // already scrolled to, so the jump below is a no-op that only records it.
-    const latestChanged = shownMessageId.current !== latestMessageId;
-    shownMessageId.current = latestMessageId;
+    const latestChanged = shownThreadEnd.current !== threadEnd;
+    shownThreadEnd.current = threadEnd;
 
     if (
       !shouldFollowNewMessage({
@@ -157,11 +173,22 @@ export function ThreadMessages({
 
     showLatest(element);
     showingLatest.current = true;
-  }, [latestMessageId, latestMessageIsHers]);
+  }, [threadEnd, latestMessageIsHers]);
 
   return (
     <div ref={attach} className={className}>
-      {children}
+      {entries.map((entry, index) =>
+        "sentAt" in entry ? (
+          <DemoReplyBubble
+            key={entry.id}
+            reply={entry}
+            fromEnd={entries.length - 1 - index}
+            senderName={demoSenderName}
+          />
+        ) : (
+          entry.bubble
+        ),
+      )}
     </div>
   );
 }

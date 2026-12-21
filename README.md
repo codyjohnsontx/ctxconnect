@@ -38,7 +38,7 @@ the choice lives on Settings under Appearance, remembered per browser.
 ### Regenerating the screenshots
 
 The images are not produced by a script, so a UI change leaves them quietly
-stale. To recapture them the same way (last done 2026-12-11):
+stale. To recapture them the same way (last done 2026-12-21):
 
 1. Point both `DATABASE_URL` and `DIRECT_URL` at an empty local Postgres, run
    `pnpm prisma:migrate:deploy` and `pnpm prisma:seed` with `SEED_AI_BRIEFS=false`.
@@ -50,7 +50,7 @@ stale. To recapture them the same way (last done 2026-12-11):
    key to any placeholder value anyway, because the inbox checks only that one is
    present and otherwise leaves `Run pass` and `Generate new brief` off the screen.
 2. Start `pnpm dev` with `DEMO_USER_EMAIL=service@ctxchat.local`, so `View demo`
-   signs in as the seeded service advisor with the demo SMS cap in place, and with
+   signs in as the seeded service advisor with sends simulated, and with
    `NEXTAUTH_URL` set to the URL that server is listening on (`http://localhost:3000`
    by default). Auth.js redirects there after sign-in, so a value left over from
    another port turns a successful `View demo` into an unreachable page.
@@ -234,8 +234,8 @@ Entry points:
   `vercel.json`, after the demo reseed. It skips the one thread the seed
   deliberately leaves stale, matched on the seeded customer in
   `src/lib/demo-fixtures.ts`, so the reseed's curated state lasts the whole day
-  instead of until the sweep runs. `Run pass` is a person asking, so it still
-  briefs it.
+  instead of until the sweep runs. `Run pass` still briefs it for staff; a demo
+  visitor's leaves it alone until they have asked for its brief themselves.
 - `Run pass` in the inbox header, which runs the same pass scoped to the
   conversations the signed-in user can see, and reports what it did.
 
@@ -295,9 +295,21 @@ Leaving `DEMO_USER_EMAIL` unset hides the button and disables the demo provider.
 
 The demo account sees one quiet strip at the top of every screen, `Demo dealership.
 Texts are not sent.`, and nothing else announcing the demo. The strip is only the
-notice: `POST /api/messages/send` refuses the demo account before it reaches any send
-logic, whatever the screen says. New AI briefs are capped by `DEMO_AI_HOURLY_LIMIT` and
-`DEMO_AI_DAILY_CALL_LIMIT`.
+notice: `POST /api/messages/send` answers the demo account with a simulated reply before
+it reaches any send logic, whatever the screen says. The reply shows in the thread
+marked `Demo, not texted`; it is never texted and never saved. It lives in the visitor's
+own browser tab, under that sign-in (`src/lib/demo-replies.ts`), because every visitor
+shares the one account and the one database.
+
+The second conversation in the demo's queue, Nina Caldwell's, reaches each visitor
+without a brief, so they can press `Generate brief` and watch one being written. Her
+saved brief stays in the database and is only held back from the inbox and the Command
+Center, until a cookie says this visit has asked for it (`src/lib/demo-visit.ts`). Each
+visitor's first press is a real model call inside the demo's caps; once a cap is spent
+they get the saved brief instead, with a line saying so. Until they press it, `Run pass`
+leaves her thread out, so the button is still theirs to press.
+
+New AI briefs are capped by `DEMO_AI_HOURLY_LIMIT` and `DEMO_AI_DAILY_CALL_LIMIT`.
 
 Required on deploy: `.env.example` is a template, not configuration. An environment
 deployed before this value changed keeps whatever `DEMO_USER_EMAIL` it was given,

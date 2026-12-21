@@ -15,7 +15,8 @@ export const maxDuration = 300;
  * avoid. Running the sweep before the reseed instead would only shrink that to
  * the gap between the two crons, never to nothing, so the sweep skips the thread
  * rather than racing the reseed for it. A curated fixture is not new activity.
- * `Run pass` in the inbox is a person asking, so it still briefs it.
+ * `Run pass` in the inbox still briefs it for staff, and for a demo visitor who
+ * has already asked for its brief; until then it leaves the thread for them too.
  *
  * Matched on the seeded customer rather than gated on a demo flag, because the
  * fixture's phone identifies it exactly and no environment has to be configured

@@ -19,6 +19,7 @@ import {
   unreachableDepartments,
 } from "@/lib/conversation-access";
 import { coverageLandsOn, openConversationWhere } from "@/lib/coverage";
+import { withoutHeldBack } from "@/lib/demo-visit";
 import { getIntegrationHealth } from "@/lib/env";
 import {
   activeNotificationWhere,
@@ -173,7 +174,22 @@ function filterWhere(filters: InboxFilters): Prisma.ConversationWhereInput {
   return where;
 }
 
-export async function getInboxData(user: AppUser, filters: InboxFilters, selectedId?: string) {
+/**
+ * `heldBackBriefPhone` names the customer whose saved brief this demo visitor
+ * has not asked for yet - see src/lib/demo-visit.ts. Null for everyone else.
+ */
+type HeldBackBrief = { heldBackBriefPhone?: string | null };
+
+// Without a key nobody could write the brief, so nothing is held back.
+function phoneHeldBack({ heldBackBriefPhone = null }: HeldBackBrief) {
+  return isAiOpsBriefConfigured() ? heldBackBriefPhone : null;
+}
+
+export async function getInboxData(
+  user: AppUser,
+  filters: InboxFilters,
+  { selectedId, heldBackBriefPhone }: { selectedId?: string } & HeldBackBrief = {},
+) {
   const searchTerm = normalizeSearchTerm(filters.q);
   // Scope, filters and search, ANDed in one place - see conversationQueryWhere
   // for why the search must not join the filters' own OR.
@@ -185,7 +201,7 @@ export async function getInboxData(user: AppUser, filters: InboxFilters, selecte
 
   const [
     conversations,
-    selectedConversation,
+    openConversation,
     users,
     tags,
     templates,
@@ -279,6 +295,32 @@ export async function getInboxData(user: AppUser, filters: InboxFilters, selecte
     getDealershipSettings(),
   ]);
 
+  const heldBackPhone = phoneHeldBack({ heldBackBriefPhone });
+
+  function isHeldBack(conversation: { customer: { phone: string } }) {
+    return conversation.customer.phone === heldBackPhone;
+  }
+
+  function withBriefHeldBack<T extends { customer: { phone: string }; aiInsights: unknown[] }>(conversation: T): T {
+    return isHeldBack(conversation) ? { ...conversation, aiInsights: [] } : conversation;
+  }
+
+  // Its rank comes from whatever brief the last visitor had written, so until
+  // this visitor asks for theirs it is placed rather than ranked.
+  function keepHeldBackSecond<T extends { customer: { phone: string } }>(ranked: T[]): T[] {
+    const heldBack = ranked.find(isHeldBack);
+
+    if (!heldBack) {
+      return ranked;
+    }
+
+    const others = ranked.filter((conversation) => conversation !== heldBack);
+
+    return [...others.slice(0, 1), heldBack, ...others.slice(1)];
+  }
+
+  const selectedConversation = openConversation && withBriefHeldBack(openConversation);
+
   // The newest message staff sent in each of those conversations, which is a
   // different message from the one the row previews as soon as anyone writes
   // anything afterwards. The row's undelivered marker has to be asked of this
@@ -297,8 +339,8 @@ export async function getInboxData(user: AppUser, filters: InboxFilters, selecte
 
   // The list query orders by recency; the AI pass decides what actually matters,
   // so the queue the advisor sees is ranked by its output. See queue-rank.ts.
-  const rankedConversations = rankConversationQueue(conversations).map((conversation) => ({
-    ...conversation,
+  const rankedConversations = keepHeldBackSecond(rankConversationQueue(conversations)).map((conversation) => ({
+    ...withBriefHeldBack(conversation),
     newestReply: newestReplyByConversation.get(conversation.id) ?? null,
   }));
 
@@ -545,7 +587,10 @@ export type AiOpsAnalytics = {
   }>;
 };
 
-export async function getAiOpsAnalytics(user: AppUser, windowDays = 14): Promise<AiOpsAnalytics> {
+export async function getAiOpsAnalytics(
+  user: AppUser,
+  { windowDays = 14, heldBackBriefPhone }: { windowDays?: number } & HeldBackBrief = {},
+): Promise<AiOpsAnalytics> {
   const scope = scopedConversationWhere(user);
   const windowStart = subDays(new Date(), windowDays);
   const eventScope = {
@@ -555,6 +600,11 @@ export async function getAiOpsAnalytics(user: AppUser, windowDays = 14): Promise
   const insightScope = {
     createdAt: { gte: windowStart },
     conversation: scope,
+  } satisfies Prisma.ConversationAiInsightWhereInput;
+  const highRiskInsightWhere = {
+    ...insightScope,
+    conversation: withoutHeldBack(scope, phoneHeldBack({ heldBackBriefPhone })),
+    riskLevel: { in: [Priority.HIGH, Priority.URGENT] },
   } satisfies Prisma.ConversationAiInsightWhereInput;
   const eventForInsightCohort = {
     aiInsight: { is: insightScope },
@@ -589,16 +639,10 @@ export async function getAiOpsAnalytics(user: AppUser, windowDays = 14): Promise
       where: { ...eventScope, type: ProductEventType.AI_NOTE_CREATED },
     }),
     prisma.conversationAiInsight.count({
-      where: {
-        ...insightScope,
-        riskLevel: { in: [Priority.HIGH, Priority.URGENT] },
-      },
+      where: highRiskInsightWhere,
     }),
     prisma.conversationAiInsight.findMany({
-      where: {
-        ...insightScope,
-        riskLevel: { in: [Priority.HIGH, Priority.URGENT] },
-      },
+      where: highRiskInsightWhere,
       orderBy: { createdAt: "desc" },
       take: 5,
       include: {
@@ -632,7 +676,11 @@ export async function getAiOpsAnalytics(user: AppUser, windowDays = 14): Promise
   };
 }
 
-export async function getCommandCenterData(user: AppUser, focusParam?: string) {
+export async function getCommandCenterData(
+  user: AppUser,
+  focusParam?: string,
+  { heldBackBriefPhone }: HeldBackBrief = {},
+) {
   await syncOperationalNotifications();
 
   const scope = scopedConversationWhere(user);
@@ -834,7 +882,7 @@ export async function getCommandCenterData(user: AppUser, focusParam?: string) {
         },
       },
     }),
-    getAiOpsAnalytics(user),
+    getAiOpsAnalytics(user, { heldBackBriefPhone }),
   ]);
 
   const responseTimesMs: number[] = [];
