@@ -13,8 +13,14 @@ import { Department, NotificationStatus, NotificationType, Priority, Role } from
 //
 // It writes, so it never guesses where: it runs only when TEST_DATABASE_URL
 // names a migrated, disposable database, and is skipped otherwise. CI's build
-// job points it at its throwaway Postgres. Every row it writes hangs off
-// fixtures it creates and deletes.
+// job points it at its throwaway Postgres.
+//
+// Its rows are suffixed and left behind, never deleted. An alert for managers
+// goes to every active manager in the database, and the operational sweep raises
+// one for every follow-up due, so a suite running beside this one can be writing
+// an alert to these accounts, or about this follow-up, at any moment. Deleting
+// them between that suite's read and its insert failed the insert on a foreign
+// key, and with it a test in a file that had done nothing wrong.
 const databaseUrl = process.env.TEST_DATABASE_URL;
 
 type Notifications = typeof import("../src/lib/notifications");
@@ -85,24 +91,16 @@ describe("one active copy of an alert per recipient", { skip: !databaseUrl && "T
   });
 
   after(async () => {
-    if (!prisma) {
-      return;
-    }
-
-    // Conversation and task deletes cascade to their alerts, and user deletes
-    // to anything still addressed to the fixtures.
-    await prisma.task.deleteMany({ where: { customerId: ids.customer } });
-    await prisma.conversation.deleteMany({ where: { customerId: ids.customer } });
-    await prisma.customer.deleteMany({ where: { id: ids.customer } });
-    await prisma.user.deleteMany({ where: { email: { endsWith: `-${suffix}@race.test` } } });
-    await prisma.$disconnect();
+    await prisma?.$disconnect();
   });
 
   it("writes one row when the same alert is raised concurrently", async () => {
+    // Overdue, which is what the fixture's follow-up is: the sweep another suite
+    // runs over this database withdraws a due-today alert from a late one.
     await inParallel(racers, () =>
       notifications.notifyAssignee({
-        type: NotificationType.FOLLOW_UP_DUE,
-        title: "Follow-up due today",
+        type: NotificationType.FOLLOW_UP_OVERDUE,
+        title: "Follow-up overdue",
         taskId: ids.task,
         conversationId: ids.conversation,
         department: Department.SERVICE,
@@ -111,7 +109,7 @@ describe("one active copy of an alert per recipient", { skip: !databaseUrl && "T
       }),
     );
 
-    const rows = await activeRows({ taskId: ids.task, type: NotificationType.FOLLOW_UP_DUE, recipientUserId: ids.advisor });
+    const rows = await activeRows({ taskId: ids.task, type: NotificationType.FOLLOW_UP_OVERDUE, recipientUserId: ids.advisor });
     assert.equal(rows.length, 1);
   });
 
