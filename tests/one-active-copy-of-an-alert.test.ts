@@ -29,7 +29,7 @@ type Db = typeof import("../src/lib/prisma").prisma;
 const suffix = randomUUID();
 let notifications: Notifications;
 let prisma: Db;
-const ids = { advisor: "", cover: "", manager: "", customer: "", conversation: "", task: "" };
+const ids = { advisor: "", cover: "", manager: "", customer: "", conversation: "", task: "", racedTask: "" };
 
 // Enough callers that, with look-then-write, several of them look before any of
 // them writes.
@@ -88,6 +88,21 @@ describe("one active copy of an alert per recipient", { skip: !databaseUrl && "T
         },
       })
     ).id;
+    // Due next week, so no sweep selects it: the sweep reads only the follow-ups
+    // due by the end of today. Another suite's sweep can therefore neither
+    // write this one's alert before a race starts nor withdraw it mid-race.
+    ids.racedTask = (
+      await prisma.task.create({
+        data: {
+          title: "Call back next week",
+          customerId: ids.customer,
+          conversationId: ids.conversation,
+          assignedUserId: ids.advisor,
+          department: Department.SERVICE,
+          dueDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+        },
+      })
+    ).id;
   });
 
   after(async () => {
@@ -95,13 +110,14 @@ describe("one active copy of an alert per recipient", { skip: !databaseUrl && "T
   });
 
   it("writes one row when the same alert is raised concurrently", async () => {
-    // Overdue, which is what the fixture's follow-up is: the sweep another suite
-    // runs over this database withdraws a due-today alert from a late one.
+    const raced = { taskId: ids.racedTask, type: NotificationType.FOLLOW_UP_DUE, recipientUserId: ids.advisor };
+    assert.equal((await activeRows(raced)).length, 0, "every racer finds the alert missing");
+
     await inParallel(racers, () =>
       notifications.notifyAssignee({
-        type: NotificationType.FOLLOW_UP_OVERDUE,
-        title: "Follow-up overdue",
-        taskId: ids.task,
+        type: NotificationType.FOLLOW_UP_DUE,
+        title: "Follow-up due today",
+        taskId: ids.racedTask,
         conversationId: ids.conversation,
         department: Department.SERVICE,
         subjectPriority: Priority.NORMAL,
@@ -109,8 +125,7 @@ describe("one active copy of an alert per recipient", { skip: !databaseUrl && "T
       }),
     );
 
-    const rows = await activeRows({ taskId: ids.task, type: NotificationType.FOLLOW_UP_OVERDUE, recipientUserId: ids.advisor });
-    assert.equal(rows.length, 1);
+    assert.equal((await activeRows(raced)).length, 1);
   });
 
   it("lets a writer inside a transaction lose the race without failing its transaction", async () => {
