@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { demoRepliesKey, parseDemoReplies, threadInOrder } from "../src/lib/demo-replies";
-import { demoUnbriefedCustomerPhone } from "../src/lib/demo-fixtures";
+import { demoUnbriefedCustomerPhone, demoUnbriefedCustomerSavedBrief } from "../src/lib/demo-fixtures";
 import { demoVisit, heldBackBriefPhone } from "../src/lib/demo-visit";
 import { draftWithReply } from "../src/lib/use-reply";
 
@@ -35,6 +35,15 @@ describe("Use reply", () => {
     assert.equal(
       draftWithReply({ body: typed, blanks: [] }, "I can call tomorrow.").body,
       `${typed}\n\nI can call tomorrow.`,
+    );
+  });
+});
+
+describe("the saved brief a demo visitor falls back to", () => {
+  it("suggests the approved reply, word for word", () => {
+    assert.equal(
+      demoUnbriefedCustomerSavedBrief.suggestedReply,
+      "Hi Nina, we'll call and leave you a voicemail with the tire and brake options for your Tiger. Once you've listened, reply here and let us know if you'd like us to go ahead.",
     );
   });
 });

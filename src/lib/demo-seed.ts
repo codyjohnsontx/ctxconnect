@@ -34,7 +34,7 @@ import {
 import { demoAiDailyCapApplies, recordDemoAiCall, remainingDemoAiCallsToday } from "./ai/demo-cap";
 import { inboundConsentEffect } from "./consent";
 import { lockedConsentStatus, recordConsentEvent } from "./consent-ledger";
-import { demoStaleBriefCustomerPhone } from "./demo-fixtures";
+import { demoStaleBriefCustomerPhone, demoUnbriefedCustomerSavedBrief } from "./demo-fixtures";
 import { notificationPriority, notificationSubjectColumns } from "./notification-facts";
 
 const dealershipName = defaultDealershipSettings.dealershipName;
@@ -1129,21 +1129,7 @@ export async function seedDemoData(prisma: PrismaClient, hasBudget: BriefBudget 
     await createAiInsightWithEvents(prisma, {
       conversationId: tigerService.id,
       requestedByUserId: manager.id,
-      summary: "Service approval is overdue and the customer needs a clear voicemail before a weekend trip.",
-      customerNeed: "Needs approval details for tire and brake work without having to text during meetings.",
-      riskLevel: Priority.HIGH,
-      riskReasons: [
-        "Follow-up task is overdue.",
-        "Customer has a near-term trip dependency.",
-        "Approval is blocking service completion.",
-      ],
-      escalationRecommended: true,
-      escalationReason: "Service should call and leave a specific approval voicemail instead of waiting on SMS.",
-      suggestedDepartment: Department.SERVICE,
-      suggestedNextAction: "Call customer with estimate approval details and leave a clear voicemail.",
-      suggestedReply: null,
-      suggestedTaskTitle: "Call Nina for tire and brake approval",
-      confidence: 88,
+      ...demoUnbriefedCustomerSavedBrief,
       events: [
         {
           type: ProductEventType.AI_INSIGHT_GENERATED,
