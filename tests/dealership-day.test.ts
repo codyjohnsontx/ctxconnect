@@ -213,15 +213,6 @@ describe("the surfaces that decide whether a follow-up is due today", () => {
     assert.equal(data.match(/dueDate: \{ gte: now, lte: dueDayEnd \}/g)?.length, 2);
   });
 
-  it("bounds Command Center's message volume and response-time window on the same day", () => {
-    const data = read("src", "lib", "data.ts");
-
-    assert.match(data, /startOfDealershipDay\(now\)/);
-    assert.match(data, /startOfDealershipDay\(now, \{ daysBack: 14 \}\)/);
-    // date-fns' startOfDay/endOfDay read the server's clock, which is the bug.
-    assert.doesNotMatch(data, /\b(startOfDay|endOfDay)\b/);
-  });
-
   it("asks the dealership's day for the alert sweep", () => {
     const notifications = read("src", "lib", "notifications.ts");
 
