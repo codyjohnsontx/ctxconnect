@@ -407,7 +407,4 @@ Local and preview webhook setup:
 
 ## Out Of Scope In This Slice
 
-- `Stripe` payment flows
-- Stripe signature verification hardening
-- CI-driven migration automation against preview or production
-- Branch-per-preview Neon automation
+What this slice defers is listed in [ARCHITECTURE.md](ARCHITECTURE.md#deferred-work).
