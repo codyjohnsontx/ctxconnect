@@ -201,7 +201,7 @@ renaming them is a data migration rather than part of the rename to Attend. See
 
 The local seed creates a ready-to-explore demo state with staff users, demo customers, conversations, tasks, notifications, tags, templates, AI Ops Brief insights, and product analytics events. Do not use it for production initialization.
 
-The seed uses fictional customer data. It always writes a hand-written fallback
+The seed uses fictional customer data. It always writes a pre-written fallback
 brief for each demo conversation so the app is never empty and never depends on a
 provider being up.
 
@@ -256,7 +256,7 @@ passed down, so whatever ran before the first brief draws down the same budget.
 There are two loops: the ambient pass, behind `/api/ai/sweep`, `/inbox` and
 `/inbox/[conversationId]`, which counts the rest as left for the next pass; and the
 seed's regeneration of its own written briefs, behind `/api/demo/reseed`, where the
-destructive recreate spends the budget first and the rest stay on their hand-written
+destructive recreate spends the budget first and the rest stay on their pre-written
 fallback. `pnpm prisma:seed` passes no budget and regenerates all of them,
 because a terminal has no invocation to fit inside. The deadline is derived from the
 invocation budget and the provider timeout rather than typed, so raising
