@@ -30,7 +30,7 @@ import { RunBriefPass } from "@/components/run-brief-pass";
 import { ThreadMessages } from "@/components/thread-messages";
 import { Alert } from "@/components/ui/alert";
 import { Badge, type BadgeVariant } from "@/components/ui/badge";
-import { Bubble } from "@/components/ui/bubble";
+import { Bubble, bubbleKind } from "@/components/ui/bubble";
 import { Button } from "@/components/ui/button";
 import { Checkbox, Input, Select } from "@/components/ui/field";
 import { SectionHeader } from "@/components/ui/section-header";
@@ -672,7 +672,7 @@ export function InboxView({
                   // across a refresh and only a new one makes an entrance.
                   <MessageBubble key={message.id} fromEnd={messages.length - 1 - index}>
                     <Bubble
-                      kind={internal ? "note" : undelivered ? "undelivered" : outbound ? "outbound" : "inbound"}
+                      kind={bubbleKind({ internal, outbound, undelivered })}
                       meta={
                         <>
                           {internal ? null : `${outbound ? message.sender?.name ?? "Staff" : selectedConversation.customer.name} · `}

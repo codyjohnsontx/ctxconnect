@@ -17,6 +17,31 @@ const kinds = {
 
 export type BubbleKind = keyof typeof kinds;
 
+/**
+ * Which bubble a message is. The order is the rule: a note is a note whatever
+ * else is true of it, and a reply that did not arrive is undelivered before it
+ * is outbound, or a failed text would wear the sent colour.
+ */
+export function bubbleKind({
+  internal,
+  outbound,
+  undelivered,
+}: {
+  internal: boolean;
+  outbound: boolean;
+  undelivered: boolean;
+}): BubbleKind {
+  if (internal) {
+    return "note";
+  }
+
+  if (undelivered) {
+    return "undelivered";
+  }
+
+  return outbound ? "outbound" : "inbound";
+}
+
 type BubbleProps = {
   kind: BubbleKind;
   /** The line under the bubble: who, when, and what became of it. */

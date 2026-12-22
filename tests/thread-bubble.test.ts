@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, it } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { Bubble, type BubbleKind } from "../src/components/ui/bubble";
+import { Bubble, type BubbleKind, bubbleKind } from "../src/components/ui/bubble";
 
 // What is in a thread is told apart by side and colour before anyone reads a
 // word of it, and the costly mistake is a note read as a sent text or a
@@ -49,6 +49,25 @@ describe("a message in a thread", () => {
 
   it("carries its meta line under the bubble", () => {
     assert.match(bubble("outbound").html, />body<\/div><div class="[^"]*">meta line<\/div><\/div>$/);
+  });
+});
+
+describe("which bubble a message gets", () => {
+  it("gives a customer's text the inbound bubble", () => {
+    assert.equal(bubbleKind({ internal: false, outbound: false, undelivered: false }), "inbound");
+  });
+
+  it("gives a delivered reply the sent bubble", () => {
+    assert.equal(bubbleKind({ internal: false, outbound: true, undelivered: false }), "outbound");
+  });
+
+  it("gives a reply that did not arrive the undelivered bubble, never the sent one", () => {
+    assert.equal(bubbleKind({ internal: false, outbound: true, undelivered: true }), "undelivered");
+  });
+
+  it("gives a note the note bubble whatever else is set", () => {
+    assert.equal(bubbleKind({ internal: true, outbound: false, undelivered: false }), "note");
+    assert.equal(bubbleKind({ internal: true, outbound: true, undelivered: true }), "note");
   });
 });
 

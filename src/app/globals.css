@@ -212,7 +212,9 @@
   --color-border: #1b4452;
   --color-text-muted: #a3bac3;
   --color-text-faint: #8fa9b3;
-  --color-focus-ring: #2a6a80;
+  /* The ring is a link's only focus mark here, so it has to stand out from
+     the rail on its own: 6.6:1 on the rail, 4.8:1 on the active link. */
+  --color-focus-ring: #58b7d6;
 }
 
 :root.dark .nav-rail {
@@ -222,7 +224,7 @@
   --color-border: #1e2a30;
   --color-text-muted: #8e9aa3;
   --color-text-faint: #7d8891;
-  --color-focus-ring: #1f4d5c;
+  --color-focus-ring: #58b7d6;
 }
 
 body {
