@@ -42,8 +42,8 @@ export function RunBriefPass({ heading }: { heading: ReactNode }) {
     <div className="flex flex-col gap-2">
       <div className="flex items-center justify-between gap-2">
         {heading}
-        <Button onClick={runPass} disabled={isPending} variant="tertiary" size="sm" className="shrink-0">
-          {isPending ? <Loader2 className="size-3.5 animate-spin" /> : <Sparkles className="size-3.5" />}
+        <Button onClick={runPass} disabled={isPending} variant="secondary" size="sm" className="shrink-0">
+          {isPending ? <Loader2 className="size-3.5 animate-spin" /> : <Sparkles className="size-3.5 text-accent" />}
           {isPending ? "Running" : "Run pass"}
         </Button>
       </div>

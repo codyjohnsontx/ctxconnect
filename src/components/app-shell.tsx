@@ -45,23 +45,26 @@ export function AppShell({ children, user, shellData }: AppShellProps) {
 
   return (
     <div className="min-h-dvh">
-      {/* A shade darker than the content, so the columns read as one tool
-          rather than as cards laid side by side. */}
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-(--layout-nav-width) border-r border-border bg-surface-raised lg:flex lg:flex-col">
-        <div className="border-b border-border px-4 py-3">
-          <Link href="/inbox" className="flex items-center gap-2">
-            <span className="flex size-7 items-center justify-center rounded-md bg-accent text-400 font-semibold text-text-on-accent">
+      {/* Attend's own field beside the work. `dark` puts the dark token set
+          on everything inside it and `nav-rail` (globals.css) names its
+          surfaces, so the links, the alerts and the account block need no
+          colours of their own. The text colour is set here because colour
+          is inherited as a value, not as the variable it came from. */}
+      <aside className="dark nav-rail fixed inset-y-0 left-0 z-30 hidden w-(--layout-nav-width) bg-surface-raised text-text lg:flex lg:flex-col">
+        <div className="px-4 pt-4 pb-3">
+          <Link href="/inbox" className="flex items-center gap-2.5">
+            <span className="flex size-7 items-center justify-center rounded-md bg-accent text-400 font-bold text-text-on-accent">
               A
             </span>
-            <span className="text-400 font-semibold tracking-tight">Attend</span>
+            <span className="text-500 font-semibold tracking-tight">Attend</span>
           </Link>
         </div>
 
-        <nav className="flex flex-col gap-px p-2">
+        <nav className="flex flex-col gap-0.5 px-2.5 pb-3">
           <NavLinks variant="side" role={user.role} counts={shellData.counts} />
         </nav>
 
-        <div className="flex min-h-0 flex-1 flex-col border-t border-border px-2 pt-2 pb-3">
+        <div className="flex min-h-0 flex-1 flex-col border-t border-border px-2.5 pt-3 pb-3">
           {/* The heading is the way out of the rail: a short screen cuts the
               list off wherever it runs out of room, so the number always has a
               destination that can show all of it. */}

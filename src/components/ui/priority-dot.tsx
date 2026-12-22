@@ -23,10 +23,10 @@ type PriorityDotProps = HTMLAttributes<HTMLSpanElement> & {
 
 /**
  * A rank as a small coloured dot with its word beside it, in place of a pill.
- * The dot is the only colour: the word stays muted, so a queue of forty rows
- * reads as a column of dots the advisor can scan. A rank staff set colours
- * only Urgent and High, red and amber; the AI's rank uses every tone, so its
- * Low and Normal read as an opinion (see RowRank).
+ * The dot is the only colour and the word stays muted. A rank staff set
+ * colours only Urgent and High, red and amber; the AI's rank uses every tone,
+ * so its Low and Normal read as an opinion. The queue row shows its rank as a
+ * coloured word and a numbered chip instead (see RowRank).
  */
 export function PriorityDot({ className, tone = "neutral", children, ...props }: PriorityDotProps) {
   return (

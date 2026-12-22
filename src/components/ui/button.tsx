@@ -3,8 +3,9 @@ import Link from "next/link";
 import { cn } from "@/lib/utils";
 
 /**
- * Colour is reserved for the primary action: one accent button per view, a
- * bordered secondary beside it, a borderless tertiary for the small actions
+ * Colour is reserved for the primary action: one accent button per region of
+ * a view (the composer's Send, the brief's Use reply), a bordered secondary
+ * beside it, a borderless tertiary for the small actions
  * in a header, and critical for the one that cannot be undone.
  */
 const variants = {

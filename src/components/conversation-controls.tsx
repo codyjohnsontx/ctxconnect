@@ -23,6 +23,10 @@ const priorities = Object.values(Priority);
 
 const UNASSIGNED = "unassigned";
 
+// A control's name beside it rather than above it: four rows she can read
+// down, instead of a form.
+const rowLabelClass = "text-300 font-normal";
+
 type ConversationControlsProps = {
   conversationId: string;
   users: readonly { id: string; name: string | null }[];
@@ -115,8 +119,10 @@ export function ConversationControls({
           presses Save, so a value changed after that would be posted as the old
           one and then overwritten by the server's answer when it lands - the
           same silent revert this panel exists to stop, arriving a different way. */}
-      <div className="space-y-1.5">
-        <Label htmlFor="controls-assignee">Assignee</Label>
+      <div className="grid grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-x-2 gap-y-2">
+        <Label htmlFor="controls-assignee" className={rowLabelClass}>
+          Assignee
+        </Label>
         <Select
           id="controls-assignee"
           value={draft.assignedUserId}
@@ -130,41 +136,39 @@ export function ConversationControls({
             </option>
           ))}
         </Select>
-      </div>
-      <div className="grid grid-cols-2 gap-2">
-        <div className="space-y-1.5">
-          <Label htmlFor="controls-status">Status</Label>
-          <Select
-            id="controls-status"
-            value={draft.status}
-            disabled={isPending}
-            onChange={(event) => change({ status: event.target.value })}
-          >
-            {statuses.map((status) => (
-              <option key={status} value={status}>
-                {labelize(status)}
-              </option>
-            ))}
-          </Select>
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="controls-priority">Priority</Label>
-          <Select
-            id="controls-priority"
-            value={draft.priority}
-            disabled={isPending}
-            onChange={(event) => change({ priority: event.target.value })}
-          >
-            {priorities.map((priority) => (
-              <option key={priority} value={priority}>
-                {labelize(priority)}
-              </option>
-            ))}
-          </Select>
-        </div>
-      </div>
-      <div className="space-y-1.5">
-        <Label htmlFor="controls-department">Department</Label>
+        <Label htmlFor="controls-status" className={rowLabelClass}>
+          Status
+        </Label>
+        <Select
+          id="controls-status"
+          value={draft.status}
+          disabled={isPending}
+          onChange={(event) => change({ status: event.target.value })}
+        >
+          {statuses.map((status) => (
+            <option key={status} value={status}>
+              {labelize(status)}
+            </option>
+          ))}
+        </Select>
+        <Label htmlFor="controls-priority" className={rowLabelClass}>
+          Priority
+        </Label>
+        <Select
+          id="controls-priority"
+          value={draft.priority}
+          disabled={isPending}
+          onChange={(event) => change({ priority: event.target.value })}
+        >
+          {priorities.map((priority) => (
+            <option key={priority} value={priority}>
+              {labelize(priority)}
+            </option>
+          ))}
+        </Select>
+        <Label htmlFor="controls-department" className={rowLabelClass}>
+          Department
+        </Label>
         <Select
           id="controls-department"
           value={draft.department}
@@ -188,16 +192,20 @@ export function ConversationControls({
         </Alert>
       ) : null}
 
-      <Button type="submit" variant="secondary" className="w-full" disabled={!isDirty || isPending}>
-        {isPending ? (
-          <>
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            Saving
-          </>
-        ) : (
-          "Save controls"
-        )}
-      </Button>
+      {/* Offered only while there is something to save: a disabled button
+          on every thread she opens is a control that never does anything. */}
+      {isDirty || isPending ? (
+        <Button type="submit" variant="secondary" className="w-full" disabled={isPending}>
+          {isPending ? (
+            <>
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              Saving
+            </>
+          ) : (
+            "Save controls"
+          )}
+        </Button>
+      ) : null}
 
       {error ? (
         <p className="text-200 text-critical">{error}</p>
