@@ -201,13 +201,13 @@ renaming them is a data migration rather than part of the rename to Attend. See
 
 The local seed creates a ready-to-explore demo state with staff users, demo customers, conversations, tasks, notifications, tags, templates, AI Ops Brief insights, and product analytics events. Do not use it for production initialization.
 
-The seed uses fictional customer data. It always writes a pre-written fallback
-brief for each demo conversation so the app is never empty and never depends on a
+The seed uses fictional customer data. It always writes pre-written fallback
+briefs for the main demo conversations so the app is never empty and never depends on a
 provider being up.
 
 When `OPENAI_API_KEY` is set, the seed then regenerates those same briefs through
-the real inference path, so a viewer sees genuine model output rather than text
-someone typed. A conversation whose call fails keeps its written fallback, which is
+the real inference path, so a viewer sees genuine model output rather than
+pre-written text. A conversation whose call fails keeps its written fallback, which is
 why the demo cannot break on a provider outage. Each regenerated brief is a paid
 call; set `SEED_AI_BRIEFS=false` to skip that step and keep the written text.
 
