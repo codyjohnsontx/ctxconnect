@@ -283,10 +283,10 @@ const demoScriptPinnedFields: Record<string, Partial<AiOpsBriefResult>> = {
 /**
  * Replaces the written fallback briefs with real model output.
  *
- * The seed always writes a hand-written brief for each demo conversation so the
+ * The seed always writes pre-written briefs for the main demo conversations so the
  * app is never empty. When a key is configured, this regenerates those same rows
  * through the real inference path, so a viewer sees genuine output rather than
- * text someone typed. A conversation whose call fails keeps its fallback, which
+ * pre-written text. A conversation whose call fails keeps its fallback, which
  * is why the demo cannot break on a provider outage.
  *
  * Every regenerated brief is a paid call, made one after another. The budget
