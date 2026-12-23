@@ -53,6 +53,11 @@
   --color-info-surface: #e8effb;
   --color-info-border: #aac1ec;
 
+  /* A text she sent: the accent in light, a deeper teal in dark, where the
+     accent is a bright cyan that would glare as a filled bubble. */
+  --color-bubble-out: #0f6b8a;
+  --color-text-on-bubble-out: #ffffff;
+
   /* Focus */
   --color-focus: #0f6b8a;
   --color-focus-ring: #b9dbe8;
@@ -81,11 +86,11 @@
   --text-900--line-height: 46px;
   --tracking-tight: -0.01em;
 
-  /* Radius: a touch rounder than the first cut, so surfaces read as soft
-     rather than drawn. */
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 10px;
+  /* Radius: controls at 8, cards at 12, a message bubble at 16. */
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-bubble: 16px;
 
   /* Elevation: flat by default, a shadow only on things that float. Tailwind
      copies a literal shadow into the utility, so these point at :root and
@@ -131,9 +136,9 @@
      below 1280px rather than leave the thread 148px wide on a 1024px laptop
      and its header too narrow to show the customer's name at 1200px. The
      queue floor is where "All departments" still fits its select. */
-  --layout-nav-width: 228px;
-  --layout-queue-width: clamp(320px, 27vw, 344px);
-  --layout-panel-width: clamp(256px, 24vw, 304px);
+  --layout-nav-width: 212px;
+  --layout-queue-width: clamp(288px, 25.5vw, 368px);
+  --layout-panel-width: clamp(248px, 22vw, 316px);
   --layout-bottom-nav-height: 56px;
 
   /* Motion. Anything Motion animates reads its timing from src/lib/motion.ts. */
@@ -180,6 +185,9 @@
   --color-info-surface: #16243b;
   --color-info-border: #2d4a78;
 
+  --color-bubble-out: #1c5567;
+  --color-text-on-bubble-out: #eaf6fa;
+
   --color-focus: #58b7d6;
   --color-focus-ring: #1f4d5c;
 
@@ -188,6 +196,35 @@
 
   --select-chevron: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a2a9b4' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='m6 9 6 6 6-6'/></svg>");
   color-scheme: dark;
+}
+
+/*
+  The side rail is Attend's own field: a deep teal ink in light mode. It wears
+  the dark token set (the element carries `dark` as well), so every component
+  inside it reads light-on-dark through the ordinary utilities, and only the
+  surfaces are named here. Under the dark theme the rail steps back to a shade
+  below the page so the two do not compete.
+*/
+.nav-rail {
+  --color-surface: #0b2a35;
+  --color-surface-raised: #0b2a35;
+  --color-surface-strong: #16404e;
+  --color-border: #1b4452;
+  --color-text-muted: #a3bac3;
+  --color-text-faint: #8fa9b3;
+  /* The ring is a link's only focus mark here, so it has to stand out from
+     the rail on its own: 6.6:1 on the rail, 4.8:1 on the active link. */
+  --color-focus-ring: #58b7d6;
+}
+
+:root.dark .nav-rail {
+  --color-surface: #0c1215;
+  --color-surface-raised: #0c1215;
+  --color-surface-strong: #18262c;
+  --color-border: #1e2a30;
+  --color-text-muted: #8e9aa3;
+  --color-text-faint: #7d8891;
+  --color-focus-ring: #58b7d6;
 }
 
 body {

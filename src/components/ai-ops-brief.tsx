@@ -22,6 +22,7 @@ import { SectionHeader } from "@/components/ui/section-header";
 import { Department, Priority } from "@/generated/prisma/client";
 import { findMatchingFollowUp } from "@/lib/follow-ups";
 import { CONFIRMATION_MS } from "@/lib/motion";
+import { showFollowUpForm, showNoteBox } from "@/lib/brief-forms";
 import { offerReply } from "@/lib/use-reply";
 import { labelize } from "@/lib/utils";
 import { BRIEF_STREAM_CONTENT_TYPE, type BriefDraft, readBriefStream } from "@/lib/ai/brief-draft";
@@ -83,8 +84,8 @@ type AiOpsBriefProps = {
   canReply?: boolean;
 };
 
-// The AI speaks in the info tone, so a Normal risk is info rather than neutral:
-// neutral is for a brief that no longer describes the thread.
+// A Normal risk is info rather than neutral: neutral is for a brief that no
+// longer describes the thread.
 const riskTone: Record<Priority, PriorityTone> = {
   LOW: "success",
   NORMAL: "info",
@@ -99,14 +100,17 @@ const tickAnnouncement = {
   use: "Suggested reply added to the message box.",
 };
 
+// The suggested reply's own surface inside the tinted card.
+const replyBoxClass = "rounded-md bg-surface p-3";
+
 function riskReasons(value: unknown) {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
 }
 
 /**
- * The brief as one section of the thread's panel. The panel owns the section's
- * padding and rule, the same as every section beside it, so this renders only
- * what goes inside.
+ * The brief as the card that leads the thread's panel, in Attend's own tint:
+ * it is the one part of the panel Attend wrote, and what it says to do is the
+ * reason the thread is where it is in the queue.
  */
 export function AiOpsBrief({
   conversationId,
@@ -398,7 +402,8 @@ export function AiOpsBrief({
     if (textarea) {
       textarea.value = insight.suggestedNextAction;
       textarea.dispatchEvent(new Event("input", { bubbles: true }));
-      textarea.focus();
+      // The note box is in the composer, behind its Internal note switch.
+      showNoteBox();
     }
 
     if (aiInsightInput) {
@@ -422,7 +427,8 @@ export function AiOpsBrief({
     if (input) {
       input.value = insight.suggestedTaskTitle;
       input.dispatchEvent(new Event("input", { bubbles: true }));
-      input.focus();
+      // The form is behind the Follow-ups section's New button.
+      showFollowUpForm();
     }
 
     if (aiInsightInput) {
@@ -448,13 +454,14 @@ export function AiOpsBrief({
   const briefLinesTotal = summaryLines + nextActionLines + briefLineCount(suggestedReply);
 
   return (
-    <div className="flex flex-col gap-3" data-tour={insight ? "brief" : undefined}>
+    <div className="flex flex-col gap-3 rounded-lg bg-accent-surface p-3.5" data-tour={insight ? "brief" : undefined}>
       <SectionHeader
+        className="flex-wrap"
         title={
-          <>
-            <Sparkles className="size-3.5 text-info" aria-hidden="true" />
+          <span className="flex items-center gap-1.5 whitespace-nowrap text-accent">
+            <Sparkles className="size-3.5" aria-hidden="true" />
             AI Ops Brief
-          </>
+          </span>
         }
         trailing={
           // The fields grow while it writes; this says they are not finished.
@@ -475,9 +482,9 @@ export function AiOpsBrief({
 
       {isPending && !insight && !draft ? (
         <div className="flex flex-col gap-2">
-          <div className="h-3 w-4/5 animate-pulse rounded-sm bg-surface-strong" />
-          <div className="h-3 w-2/3 animate-pulse rounded-sm bg-surface-strong" />
-          <div className="h-16 animate-pulse rounded-md bg-surface-strong" />
+          <div className="h-3 w-4/5 animate-pulse rounded-sm bg-surface" />
+          <div className="h-3 w-2/3 animate-pulse rounded-sm bg-surface" />
+          <div className="h-16 animate-pulse rounded-md bg-surface" />
         </div>
       ) : null}
 
@@ -504,7 +511,7 @@ export function AiOpsBrief({
             <BriefField label="Summary">
               <BriefText text={insight.summary} arriving={arriving} linesTotal={briefLinesTotal} />
             </BriefField>
-            <BriefField label="Next action">
+            <BriefField label="Next action" strong>
               <BriefText
                 text={nextAction}
                 arriving={arriving}
@@ -512,7 +519,40 @@ export function AiOpsBrief({
                 linesTotal={briefLinesTotal}
               />
             </BriefField>
-            <BriefField label="Suggested reply" tour={insight.suggestedReply ? "suggested-reply" : undefined}>
+            {/* The words she can send sit on the plain surface, as the text
+                they would become, with the two ways to take them underneath. */}
+            <BriefField
+              label="Suggested reply"
+              tour={insight.suggestedReply ? "suggested-reply" : undefined}
+              className={replyBoxClass}
+              actions={
+                <>
+                  <Button
+                    onClick={useReply}
+                    disabled={isPending || !insight.suggestedReply || !canReply}
+                    size="sm"
+                    className="flex-[2_1_auto]"
+                  >
+                    <TickButtonLabel ticking={ticking === "use"} tickLabel="Added" tone="inherit">
+                      <MessageSquareReply className="size-3.5" />
+                      Use reply
+                    </TickButtonLabel>
+                  </Button>
+                  <Button
+                    onClick={copyReply}
+                    disabled={isPending || !insight.suggestedReply}
+                    variant="secondary"
+                    size="sm"
+                    className="flex-[1_1_auto]"
+                  >
+                    <TickButtonLabel ticking={ticking === "copy"} tickLabel="Copied">
+                      <Copy className="size-3.5" />
+                      Copy reply
+                    </TickButtonLabel>
+                  </Button>
+                </>
+              }
+            >
               <BriefText
                 text={suggestedReply}
                 arriving={arriving}
@@ -522,44 +562,41 @@ export function AiOpsBrief({
             </BriefField>
           </dl>
 
-          <div className="flex flex-wrap gap-1">
-            <Button onClick={accept} disabled={isPending || Boolean(insight.acceptedAt)} variant="secondary" size="sm">
-              <TickButtonLabel ticking={ticking === "accept"} tickLabel="Accepted">
-                <Check className="size-3.5" />
-                {insight.acceptedAt ? "Accepted" : "Accept"}
-              </TickButtonLabel>
-            </Button>
-            <Button
-              onClick={useReply}
-              disabled={isPending || !insight.suggestedReply || !canReply}
-              variant="secondary"
-              size="sm"
-            >
-              <TickButtonLabel ticking={ticking === "use"} tickLabel="Added">
-                <MessageSquareReply className="size-3.5" />
-                Use reply
-              </TickButtonLabel>
-            </Button>
-            <Button onClick={copyReply} disabled={isPending || !insight.suggestedReply} variant="secondary" size="sm">
-              <TickButtonLabel ticking={ticking === "copy"} tickLabel="Copied">
-                <Copy className="size-3.5" />
-                Copy reply
-              </TickButtonLabel>
-            </Button>
-            <Button onClick={useAsNote} disabled={isPending} variant="secondary" size="sm">
-              <StickyNote className="size-3.5" />
-              Use note
-            </Button>
-            <Button onClick={dismiss} disabled={isPending || Boolean(insight.dismissedAt)} variant="tertiary" size="sm">
-              <ThumbsDown className="size-3.5" />
-              Dismiss
-            </Button>
-            {aiConfigured ? (
-              <Button onClick={generateBrief} disabled={isPending} variant="tertiary" size="sm">
-                {isPending ? <Loader2 className="size-3.5 animate-spin" /> : <Sparkles className="size-3.5" />}
-                Generate new brief
+          {/* Two rows on purpose: the panel is too narrow for all of these on
+              one line, and a lone button wrapping under the others reads as a
+              mistake. What she does with the brief sits above; turning it
+              down or asking for another sits under it, quieter. */}
+          <div className="flex flex-col gap-1">
+            <div className="flex gap-2">
+              <Button
+                onClick={accept}
+                disabled={isPending || Boolean(insight.acceptedAt)}
+                variant="secondary"
+                size="sm"
+                className="flex-1"
+              >
+                <TickButtonLabel ticking={ticking === "accept"} tickLabel="Accepted">
+                  <Check className="size-3.5" />
+                  {insight.acceptedAt ? "Accepted" : "Accept"}
+                </TickButtonLabel>
               </Button>
-            ) : null}
+              <Button onClick={useAsNote} disabled={isPending} variant="secondary" size="sm" className="flex-1">
+                <StickyNote className="size-3.5" />
+                Use note
+              </Button>
+            </div>
+            <div className="-ml-2 flex flex-wrap gap-1">
+              <Button onClick={dismiss} disabled={isPending || Boolean(insight.dismissedAt)} variant="tertiary" size="sm">
+                <ThumbsDown className="size-3.5" />
+                Dismiss
+              </Button>
+              {aiConfigured ? (
+                <Button onClick={generateBrief} disabled={isPending} variant="tertiary" size="sm">
+                  {isPending ? <Loader2 className="size-3.5 animate-spin" /> : <Sparkles className="size-3.5" />}
+                  Generate new brief
+                </Button>
+              ) : null}
+            </div>
           </div>
 
           {/* Native disclosure, so it opens with the keyboard and a screen
@@ -685,9 +722,15 @@ function BriefDraftFields({ draft }: { draft: BriefDraft }) {
   return (
     <dl className="flex flex-col gap-3" aria-busy="true">
       <BriefField label="Summary">{draft.summary}</BriefField>
-      {nextAction ? <BriefField label="Next action">{nextAction}</BriefField> : null}
+      {nextAction ? (
+        <BriefField label="Next action" strong>
+          {nextAction}
+        </BriefField>
+      ) : null}
       {draft.suggestedReply === undefined ? null : (
-        <BriefField label="Suggested reply">{draft.suggestedReply ?? "No customer reply recommended."}</BriefField>
+        <BriefField label="Suggested reply" className={replyBoxClass}>
+          {draft.suggestedReply ?? "No customer reply recommended."}
+        </BriefField>
       )}
     </dl>
   );
@@ -697,19 +740,28 @@ function BriefField({
   label,
   note = null,
   tour,
+  strong = false,
+  className,
+  actions = null,
   children,
 }: {
   label: string;
   note?: string | null;
   /** Names the field for the first-visit tour to point at. */
   tour?: string;
+  /** The field she acts on: a size up and in semibold. */
+  strong?: boolean;
+  className?: string;
+  /** Buttons that act on this field's text, under it. */
+  actions?: ReactNode;
   children: ReactNode;
 }) {
   return (
-    <div data-tour={tour}>
+    <div data-tour={tour} className={className}>
       <dt className="mb-1 text-200 font-medium text-text-muted">{label}</dt>
-      <dd className="leading-5">{children}</dd>
+      <dd className={strong ? "text-400 font-semibold" : "leading-5"}>{children}</dd>
       {note ? <dd className="mt-1 text-200 text-warning">{note}</dd> : null}
+      {actions ? <dd className="mt-2.5 flex flex-wrap gap-2">{actions}</dd> : null}
     </div>
   );
 }

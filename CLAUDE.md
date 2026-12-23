@@ -1297,6 +1297,10 @@ Keep `AGENTS.md` and `CLAUDE.md` in sync: every change to one belongs in the oth
 
 ## Agent skills
 
+### Interface design
+
+How a screen is built so it matches the rest: the tokens, the primitives, what each colour means, the layout rules and the traps. Read [`.claude/skills/design/SKILL.md`](./.claude/skills/design/SKILL.md) before changing anything that renders, and ask the owner before changing the fonts, the accent, a token's value or the logo.
+
 ### Issue tracker
 
 Issues live in this repo's GitHub Issues, managed with the `gh` CLI. See `docs/agents/issue-tracker.md`.

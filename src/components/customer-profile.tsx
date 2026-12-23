@@ -1,7 +1,7 @@
 "use client";
 
 import { type ReactNode, useState, useTransition } from "react";
-import { Check, Loader2, UserPen } from "lucide-react";
+import { Check, Loader2, type LucideIcon, Mail, MessageCircle, Phone, ShieldCheck, StickyNote, UserPen } from "lucide-react";
 import { updateCustomerProfile } from "@/app/actions";
 import { LocalTimestamp } from "@/components/local-timestamp";
 import { Alert } from "@/components/ui/alert";
@@ -105,19 +105,26 @@ export function CustomerProfile({ customer, consent }: CustomerProfileProps) {
 
   if (!isEditing) {
     return (
-      <div className="space-y-3 rounded-md border border-border p-3">
-        <Detail label="Phone" value={formatPhone(customer.phone)} />
-        <Detail label="Email" value={customer.email ?? "No email"} />
-        <Detail label="Preferred contact" value={preferredContactLabel(customer.preferredContactMethod)} />
-        <Detail label="SMS consent" value={<ConsentDetail consent={consent} />} />
-        <div>
-          <div className="text-200 text-text-muted">Notes</div>
-          <div className="whitespace-pre-wrap break-words">
-            {customer.notes ?? "No notes yet."}
-          </div>
-        </div>
+      <div className="flex flex-col gap-2">
+        <IconDetail icon={Phone} label="Phone">
+          {formatPhone(customer.phone)}
+        </IconDetail>
+        <IconDetail icon={Mail} label="Email">
+          {customer.email ?? <span className="text-text-muted">No email</span>}
+        </IconDetail>
+        <IconDetail icon={MessageCircle} label="Preferred contact">
+          Prefers {preferredContactLabel(customer.preferredContactMethod).toLowerCase()}
+        </IconDetail>
+        <IconDetail icon={ShieldCheck} label="SMS consent">
+          <ConsentDetail consent={consent} />
+        </IconDetail>
+        <IconDetail icon={StickyNote} label="Notes">
+          <span className="whitespace-pre-wrap">
+            {customer.notes ?? <span className="text-text-muted">No notes yet.</span>}
+          </span>
+        </IconDetail>
         <div className="flex items-center gap-2">
-          <Button type="button" variant="tertiary" size="sm" onClick={() => setIsEditing(true)}>
+          <Button type="button" variant="tertiary" size="sm" className="-ml-2" onClick={() => setIsEditing(true)}>
             <UserPen className="h-3.5 w-3.5" />
             Edit details
           </Button>
@@ -134,7 +141,7 @@ export function CustomerProfile({ customer, consent }: CustomerProfileProps) {
 
   return (
     <form
-      className="space-y-3 rounded-md border border-border p-3"
+      className="space-y-3 rounded-lg border border-border bg-surface-raised p-3"
       onSubmit={(event) => {
         event.preventDefault();
         if (!isPending) {
@@ -223,6 +230,21 @@ export function CustomerProfile({ customer, consent }: CustomerProfileProps) {
 
       {error ? <p className="text-200 text-critical">{error}</p> : null}
     </form>
+  );
+}
+
+/**
+ * One fact about the customer as an icon and its value. The icon stands in
+ * for the label a sighted advisor no longer needs on every thread; the label
+ * is still there for a screen reader.
+ */
+function IconDetail({ icon: Icon, label, children }: { icon: LucideIcon; label: string; children: ReactNode }) {
+  return (
+    <div className="flex items-start gap-2.5">
+      <Icon className="mt-0.5 size-3.5 shrink-0 text-text-faint" aria-hidden="true" />
+      <span className="sr-only">{label}:</span>
+      <div className="min-w-0 break-words">{children}</div>
+    </div>
   );
 }
 

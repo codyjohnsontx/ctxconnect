@@ -1,28 +1,41 @@
 import Link from "next/link";
 import { formatDistanceToNow } from "date-fns";
-import { AlertTriangle, ArrowLeft, Clock3, MessageCircle, Search, Sparkles, StickyNote } from "lucide-react";
-import { addInternalNote, createTask, markConversationUnread, updateTaskStatus } from "@/app/actions";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  ChevronRight,
+  Clock3,
+  Mail,
+  MessageCircle,
+  Motorbike,
+  Search,
+  Sparkles,
+  StickyNote,
+} from "lucide-react";
+import { markConversationUnread, updateTaskStatus } from "@/app/actions";
 import { AiOpsBrief } from "@/components/ai-ops-brief";
 import { ConsentBadge } from "@/components/consent-badge";
 import { ConversationControls } from "@/components/conversation-controls";
 import { CustomerProfile } from "@/components/customer-profile";
 import { FirstVisitTour } from "@/components/first-visit-tour";
-import { FollowUpDueDate } from "@/components/follow-up-due-date";
 import { InboxFiltersPopover } from "@/components/inbox-filters-popover";
 import { MarkReadOnOpen } from "@/components/mark-read-on-open";
 import { MessageBubble } from "@/components/message-bubble";
 import { MessageComposer } from "@/components/message-composer";
+import { NewFollowUp } from "@/components/new-follow-up";
 import { QueueList, QueueRow } from "@/components/queue-motion";
-import { RowRank } from "@/components/row-rank";
+import { RankChip, RowRank } from "@/components/row-rank";
 import { RescheduleFollowUp } from "@/components/reschedule-follow-up";
 import { RunBriefPass } from "@/components/run-brief-pass";
 import { ThreadMessages } from "@/components/thread-messages";
 import { Alert } from "@/components/ui/alert";
 import { Badge, type BadgeVariant } from "@/components/ui/badge";
+import { Bubble, bubbleKind } from "@/components/ui/bubble";
 import { Button } from "@/components/ui/button";
-import { Checkbox, Input, Select, Textarea } from "@/components/ui/field";
+import { Checkbox, Input, Select } from "@/components/ui/field";
 import { SectionHeader } from "@/components/ui/section-header";
-import { ConversationStatus, Department, MessageDirection, Priority, TaskStatus } from "@/generated/prisma/client";
+import { ConversationStatus, Department, MessageDirection, TaskStatus } from "@/generated/prisma/client";
+import { accountInitials } from "@/lib/account-identity";
 import { hasCurrentBrief } from "@/lib/ai/ambient-pass";
 import { cachedConsentState, describeConsent } from "@/lib/consent";
 import { handOffReasons } from "@/lib/conversation-controls-state";
@@ -42,13 +55,12 @@ import {
 import { type PreviewAuthor, previewAttribution } from "@/lib/message-preview";
 import type { SendBlock } from "@/lib/send-gate";
 import { CONVERSATION_PANEL_ATTRIBUTE } from "@/lib/thread-scroll";
-import { cn, formatPhone, labelize } from "@/lib/utils";
+import { cn, labelize } from "@/lib/utils";
 
 type InboxData = Awaited<ReturnType<typeof getInboxData>>;
 
 const departments = Object.values(Department);
 const statuses = Object.values(ConversationStatus);
-const priorities = Object.values(Priority);
 
 const statusTone: Record<ConversationStatus, BadgeVariant> = {
   OPEN: "info",
@@ -151,6 +163,7 @@ export function InboxView({
       ? selectedConversation.customer.name
       : null;
   const selectedBriefIsCurrent = selectedConversation ? hasCurrentBrief(selectedConversation) : true;
+  const selectedInsight = selectedConversation?.aiInsights[0] ?? null;
   const backTarget = searchParams.from ? BACK_TARGETS[searchParams.from] ?? null : null;
   // Validated against the enum rather than printed: it arrives on the URL, and
   // the banner should never render whatever a hand-typed query string says. The
@@ -183,7 +196,14 @@ export function InboxView({
   }));
   const activeFilterCount = countActiveFilters(searchParams);
   const clearFiltersTarget = clearFiltersHref(searchParams, selectedConversation?.id);
-  const inboxHeading = <h1 className="text-600 font-semibold tracking-tight">Inbox</h1>;
+  // The caption names the order once, for anyone past the first-visit tour; a
+  // search replaces it with its own count just below.
+  const inboxHeading = (
+    <div className="min-w-0">
+      <h1 className="text-700 font-semibold tracking-tight">Inbox</h1>
+      {searchTerm ? null : <p className="text-200 text-text-muted">Ranked by what needs you</p>}
+    </div>
+  );
   const filterControlsKey = INBOX_FILTER_KEYS.map((key) => searchParams[key] ?? "").join("|");
 
   // Exactly the space between the demo strip and the phone's bottom bar (4rem,
@@ -192,7 +212,7 @@ export function InboxView({
   return (
     <div className="grid h-[calc(100dvh-var(--demo-strip,0px)-4rem)] min-h-0 lg:h-[calc(100dvh-var(--demo-strip,0px))] grid-rows-[minmax(0,1fr)] lg:grid-cols-[var(--layout-queue-width)_minmax(0,1fr)] lg:grid-rows-1">
       <section className={cn("min-h-0 flex-col border-r border-border bg-surface", selectedConversation ? "hidden lg:flex" : "flex")}>
-        <div className="relative z-10 flex shrink-0 flex-col gap-2 border-b border-border bg-surface px-4 py-3">
+        <div className="relative z-10 flex shrink-0 flex-col gap-3 border-b border-border bg-surface px-4 pt-4 pb-3">
           {/* No status lines under the heading: the order of the queue is the
               status. What the pass has covered is the pass's business, and it
               reports that itself when someone runs it. */}
@@ -365,7 +385,7 @@ export function InboxView({
             // which is what lets a re-ranked row slide to its new place
             // rather than appear there. See components/queue-motion.tsx.
             <>
-              {conversations.map((conversation) => {
+              {conversations.map((conversation, index) => {
                 // The newest message somebody's voice is in: the query loads
                 // one message and leaves out the notes Attend wrote itself, so
                 // a book just handed over does not arrive as rows all
@@ -389,95 +409,111 @@ export function InboxView({
                 // the panel that marks the same brief as earlier.
                 const briefIsCurrent = hasCurrentBrief(conversation);
 
+                const showsBrief = Boolean(insight && !insight.dismissedAt);
+                // No current opinion from the AI means the rank on the row is
+                // what staff set. Dismissing the AI's opinion must not erase
+                // the human's.
+                const rank =
+                  insight && showsBrief
+                    ? ({ level: insight.riskLevel, by: "ai", earlier: !briefIsCurrent } as const)
+                    : ({ level: conversation.priority, by: "staff" } as const);
+
                 return (
                   <QueueRow key={conversation.id}>
-                    {/* The selected row is the one place the queue uses the accent:
-                        a two-pixel left edge and the accent surface. */}
+                    {/* The selected row takes the accent: a left edge and the
+                        accent surface. */}
                     <Link
                       href={buildHref(conversation.id, searchParams)}
                       data-tour-row
                       className={cn(
-                        "block border-b border-l-2 border-border border-l-transparent px-4 py-4 transition-colors hover:bg-surface-raised",
+                        "flex gap-3 border-b border-l-3 border-border border-l-transparent py-3.5 pr-4 pl-3.5 transition-colors hover:bg-surface-raised",
                         selected && "border-l-accent bg-accent-surface hover:bg-accent-surface",
                       )}
                     >
-                      <div className="flex items-baseline justify-between gap-2">
-                        <span className="flex min-w-0 items-center gap-2 font-semibold">
-                          {conversation.unread ? (
-                            <>
-                              <span className="size-2 shrink-0 rounded-full bg-accent" aria-hidden="true" />
-                              <span className="sr-only">Unread</span>
-                            </>
-                          ) : null}
-                          <span className="truncate">{conversation.customer.name}</span>
-                        </span>
-                        <span className="shrink-0 text-200 text-text-faint">
-                          {formatDistanceToNow(conversation.lastMessageAt, { addSuffix: true })}
-                        </span>
-                      </div>
-                      <p className="text-200 text-text-faint">{formatPhone(conversation.customer.phone)}</p>
-                      {undeliveredReply ? (
-                        // Its own line above the preview rather than a prefix on it:
-                        // the failed reply is usually no longer the text being
-                        // previewed, and a prefix would read as though whatever is
-                        // previewed had failed.
-                        <p className="mt-1 flex items-center gap-1 text-200 font-semibold text-critical">
-                          <AlertTriangle className="size-3.5 shrink-0" />
-                          {UNDELIVERED_ROW_LABEL}
-                        </p>
-                      ) : null}
-                      <p className="mt-1 line-clamp-2 break-words text-text-muted">
-                        {previewAuthor ? (
-                          <span className={cn("font-semibold", authorTone[previewAuthor.author])}>
-                            {previewAuthor.label}{" "}
+                      {/* Where she is in the queue as it is listed, so a search
+                          or a filter numbers what it left. */}
+                      <RankChip position={index + 1} rank={rank} />
+                      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                        <div className="flex items-baseline justify-between gap-2">
+                          <span className={cn("flex min-w-0 items-center gap-2 text-400", conversation.unread ? "font-bold" : "font-semibold")}>
+                            {conversation.unread ? (
+                              <>
+                                <span className="size-2 shrink-0 rounded-full bg-accent" aria-hidden="true" />
+                                <span className="sr-only">Unread</span>
+                              </>
+                            ) : null}
+                            <span className="truncate">{conversation.customer.name}</span>
                           </span>
+                          <span className="shrink-0 text-200 text-text-faint">
+                            {formatDistanceToNow(conversation.lastMessageAt, { addSuffix: true })}
+                          </span>
+                        </div>
+                        {/* Two marks at most, always in the same two places: how
+                            much the thread matters as a word in its colour, then
+                            the one state it is in as a tag. Department, tags and
+                            follow-ups are in the thread, where there is room to
+                            read them. */}
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                          <RowRank {...rank} />
+                          {/* Escalation is the strongest thing the brief can say, so it
+                              takes the status slot while the brief stands behind it. */}
+                          {insight?.escalationRecommended && showsBrief ? (
+                            <Badge variant={briefIsCurrent ? "critical" : "neutral"}>
+                              {briefIsCurrent ? "Escalate" : "Escalate · earlier brief"}
+                            </Badge>
+                          ) : (
+                            <Badge variant={statusTone[conversation.status]}>{labelize(conversation.status)}</Badge>
+                          )}
+                        </div>
+                        {undeliveredReply ? (
+                          // Its own line above the preview rather than a prefix on it:
+                          // the failed reply is usually no longer the text being
+                          // previewed, and a prefix would read as though whatever is
+                          // previewed had failed.
+                          <p className="flex items-center gap-1 text-200 font-semibold text-critical">
+                            <AlertTriangle className="size-3.5 shrink-0" />
+                            {UNDELIVERED_ROW_LABEL}
+                          </p>
                         ) : null}
-                        {lastMessage?.body ?? conversation.subject ?? "No messages yet"}
-                      </p>
-                      {/* Only when the preview does not already carry the term: a
-                          row matched on an older message otherwise looks like a
-                          result the search made up. */}
-                      {searchTerm &&
-                      search.snippets[conversation.id] &&
-                      !containsTerm(lastMessage?.body ?? "", searchTerm) ? (
-                        <p className="mt-1 line-clamp-2 break-words text-200 text-text-muted">
-                          <span className="font-medium">Matched message:</span>{" "}
-                          {search.snippets[conversation.id]}
+                        <p className="line-clamp-2 break-words text-text-muted">
+                          {previewAuthor ? (
+                            <span className={cn("font-semibold", authorTone[previewAuthor.author])}>
+                              {previewAuthor.label}{" "}
+                            </span>
+                          ) : null}
+                          {lastMessage?.body ?? conversation.subject ?? "No messages yet"}
                         </p>
-                      ) : null}
-                      {insight && !insight.dismissedAt ? (
-                        // The AI's voice is the info tone, as a line rather than a box.
-                        <p className="mt-1 flex gap-1 text-200 text-info">
-                          <Sparkles className="mt-px size-3 shrink-0" aria-hidden="true" />
-                          <span className="line-clamp-2">
-                            {briefIsCurrent
-                              ? insight.suggestedNextAction
-                              : `Earlier brief: ${insight.suggestedNextAction}`}
-                          </span>
-                        </p>
-                      ) : null}
-                      {/* Two marks at most, always in the same two places: how much
-                          the thread matters as a dot with its word, then the one
-                          state it is in as a tag. Department, tags and follow-ups
-                          are in the thread, where there is room to read them. */}
-                      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
-                        {insight && !insight.dismissedAt ? (
-                          <RowRank level={insight.riskLevel} by="ai" earlier={!briefIsCurrent} />
-                        ) : (
-                          // No current opinion from the AI, so the rank on the row is
-                          // what staff set. Dismissing the AI's opinion must not erase
-                          // the human's.
-                          <RowRank level={conversation.priority} by="staff" />
-                        )}
-                        {/* Escalation is the strongest thing the brief can say, so it
-                            takes the status slot while the brief stands behind it. */}
-                        {insight?.escalationRecommended && !insight.dismissedAt ? (
-                          <Badge variant={briefIsCurrent ? "critical" : "neutral"}>
-                            {briefIsCurrent ? "Escalate" : "Escalate · earlier brief"}
-                          </Badge>
-                        ) : (
-                          <Badge variant={statusTone[conversation.status]}>{labelize(conversation.status)}</Badge>
-                        )}
+                        {/* Only when the preview does not already carry the term: a
+                            row matched on an older message otherwise looks like a
+                            result the search made up. */}
+                        {searchTerm &&
+                        search.snippets[conversation.id] &&
+                        !containsTerm(lastMessage?.body ?? "", searchTerm) ? (
+                          <p className="line-clamp-2 break-words text-200 text-text-muted">
+                            <span className="font-medium">Matched message:</span>{" "}
+                            {search.snippets[conversation.id]}
+                          </p>
+                        ) : null}
+                        {insight && showsBrief ? (
+                          // What Attend says to do, in Attend's colour, as the one
+                          // block on the row. On the selected row it steps onto the
+                          // plain surface so it does not dissolve into the accent
+                          // around it; a brief the thread has outrun goes neutral.
+                          <p
+                            className={cn(
+                              "mt-0.5 flex gap-2 rounded-md px-2.5 py-2 text-200 font-medium",
+                              briefIsCurrent ? "bg-accent-surface text-accent" : "bg-surface-strong text-text-muted",
+                              selected && "bg-surface",
+                            )}
+                          >
+                            <Sparkles className="mt-0.5 size-3 shrink-0" aria-hidden="true" />
+                            <span className="line-clamp-3">
+                              {briefIsCurrent
+                                ? insight.suggestedNextAction
+                                : `Earlier brief: ${insight.suggestedNextAction}`}
+                            </span>
+                          </p>
+                        ) : null}
                       </div>
                     </Link>
                   </QueueRow>
@@ -494,35 +530,72 @@ export function InboxView({
               phone it is what the page scrolls to, so both land on screen
               together. See components/thread-messages.tsx. */}
           <div {...{ [CONVERSATION_PANEL_ATTRIBUTE]: "" }} className="flex min-h-0 shrink-0 flex-col bg-page">
-            {/* The name has first claim on the width. The name block is sized
-                by the name itself, so the consent column drops under it
-                whenever the two cannot share a line in full - however long
-                the name and however narrow the column. The subject line is
-                kept out of that size (contain) and wraps instead. */}
-            <header className="sticky top-0 z-10 flex flex-wrap items-start gap-x-3 gap-y-2 border-b border-border bg-surface px-4 py-3 lg:static lg:px-5">
-              <div className="min-w-0 grow">
+            {/* The name has first claim on the width: the consent badge
+                shares its line and drops under it whenever the two cannot
+                both fit, however long the name and however narrow the column.
+                The line under them names the bike before the paperwork,
+                because the bike is how she knows which customer this is. */}
+            {/* A container, so the header sizes to its own width and not the
+                screen's: this column is narrower on a small laptop than on a
+                phone, and the avatar and the button's label come and go with
+                the room there is. */}
+            <header className="@container sticky top-0 z-10 border-b border-border bg-surface lg:static">
+              <div className="flex flex-col gap-2.5 px-4 py-3 lg:px-5">
                 {backTarget ? (
-                  <Link href={backTarget.href} className={cn(mutedLinkClass, "mb-1")}>
+                  <Link href={backTarget.href} className={mutedLinkClass}>
                     <ArrowLeft className="size-3.5" />
                     {backTarget.label}
                   </Link>
-                ) : (
-                  // On mobile the conversation list is hidden when a thread is open,
-                  // so give an inbox-origin conversation a way back to the list.
-                  <Link href="/inbox" className={cn(mutedLinkClass, "mb-1 lg:hidden")}>
-                    <ArrowLeft className="size-3.5" />
-                    Back to inbox
-                  </Link>
-                )}
-                <h2 className="truncate text-500 font-semibold tracking-tight">{selectedConversation.customer.name}</h2>
-                <p className="text-text-muted [contain:inline-size]">
-                  {/* The department is a badge just below, so a thread with no
-                      subject does not repeat it here. */}
-                  {selectedConversation.subject ? `${selectedConversation.subject} · ` : null}
-                  <span className="whitespace-nowrap">{formatPhone(selectedConversation.customer.phone)}</span>
-                </p>
+                ) : null}
+                <div className="flex items-center gap-3">
+                  {backTarget ? null : (
+                    // On a phone the queue is hidden while a thread is open,
+                    // so a thread opened from the inbox needs its way back.
+                    <Link
+                      href="/inbox"
+                      aria-label="Back to inbox"
+                      className="-ml-1 flex size-8 shrink-0 items-center justify-center rounded-md text-text-muted transition-colors hover:bg-surface-strong hover:text-text lg:hidden"
+                    >
+                      <ArrowLeft className="size-4" aria-hidden="true" />
+                    </Link>
+                  )}
+                  <span
+                    aria-hidden="true"
+                    className="hidden size-10 shrink-0 items-center justify-center rounded-full bg-accent-surface text-400 font-bold text-accent @xs:flex"
+                  >
+                    {accountInitials(selectedConversation.customer.name)}
+                  </span>
+                  <div className="min-w-0 grow">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <h2 className="min-w-0 break-words text-600 font-semibold tracking-tight">{selectedConversation.customer.name}</h2>
+                      <ConsentBadge consent={describeConsent(cachedConsentState(selectedConversation.customer))} />
+                    </div>
+                    {unit || selectedConversation.subject ? (
+                      <p className="text-text-muted [contain:inline-size]">
+                        {[unit, selectedConversation.subject].filter(Boolean).join(" · ")}
+                      </p>
+                    ) : null}
+                  </div>
+                  {/* The way to hand a thread back to the floor. Reading clears
+                      the marker, so without this the advisor loses the only way
+                      she has to say "someone still needs to pick this up". */}
+                  {selectedConversation.unread ? (
+                    <span className="inline-flex shrink-0 items-center gap-1 text-200 font-medium text-accent">
+                      <span className="size-2 rounded-full bg-accent" aria-hidden="true" />
+                      Unread
+                    </span>
+                  ) : (
+                    <form action={markConversationUnread} className="shrink-0">
+                      <input type="hidden" name="conversationId" value={selectedConversation.id} />
+                      <Button type="submit" variant="secondary" size="sm">
+                        <Mail className="size-3.5" aria-hidden="true" />
+                        <span className="sr-only @md:not-sr-only">Mark unread</span>
+                      </Button>
+                    </form>
+                  )}
+                </div>
                 {/* What the queue row leaves out to stay at two tags. */}
-                <div className="mt-1 flex flex-wrap items-center gap-1">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <Badge>{labelize(selectedConversation.department)}</Badge>
                   <Badge variant={statusTone[selectedConversation.status]}>{labelize(selectedConversation.status)}</Badge>
                   {selectedConversation.tasks.length > 0 ? (
@@ -538,27 +611,26 @@ export function InboxView({
                   ))}
                 </div>
               </div>
-              <div className="ml-auto flex shrink-0 flex-col items-end gap-2">
-                <ConsentBadge consent={describeConsent(cachedConsentState(selectedConversation.customer))} />
-                {/* The way to hand a thread back to the floor. Reading clears
-                    the marker, so without this the advisor loses the only way
-                    she has to say "someone still needs to pick this up". */}
-                {selectedConversation.unread ? (
-                  <span className="inline-flex items-center gap-1 text-200 font-medium text-accent">
-                    <span className="size-2 rounded-full bg-accent" aria-hidden="true" />
-                    Unread
+              {/* On a phone the brief is a screen and a half below the
+                  conversation, so what it says to do rides under the header,
+                  with the way down to the rest of it. */}
+              {selectedInsight && !selectedInsight.dismissedAt ? (
+                <a
+                  href="#brief"
+                  className="flex items-center gap-2.5 border-t border-accent-border bg-accent-surface px-4 py-2 text-accent lg:hidden"
+                >
+                  <Sparkles className="size-3.5 shrink-0" aria-hidden="true" />
+                  <span className="line-clamp-2 min-w-0 flex-1 text-200 font-semibold">
+                    {selectedBriefIsCurrent
+                      ? selectedInsight.suggestedNextAction
+                      : `Earlier brief: ${selectedInsight.suggestedNextAction}`}
                   </span>
-                ) : (
-                  <form action={markConversationUnread}>
-                    <input type="hidden" name="conversationId" value={selectedConversation.id} />
-                    {/* Sized on the span: a text-* utility on the button itself
-                        loses to the font: inherit reset in globals.css. */}
-                    <button type="submit" className="text-text-muted underline-offset-2 transition-colors hover:text-text hover:underline">
-                      <span className="text-200 font-medium">Mark unread</span>
-                    </button>
-                  </form>
-                )}
-              </div>
+                  <span className="inline-flex shrink-0 items-center gap-0.5 rounded-md bg-surface px-2 py-1 text-200 font-semibold">
+                    Brief
+                    <ChevronRight className="size-3" aria-hidden="true" />
+                  </span>
+                </a>
+              ) : null}
             </header>
 
             {/* Opening the thread is what makes it read - see the action. */}
@@ -587,7 +659,7 @@ export function InboxView({
               // 287px porthole onto the thread, with its own scrollbar inside a
               // page that scrolled separately. On a wide screen the thread
               // column has room to be its own scrolling box, so it is.
-              className="flex flex-none flex-col gap-3 p-4 lg:flex-1 lg:overflow-y-auto lg:px-5"
+              className="flex flex-none flex-col gap-4 p-4 lg:flex-1 lg:overflow-y-auto lg:px-5"
             >
               {selectedConversation.messages.map((message, index, messages) => {
                 const internal = message.direction === MessageDirection.INTERNAL;
@@ -598,46 +670,28 @@ export function InboxView({
                 return (
                   // Keyed by message so a bubble already on screen stays put
                   // across a refresh and only a new one makes an entrance.
-                  <MessageBubble
-                    key={message.id}
-                    fromEnd={messages.length - 1 - index}
-                    className={cn(
-                      "flex",
-                      outbound ? "justify-end" : "justify-start",
-                      internal && "justify-center",
-                    )}
-                  >
-                    {/* Sent texts are a gray tint rather than the accent, so the
-                        only colour in a thread is meaning: the warning tint on a
-                        note a person left, and critical on a reply that never
-                        arrived. */}
-                    <div
-                      className={cn(
-                        "max-w-(--size-thread-max) rounded-lg border border-border bg-surface px-3 py-2",
-                        outbound && "bg-surface-strong",
-                        internal && "max-w-(--size-note-max) border-warning-border bg-warning-surface",
-                        // An undelivered reply keeps the sent bubble's shape and side,
-                        // because that is where she wrote it, but loses the delivered
-                        // bubble's colour so the two can never be skimmed as the same
-                        // thing.
-                        undelivered && "border-critical-border bg-critical-surface",
-                      )}
+                  <MessageBubble key={message.id} fromEnd={messages.length - 1 - index}>
+                    <Bubble
+                      kind={bubbleKind({ internal, outbound, undelivered })}
+                      meta={
+                        <>
+                          {internal ? null : `${outbound ? message.sender?.name ?? "Staff" : selectedConversation.customer.name} · `}
+                          {formatDistanceToNow(message.createdAt, { addSuffix: true })}
+                          {internal ? " · Only staff see this" : outbound ? ` · ${labelize(message.deliveryStatus)}` : null}
+                        </>
+                      }
                     >
-                      <div className={cn("mb-1 flex items-center gap-1 text-200", internal ? "text-warning" : "text-text-muted")}>
-                        {internal ? <StickyNote className="size-3" aria-hidden="true" /> : <MessageCircle className="size-3" aria-hidden="true" />}
-                        <span>
-                          {internal
-                            ? `Internal note by ${message.sender?.name ?? "staff"}`
-                            : outbound
-                              ? message.sender?.name ?? "Staff"
-                              : selectedConversation.customer.name}
-                        </span>
-                      </div>
+                      {internal ? (
+                        <div className="mb-1 flex items-center gap-1.5 text-200 font-semibold text-warning">
+                          <StickyNote className="size-3" aria-hidden="true" />
+                          <span>Internal note by {message.sender?.name ?? "staff"}</span>
+                        </div>
+                      ) : null}
                       {/* break-words because a customer sending a photo link is
                           ordinary, and one unbroken word is wider than the bubble:
                           the URL ran off the right and the middle of it could not
                           be read at all. */}
-                      <p className="whitespace-pre-wrap break-words leading-5">{message.body}</p>
+                      <p className="whitespace-pre-wrap break-words">{message.body}</p>
                       {undelivered ? (
                         <div className="mt-2 flex items-start gap-1 text-200 font-semibold text-critical">
                           <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden="true" />
@@ -649,10 +703,7 @@ export function InboxView({
                           </span>
                         </div>
                       ) : null}
-                      <div className="mt-1 text-100 text-text-faint">
-                        {formatDistanceToNow(message.createdAt, { addSuffix: true })} · {labelize(message.deliveryStatus)}
-                      </div>
-                    </div>
+                    </Bubble>
                   </MessageBubble>
                 );
               })}
@@ -674,12 +725,16 @@ export function InboxView({
             />
           </div>
 
-          <aside className="min-h-0 shrink-0 border-t border-border bg-surface lg:overflow-y-auto lg:border-t-0 lg:border-l">
-            <section className={panelSectionClass}>
+          {/* Positioned so the screen-reader-only labels inside scroll with
+              the panel. Unpositioned, they hang off the page itself and make
+              the whole screen scroll past its own foot. */}
+          <aside className="relative min-h-0 shrink-0 border-t border-border bg-surface lg:overflow-y-auto lg:border-t-0 lg:border-l">
+            {/* The phone's next-step strip lands here. */}
+            <section id="brief" className={panelSectionClass}>
               <AiOpsBrief
                 key={selectedConversation.id}
                 conversationId={selectedConversation.id}
-                initialInsight={selectedConversation.aiInsights[0] ?? null}
+                initialInsight={selectedInsight}
                 openFollowUps={openFollowUps}
                 briefIsCurrent={selectedBriefIsCurrent}
                 aiConfigured={aiConfigured}
@@ -688,7 +743,7 @@ export function InboxView({
             </section>
 
             <section className={panelSectionClass}>
-              <SectionHeader title="Conversation controls" />
+              <SectionHeader title="Conversation" />
               <ConversationControls
                 key={selectedConversation.id}
                 conversationId={selectedConversation.id}
@@ -703,8 +758,10 @@ export function InboxView({
               />
             </section>
 
+            {/* Who she is and what she rides, as one section: the unit is a
+                fact about the customer, not a list of its own. */}
             <section className={panelSectionClass}>
-              <SectionHeader title="Customer profile" />
+              <SectionHeader title="Customer" />
               <CustomerProfile
                 key={`customer-profile-${selectedConversation.customer.id}`}
                 customer={{
@@ -717,32 +774,43 @@ export function InboxView({
                 }}
                 consent={describeConsent(cachedConsentState(selectedConversation.customer))}
               />
-            </section>
-
-            <section className={panelSectionClass}>
-              <SectionHeader title="Units" />
               {selectedConversation.customer.vehicles.map((vehicle) => (
-                <div key={vehicle.id} className="rounded-md border border-border p-3">
-                  <div className="font-medium">
-                    {vehicle.year} {vehicle.make} {vehicle.model}
-                  </div>
-                  <div className="text-200 text-text-muted">
-                    {labelize(vehicle.relationship)} · VIN {vehicle.vin ?? "n/a"}
-                  </div>
-                  <div className="text-200 text-text-muted">
-                    Stock {vehicle.stockNumber ?? "n/a"} · {vehicle.mileage?.toLocaleString() ?? 0} mi
+                <div key={vehicle.id} className="flex items-center gap-3 rounded-lg border border-border bg-surface-raised p-2.5">
+                  <span
+                    aria-hidden="true"
+                    className="flex size-9 shrink-0 items-center justify-center rounded-md bg-surface-strong text-text-muted"
+                  >
+                    <Motorbike className="size-4.5" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="font-semibold">
+                      {vehicle.year} {vehicle.make} {vehicle.model}
+                    </div>
+                    <div className="text-200 text-text-muted">
+                      {labelize(vehicle.relationship)} · {vehicle.mileage?.toLocaleString() ?? 0} mi
+                    </div>
+                    <div className="break-all text-200 text-text-muted">VIN {vehicle.vin ?? "n/a"}</div>
+                    <div className="text-200 text-text-muted">Stock {vehicle.stockNumber ?? "n/a"}</div>
                   </div>
                 </div>
               ))}
             </section>
 
             <section className={panelSectionClass}>
-              <SectionHeader
-                title="Open follow-ups"
-                trailing={openFollowUps.length > 0 ? openFollowUps.length : null}
+              <NewFollowUp
+                key={selectedConversation.id}
+                customerId={selectedConversation.customerId}
+                conversationId={selectedConversation.id}
+                openCount={openFollowUps.length}
+                users={users}
+                defaults={{
+                  assignedUserId: selectedConversation.assignedUserId ?? "unassigned",
+                  department: selectedConversation.department,
+                  priority: selectedConversation.priority,
+                }}
               />
               {openFollowUps.length === 0 ? (
-                <p className="rounded-md border border-dashed border-border p-3 text-text-muted">No open follow-ups.</p>
+                <p className="rounded-lg border border-dashed border-border p-3 text-text-muted">No open follow-ups.</p>
               ) : (
                 openFollowUps.map((followUp) => (
                   // The brief's "See the follow-up" lands here, so the card
@@ -752,10 +820,10 @@ export function InboxView({
                   <div
                     key={followUp.id}
                     id={`follow-up-${followUp.id}`}
-                    className="scroll-mt-6 rounded-md border border-border p-3 target:border-warning-border target:bg-warning-surface"
+                    className="scroll-mt-6 rounded-lg border border-border p-3 target:border-warning-border target:bg-warning-surface"
                   >
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-medium">{followUp.title}</span>
+                      <span className="font-semibold">{followUp.title}</span>
                       {followUp.isOverdue ? <Badge variant="critical">Overdue</Badge> : null}
                     </div>
                     <div className="mt-1 text-200 text-text-muted">
@@ -791,60 +859,6 @@ export function InboxView({
                   </div>
                 ))
               )}
-            </section>
-
-            <section className={panelSectionClass}>
-              <SectionHeader title="Add internal note" />
-              <form action={addInternalNote} className="flex flex-col gap-2">
-                <input type="hidden" name="conversationId" value={selectedConversation.id} />
-                <input type="hidden" name="aiInsightId" data-ai-note-insight />
-                <Textarea name="body" placeholder="Visible only to staff..." aria-label="Internal note" />
-                <Button type="submit" variant="secondary" className="w-full">
-                  Save note
-                </Button>
-              </form>
-            </section>
-
-            <section className={panelSectionClass}>
-              <SectionHeader title="Create follow-up" />
-              <form action={createTask} className="flex flex-col gap-2">
-                <input type="hidden" name="customerId" value={selectedConversation.customerId} />
-                <input type="hidden" name="conversationId" value={selectedConversation.id} />
-                <input type="hidden" name="aiInsightId" data-ai-follow-up-insight />
-                <Input name="title" placeholder="Task title" aria-label="Task title" required />
-                <Textarea name="description" placeholder="Optional details" aria-label="Details" className="min-h-8" />
-                <Select name="assignedUserId" defaultValue={selectedConversation.assignedUserId ?? "unassigned"} aria-label="Assignee">
-                  <option value="unassigned">Unassigned</option>
-                  {users.map((user) => (
-                    <option key={user.id} value={user.id}>
-                      {user.name}
-                    </option>
-                  ))}
-                </Select>
-                <div className="grid grid-cols-2 gap-2">
-                  <Select name="department" defaultValue={selectedConversation.department} aria-label="Department">
-                    {departments.map((department) => (
-                      <option key={department} value={department}>
-                        {labelize(department)}
-                      </option>
-                    ))}
-                  </Select>
-                  <Select name="priority" defaultValue={selectedConversation.priority} aria-label="Priority">
-                    {priorities.map((priority) => (
-                      <option key={priority} value={priority}>
-                        {labelize(priority)}
-                      </option>
-                    ))}
-                  </Select>
-                </div>
-                {/* Her clock, not the server's: the picker's value carries no
-                    offset, so both the default and the conversion belong in the
-                    browser. */}
-                <FollowUpDueDate />
-                <Button type="submit" variant="secondary" className="w-full">
-                  Add follow-up
-                </Button>
-              </form>
             </section>
           </aside>
         </section>

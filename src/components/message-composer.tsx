@@ -1,12 +1,14 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
-import { SendHorizonal } from "lucide-react";
+import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
+import { MessageCircle, SendHorizonal, StickyNote } from "lucide-react";
 import { useRouter } from "next/navigation";
+import { addInternalNote } from "@/app/actions";
 import { LocalTimestamp } from "@/components/local-timestamp";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Label, Select, Textarea } from "@/components/ui/field";
+import { Select, Textarea } from "@/components/ui/field";
+import { SHOW_NOTE_EVENT } from "@/lib/brief-forms";
 import { addDemoReply, demoRepliesKey } from "@/lib/demo-replies";
 import { type Draft, draftStorageKey, parseDraft, serializeDraft } from "@/lib/drafts";
 import { type SendOutcome, demoSendOutcome, sendOutcome, showsSendError } from "@/lib/send-answer";
@@ -14,6 +16,7 @@ import type { SendBlock } from "@/lib/send-gate";
 import { smsTooLong } from "@/lib/sms-length";
 import { fillTemplate, listBlanks, remainingBlanks } from "@/lib/templates";
 import { USE_REPLY_EVENT, type UseReplyDetail, draftWithReply } from "@/lib/use-reply";
+import { cn } from "@/lib/utils";
 import type { Department } from "@/generated/prisma/client";
 
 type Template = {
@@ -46,6 +49,11 @@ type MessageComposerProps = {
 };
 
 const EMPTY_DRAFT: Draft = { body: "", blanks: [] };
+
+// The box inside the composer's card: the card draws the edge and the focus
+// ring, so the field itself draws neither.
+const boxClass =
+  "min-h-20 resize-none rounded-none border-0 bg-transparent px-3.5 py-3 focus-visible:ring-0";
 
 function readStoredDraft(key: string): Draft | null {
   try {
@@ -118,6 +126,12 @@ export function MessageComposer({
   const [error, setError] = useState<{ message: string; deliveryUnknown: boolean } | null>(null);
   const [isPending, startTransition] = useTransition();
   const bodyRef = useRef<HTMLTextAreaElement>(null);
+  const noteRef = useRef<HTMLTextAreaElement>(null);
+  // What the box is for right now. A text and a note are two forms with two
+  // buttons, never one box that changes its meaning: a note sent to a customer
+  // is the one mistake this layout could make. It opens on the text every time
+  // a thread is opened, because the composer is keyed by the conversation.
+  const [mode, setMode] = useState<"text" | "note">("text");
   // Whether this browser has actually kept anything. Held here and set from the
   // storage calls themselves, because a browser that reads and refuses to write
   // is the one that leaves "Saved as a draft on this device." sitting over text
@@ -217,6 +231,7 @@ export function MessageComposer({
       const next = draftWithReply(draft, reply);
       commitDraft(next);
       setError(null);
+      setMode("text");
 
       // After the render that puts the text in the box, so the cursor lands at
       // its end, ready to edit.
@@ -230,6 +245,18 @@ export function MessageComposer({
 
     return () => window.removeEventListener(USE_REPLY_EVENT, takeReply);
   });
+
+  // "Use note" on the brief has just filled the note box; show it.
+  useEffect(() => {
+    function showNote() {
+      setMode("note");
+      requestAnimationFrame(() => noteRef.current?.focus());
+    }
+
+    window.addEventListener(SHOW_NOTE_EVENT, showNote);
+
+    return () => window.removeEventListener(SHOW_NOTE_EVENT, showNote);
+  }, []);
 
   async function sendMessage() {
     if (!body.trim() || unfilled.length > 0 || tooLong) {
@@ -281,7 +308,7 @@ export function MessageComposer({
   }
 
   return (
-    <div className="flex flex-col gap-2 border-t border-border bg-surface px-4 py-3 lg:px-5">
+    <div className="@container flex flex-col gap-2 bg-page px-4 pb-4 lg:px-5">
       {canRestoreUnsent ? (
         <Alert
           variant="critical"
@@ -295,78 +322,131 @@ export function MessageComposer({
           {customerName ?? "This customer"} never got your last reply.
         </Alert>
       ) : null}
-      <div className="flex flex-col gap-1">
-        <Label htmlFor="template">Template</Label>
-        <Select
-          id="template"
-          defaultValue=""
-          onChange={(event) => {
-            applyTemplate(event.target.value);
-            // Back to the prompt so the same template can be picked again
-            // after a botched blank, and so the box - not the dropdown - is
-            // the draft.
-            event.target.value = "";
-          }}
-        >
-          <option value="">Choose a template</option>
-          {availableTemplates.map((template) => (
-            <option key={template.id} value={template.id}>
-              {template.name}
-            </option>
-          ))}
-        </Select>
-      </div>
-      <Textarea
-        ref={bodyRef}
-        value={body}
-        onChange={(event) => commitDraft({ body: event.target.value, blanks })}
-        aria-label="Reply"
-        placeholder={
-          sendBlock?.reason === "SEND_UNCONFIRMED"
-            ? "Waiting to hear whether your last text went."
-            : sendBlock
-              ? "Texting is blocked for this customer."
-              : "Type a customer message..."
-        }
-        disabled={disabled || isPending}
-      />
-      <div className="flex items-center justify-between gap-2 text-200 text-text-faint">
-        {/* Says out loud that leaving the thread is safe - the reassurance is
-            most of the point - and it is what makes an already-filled box she
-            comes back to read as her own draft rather than a reply she sent.
-            The button inherits this line's size through the font: inherit
-            reset, which is the one place that reset works in our favour. */}
-        <span className="min-w-0">
-          {storageWorks && body.trim() ? (
-            <>
-              Saved as a draft on this device.{" "}
-              <button
-                type="button"
-                onClick={() => commitDraft(EMPTY_DRAFT)}
-                className="font-medium text-text-muted underline underline-offset-2 transition-colors hover:text-text"
-              >
-                Discard draft
-              </button>
-            </>
+      {/* One card for whatever she is writing. The card owns the edge and the
+          focus ring; a note turns the whole card the note's colour, the same
+          tint the saved note will have in the thread above. */}
+      <div
+        className={cn(
+          "flex flex-col overflow-hidden rounded-lg border shadow-low transition-[border-color,box-shadow] focus-within:ring-3",
+          mode === "note"
+            ? "border-warning-border bg-warning-surface focus-within:ring-warning-border/40"
+            : "border-border-strong bg-surface focus-within:border-focus focus-within:ring-focus-ring",
+        )}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 px-2 pt-2">
+          <div role="group" aria-label="What you are writing" className="flex gap-0.5 rounded-md bg-surface-strong p-0.5">
+            <ModeButton pressed={mode === "text"} onClick={() => setMode("text")}>
+              <MessageCircle className={modeIconClass} aria-hidden="true" />
+              Text customer
+            </ModeButton>
+            <ModeButton pressed={mode === "note"} onClick={() => setMode("note")}>
+              <StickyNote className={modeIconClass} aria-hidden="true" />
+              Internal note
+            </ModeButton>
+          </div>
+          {mode === "text" ? (
+            <Select
+              aria-label="Template"
+              defaultValue=""
+              // Starts narrow and grows, so it shares the switch's line on a
+              // phone and only drops under it when there is no room at all.
+              className="ui-control-text-sm h-7 w-auto max-w-40 min-w-0 grow basis-24"
+              onChange={(event) => {
+                applyTemplate(event.target.value);
+                // Back to the prompt so the same template can be picked again
+                // after a botched blank, and so the box - not the dropdown - is
+                // the draft.
+                event.target.value = "";
+              }}
+            >
+              <option value="">Template</option>
+              {availableTemplates.map((template) => (
+                <option key={template.id} value={template.id}>
+                  {template.name}
+                </option>
+              ))}
+            </Select>
           ) : null}
-        </span>
-        <Button
-          onClick={sendMessage}
-          disabled={disabled || isPending || !body.trim() || unfilled.length > 0 || Boolean(tooLong)}
-          title="Send message"
-          className="shrink-0"
-        >
-          <SendHorizonal className="size-3.5" />
-          Send
-        </Button>
+        </div>
+
+        {/* Both boxes stay mounted and one is hidden, so a half-written note
+            survives a look back at the text, and the brief's "Use note" always
+            has a box to fill. */}
+        <div hidden={mode !== "text"}>
+          <Textarea
+            ref={bodyRef}
+            value={body}
+            onChange={(event) => commitDraft({ body: event.target.value, blanks })}
+            aria-label="Reply"
+            placeholder={
+              sendBlock?.reason === "SEND_UNCONFIRMED"
+                ? "Waiting to hear whether your last text went."
+                : sendBlock
+                  ? "Texting is blocked for this customer."
+                  : "Type a customer message..."
+            }
+            disabled={disabled || isPending}
+            className={boxClass}
+          />
+          <div className="flex items-center justify-between gap-2 border-t border-border px-2 py-2 text-200 text-text-faint">
+            {/* Says out loud that leaving the thread is safe - the reassurance is
+                most of the point - and it is what makes an already-filled box she
+                comes back to read as her own draft rather than a reply she sent.
+                The button inherits this line's size through the font: inherit
+                reset, which is the one place that reset works in our favour. */}
+            <span className="min-w-0 pl-1.5">
+              {storageWorks && body.trim() ? (
+                <>
+                  Saved as a draft on this device.{" "}
+                  <button
+                    type="button"
+                    onClick={() => commitDraft(EMPTY_DRAFT)}
+                    className="font-medium text-text-muted underline underline-offset-2 transition-colors hover:text-text"
+                  >
+                    Discard draft
+                  </button>
+                </>
+              ) : null}
+            </span>
+            <Button
+              onClick={sendMessage}
+              disabled={disabled || isPending || !body.trim() || unfilled.length > 0 || Boolean(tooLong)}
+              title="Send message"
+              className="shrink-0"
+            >
+              <SendHorizonal className="size-3.5" />
+              Send
+            </Button>
+          </div>
+        </div>
+
+        <form hidden={mode !== "note"} action={addInternalNote}>
+          <input type="hidden" name="conversationId" value={conversationId} />
+          <input type="hidden" name="aiInsightId" data-ai-note-insight />
+          <Textarea
+            ref={noteRef}
+            name="body"
+            required
+            placeholder="Visible only to staff..."
+            aria-label="Internal note"
+            className={boxClass}
+          />
+          <div className="flex items-center justify-between gap-2 border-t border-warning-border px-2 py-2">
+            <span className="min-w-0 pl-1.5 text-200 font-medium text-warning">Only staff see this. It is never texted.</span>
+            <Button type="submit" variant="secondary" className="shrink-0">
+              <StickyNote className="size-3.5" />
+              Save note
+            </Button>
+          </div>
+        </form>
       </div>
-      {unfilled.length > 0 ? (
+      {mode === "text" && unfilled.length > 0 ? (
         <Alert variant="warning" inline>
           Fill in {listBlanks(unfilled)} before sending. Attend does not know {unfilled.length > 1 ? "those" : "that"}, so it
           never guesses.
         </Alert>
       ) : null}
-      {tooLong ? (
+      {mode === "text" && tooLong ? (
         <Alert variant="warning" inline>
           {tooLong.message}
         </Alert>
@@ -397,5 +477,27 @@ export function MessageComposer({
         </Alert>
       ) : null}
     </div>
+  );
+}
+
+// The two words are the label; the icons are the first thing to go when the
+// column is too narrow for the switch and the template picker on one line.
+const modeIconClass = "hidden size-3.5 @md:block";
+
+function ModeButton({ pressed, onClick, children }: { pressed: boolean; onClick: () => void; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={pressed}
+      onClick={onClick}
+      className={cn(
+        "inline-flex h-7 items-center gap-1.5 rounded-sm px-2 transition-colors focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-focus-ring",
+        pressed ? "bg-surface text-text shadow-low" : "text-text-muted hover:text-text",
+      )}
+    >
+      {/* Sized on the span: a text-* utility on the button itself loses to
+          the font: inherit reset in globals.css. */}
+      <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-200 font-semibold">{children}</span>
+    </button>
   );
 }

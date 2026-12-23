@@ -6,16 +6,18 @@ import { cn } from "@/lib/utils";
  * success is consent granted, a closed thread, a confirmation; warning is a
  * human note, an open follow-up, waiting on the customer, High risk; critical
  * is Urgent, a failed send, waiting on staff, overdue, opted out or no consent;
- * info is the AI's voice and an open thread; accent is Attend's own, for the
- * selected or active thing; neutral is a department, a tag, or not briefed.
+ * info is an open thread and the AI's Normal rank; accent is Attend's own, for
+ * the selected or active thing and for what the brief says to do; neutral is a
+ * department, a tag, or not briefed. A pill with no border: the tint is the
+ * edge.
  */
 const variants = {
-  neutral: "border-border bg-surface-strong text-text-muted",
-  success: "border-success-border bg-success-surface text-success",
-  warning: "border-warning-border bg-warning-surface text-warning",
-  critical: "border-critical-border bg-critical-surface text-critical",
-  info: "border-info-border bg-info-surface text-info",
-  accent: "border-accent-border bg-accent-surface text-accent",
+  neutral: "bg-surface-strong text-text-muted",
+  success: "bg-success-surface text-success",
+  warning: "bg-warning-surface text-warning",
+  critical: "bg-critical-surface text-critical",
+  info: "bg-info-surface text-info",
+  accent: "bg-accent-surface text-accent",
 };
 
 export type BadgeVariant = keyof typeof variants;
@@ -30,9 +32,9 @@ export function Badge({ className, variant = "neutral", count = false, ...props 
   return (
     <span
       className={cn(
-        "inline-flex h-4 items-center gap-1 whitespace-nowrap rounded-sm border px-2 text-100 font-medium",
+        "inline-flex h-5 items-center gap-1 whitespace-nowrap rounded-full px-2 text-100 font-semibold",
         variants[variant],
-        count && "min-w-4 justify-center rounded-full px-1 tabular-nums",
+        count && "min-w-5 justify-center px-1.5 tabular-nums",
         className,
       )}
       {...props}

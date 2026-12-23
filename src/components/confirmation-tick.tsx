@@ -7,7 +7,16 @@ import { usePrefersReducedMotion } from "@/components/use-prefers-reduced-motion
 import { ENTER_SECONDS, transitionFor } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 
-const tickClasses = "inline-flex items-center gap-1 text-success";
+const tickClasses = "inline-flex items-center gap-1";
+
+// Green reads on a plain button; on the accent button it would vanish into
+// the fill, so there the tick wears the button's own text colour.
+type TickTone = "success" | "inherit";
+
+const tickTone: Record<TickTone, string> = {
+  success: "text-success",
+  inherit: "",
+};
 
 /**
  * The short "done" a button shows in place of its label: a tick that pops in
@@ -15,7 +24,7 @@ const tickClasses = "inline-flex items-center gap-1 text-success";
  * button that was pressed, so the confirmation is where her eyes already are
  * rather than a banner further down the panel.
  */
-function ConfirmationTick({ label }: { label: string }) {
+function ConfirmationTick({ label, tone }: { label: string; tone: TickTone }) {
   const reduced = usePrefersReducedMotion();
 
   return (
@@ -23,7 +32,7 @@ function ConfirmationTick({ label }: { label: string }) {
       initial={{ opacity: 0, scale: 0.7 }}
       animate={{ opacity: 1, scale: 1 }}
       transition={transitionFor(reduced, ENTER_SECONDS)}
-      className={tickClasses}
+      className={cn(tickClasses, tickTone[tone])}
     >
       <Check className="size-3.5" aria-hidden="true" />
       {label}
@@ -41,10 +50,12 @@ function ConfirmationTick({ label }: { label: string }) {
 export function TickButtonLabel({
   ticking,
   tickLabel,
+  tone = "success",
   children,
 }: {
   ticking: boolean;
   tickLabel: string;
+  tone?: TickTone;
   children: ReactNode;
 }) {
   const cell = "col-start-1 row-start-1 inline-flex items-center gap-1";
@@ -54,9 +65,9 @@ export function TickButtonLabel({
       <span className={cn(cell, ticking && "invisible")}>{children}</span>
       <span className={cn(cell, !ticking && "invisible")}>
         {ticking ? (
-          <ConfirmationTick label={tickLabel} />
+          <ConfirmationTick label={tickLabel} tone={tone} />
         ) : (
-          <span className={tickClasses}>
+          <span className={cn(tickClasses, tickTone[tone])}>
             <Check className="size-3.5" aria-hidden="true" />
             {tickLabel}
           </span>

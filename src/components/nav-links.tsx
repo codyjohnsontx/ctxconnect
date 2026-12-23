@@ -64,22 +64,22 @@ export function NavLinks({ variant, role, counts }: { variant: "side" | "bar"; r
         );
       }
 
+      // The rail's own palette does the colouring (see `nav-rail` in
+      // globals.css): the place she is in is a raised row with the accent on
+      // its icon, and a count is a plain number rather than a pill.
       return (
         <Link
           key={item.href}
           href={item.href}
+          aria-current={active ? "page" : undefined}
           className={cn(
-            "flex h-8 items-center gap-2 rounded-md px-2 font-medium transition-colors focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-focus-ring",
-            active ? "bg-accent-surface text-accent" : "text-text-muted hover:bg-surface-strong hover:text-text",
+            "flex h-9 items-center gap-2.5 rounded-md px-2.5 text-400 font-medium transition-colors focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-focus-ring",
+            active ? "bg-surface-strong text-text" : "text-text-muted hover:bg-surface-strong hover:text-text",
           )}
         >
-          <Icon className="size-4" />
+          <Icon className={cn("size-4", active && "text-accent")} />
           <span className="flex-1">{item.label}</span>
-          {count > 0 ? (
-            <Badge count className={cn("bg-surface", active && "border-accent-border text-accent")}>
-              {count}
-            </Badge>
-          ) : null}
+          {count > 0 ? <span className="text-200 font-semibold tabular-nums">{count}</span> : null}
         </Link>
       );
     });
