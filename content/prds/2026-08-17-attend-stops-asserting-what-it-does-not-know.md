@@ -30,9 +30,10 @@ the thread header and queue still label the customer `Unknown 4821`.
 `fillTemplate` and the composer are again untouched beyond the type widening.
 `tests/templates.test.ts` asserts at the guard - `remainingBlanks` is non-empty,
 so Send is held - and pins that `src/lib/data.ts` writes no dealership name.
-The same shape remains in `src/lib/ai/brief-runner.ts`, which defaults the AI
-brief's dealership name to the demo dealership's; that feeds the brief prompt
-rather than a customer text and is filed separately.
+The AI brief had the same shape, closed on 2026-12-23: `src/lib/ai/brief-runner.ts`
+told the model it was writing for the demo dealership when none was configured.
+It now passes `null`, the suggested reply is asked to leave `[dealership name]`,
+and the message box holds Send on it whether the reply was put there or pasted.
 
 **The 1600-character limit named below is the GSM-7 limit only.** One emoji or a
 pasted curly quote moves the reply to UCS-2, where Twilio takes 700, so the

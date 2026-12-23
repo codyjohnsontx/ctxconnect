@@ -385,7 +385,7 @@ export const BRIEF_SYSTEM_PROMPT = [
 
 /**
  * Added only when no dealership name is configured. The reply leaves the blank
- * a template would, which draftWithReply hands the composer to hold Send on.
+ * a template would, which withDealershipBlank has the composer hold Send on.
  */
 const UNNAMED_DEALERSHIP_PROMPT =
   `The dealership's name is not on file. Where suggestedReply would name the dealership, write ${blankFor("dealershipName")} ` +
