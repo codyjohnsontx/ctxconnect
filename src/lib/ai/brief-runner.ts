@@ -153,7 +153,7 @@ export async function loadConversationBriefContext(conversationId: string) {
  */
 export function briefInputFrom(
   conversation: NonNullable<Awaited<ReturnType<typeof loadConversationBriefContext>>>,
-  dealershipName: string,
+  dealershipName: string | null,
 ): AiOpsBriefInput {
   return {
     dealershipName,
@@ -247,7 +247,7 @@ export async function generateAndSaveBrief({
 
   try {
     brief = await generateAiOpsBrief(
-      briefInputFrom(conversation, dealershipSettings?.dealershipName ?? "CTX MotoWorks"),
+      briefInputFrom(conversation, dealershipSettings?.dealershipName ?? null),
       { onDraft },
     );
   } catch (error) {

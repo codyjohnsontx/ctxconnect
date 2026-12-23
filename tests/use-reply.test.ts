@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import { demoRepliesKey, parseDemoReplies, threadInOrder } from "../src/lib/demo-replies";
 import { demoUnbriefedCustomerPhone, demoUnbriefedCustomerSavedBrief } from "../src/lib/demo-fixtures";
 import { demoVisit, heldBackBriefPhone } from "../src/lib/demo-visit";
+import { remainingBlanks } from "../src/lib/templates";
 import { draftWithReply } from "../src/lib/use-reply";
 
 describe("Use reply", () => {
@@ -27,6 +28,40 @@ describe("Use reply", () => {
     // Still there once she has gone on typing under it.
     const continued = { body: `${once.body}\nThanks.`, blanks: [] };
     assert.equal(draftWithReply(continued, reply), continued);
+  });
+
+  // A brief for a dealership with no name on file leaves this blank in the
+  // reply. The composer holds Send on remainingBlanks, so the draft has to
+  // carry it or the customer is texted the brackets.
+  describe("with a blank the brief left in it", () => {
+    const blank = "[dealership name]";
+    const blankReply = `Hi Renee, this is Alyssa at ${blank}.`;
+
+    it("holds Send until she fills it in", () => {
+      const draft = draftWithReply({ body: "", blanks: [] }, blankReply);
+
+      assert.deepEqual(draft, { body: blankReply, blanks: [blank] });
+      assert.deepEqual(remainingBlanks(draft.body, draft.blanks), [blank]);
+      assert.deepEqual(remainingBlanks(draft.body.replace(blank, "Hill Country Moto"), draft.blanks), []);
+    });
+
+    it("keeps the blanks already in the box, each once", () => {
+      const typed = { body: `See you [appointment date] at ${blank}.`, blanks: ["[appointment date]", blank] };
+
+      assert.deepEqual(draftWithReply(typed, blankReply).blanks, ["[appointment date]", blank]);
+      assert.deepEqual(draftWithReply({ body: "See you [appointment date].", blanks: ["[appointment date]"] }, blankReply).blanks, [
+        "[appointment date]",
+        blank,
+      ]);
+    });
+
+    it("holds Send on a copy of the reply she pasted in before pressing it", () => {
+      const pasted = { body: blankReply, blanks: [] };
+      const draft = draftWithReply(pasted, blankReply);
+
+      assert.deepEqual(draft, { body: blankReply, blanks: [blank] });
+      assert.equal(draftWithReply(draft, blankReply), draft);
+    });
   });
 
   it("adds the reply when its words are only part of a longer sentence", () => {

@@ -6,6 +6,7 @@
  * window event the composer for that thread answers.
  */
 import type { Draft } from "@/lib/drafts";
+import { blankFor, remainingBlanks } from "@/lib/templates";
 
 export const USE_REPLY_EVENT = "attend:use-reply";
 
@@ -31,16 +32,23 @@ function holdsReply(body: string, reply: string) {
 /**
  * The draft with the suggested reply in it. Words already in the box are never
  * replaced: the reply goes under them, so there is nothing to undo, and the
- * blanks a template left there still hold Send. A second press changes nothing.
+ * blanks a template left there still hold Send, as does the one a brief leaves
+ * in the reply when the dealership has no name on file. A second press changes
+ * nothing.
  */
 export function draftWithReply(draft: Draft, reply: string): Draft {
+  const replyBlanks = remainingBlanks(reply, [blankFor("dealershipName")]);
+
   if (!draft.body.trim()) {
-    return { body: reply, blanks: [] };
+    return { body: reply, blanks: replyBlanks };
   }
+
+  const added = replyBlanks.filter((blank) => !draft.blanks.includes(blank));
+  const blanks = added.length > 0 ? [...draft.blanks, ...added] : draft.blanks;
 
   if (holdsReply(draft.body, reply)) {
-    return draft;
+    return added.length > 0 ? { ...draft, blanks } : draft;
   }
 
-  return { body: `${draft.body.trimEnd()}\n\n${reply}`, blanks: draft.blanks };
+  return { body: `${draft.body.trimEnd()}\n\n${reply}`, blanks };
 }

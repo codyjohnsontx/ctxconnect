@@ -1,0 +1,163 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { after, before, describe, it } from "node:test";
+import { PrismaPg } from "@prisma/adapter-pg";
+import { PrismaClient } from "../src/generated/prisma/client";
+import { Department, MessageDirection, Priority, SmsConsentStatus } from "../src/generated/prisma/enums";
+import { remainingBlanks } from "../src/lib/templates";
+import { draftWithReply } from "../src/lib/use-reply";
+
+// A dealership nobody has named yet has no settings row. The brief used to be
+// told it was "CTX MotoWorks", so the suggested reply introduced the advisor
+// from the demo dealership and Send was enabled on it. This runs the whole
+// path: the runner's own read, the request the model gets, the saved brief,
+// and what the message box makes of its reply.
+//
+// The provider is a local stand-in that writes a reply the way the request
+// tells it to: the dealership it was given, or else the blank it was told to
+// leave. The settings read is answered by the client this hands the app, rather
+// than by emptying a table every other suite on this database shares.
+//
+// It writes, so it runs only when TEST_DATABASE_URL names a migrated,
+// disposable database, and is skipped otherwise. Every row it writes hangs off
+// fixtures it creates and deletes.
+const databaseUrl = process.env.TEST_DATABASE_URL;
+
+type Runner = typeof import("../src/lib/ai/brief-runner");
+
+const suffix = randomUUID();
+let runner: Runner;
+let prisma: PrismaClient;
+let provider: Server;
+let customerId = "";
+let conversationId = "";
+let settings: { dealershipName: string } | null = null;
+let settingsReads = 0;
+
+function replyFor(messages: Array<{ content: string }>) {
+  const [system, user] = messages;
+  const { dealership } = JSON.parse(user.content) as { dealership: string | null };
+  const name = dealership ?? /\[[^\]]+\]/.exec(system.content)?.[0];
+
+  return name ? `Hi Jordan, this is Alyssa at ${name}.` : "Hi Jordan, this is Alyssa.";
+}
+
+async function suggestedReplyWith(stored: typeof settings) {
+  settings = stored;
+  settingsReads = 0;
+
+  const result = await runner.generateAndSaveBrief({ conversationId, userId: null, source: "inbox" });
+
+  assert.ok(result.ok, "the brief was not written");
+  assert.equal(settingsReads, 1, "the runner no longer reads the dealership's settings here");
+
+  return result.insight.suggestedReply ?? "";
+}
+
+describe("a brief for a dealership with no name on file", { skip: !databaseUrl && "TEST_DATABASE_URL is not set" }, () => {
+  before(async () => {
+    process.env.DATABASE_URL = databaseUrl;
+
+    provider = createServer(async (request, response) => {
+      let body = "";
+      for await (const chunk of request) {
+        body += chunk;
+      }
+
+      const content = JSON.stringify({
+        summary: "Customer asked when the bike is ready.",
+        customerNeed: "A pickup time.",
+        riskLevel: Priority.NORMAL,
+        riskReasons: [],
+        escalationRecommended: false,
+        escalationReason: null,
+        suggestedDepartment: null,
+        suggestedNextAction: "Text the customer.",
+        suggestedReply: replyFor(JSON.parse(body).messages),
+        suggestedTaskTitle: null,
+        confidence: 80,
+      });
+      const chunk = (delta: object, finish: string | null) =>
+        `data: ${JSON.stringify({
+          id: "chatcmpl-test",
+          object: "chat.completion.chunk",
+          created: 0,
+          model: "test-model",
+          choices: [{ index: 0, delta, finish_reason: finish }],
+        })}\n\n`;
+
+      response.writeHead(200, { "content-type": "text/event-stream" });
+      response.end(`${chunk({ role: "assistant", content }, null)}${chunk({}, "stop")}data: [DONE]\n\n`);
+    });
+    await new Promise<void>((resolve) => provider.listen(0, "127.0.0.1", resolve));
+
+    process.env.OPENAI_API_KEY = "test-key";
+    process.env.OPENAI_BASE_URL = `http://127.0.0.1:${(provider.address() as AddressInfo).port}/v1`;
+
+    prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });
+    // src/lib/prisma.ts takes the client already standing here.
+    (globalThis as { prisma?: unknown }).prisma = prisma.$extends({
+      query: {
+        dealershipSettings: {
+          async findUnique() {
+            settingsReads += 1;
+
+            return settings;
+          },
+        },
+      },
+    });
+    runner = await import("../src/lib/ai/brief-runner");
+
+    customerId = (
+      await prisma.customer.create({
+        data: { name: "Jordan", phone: `+1555${suffix}`, smsConsent: SmsConsentStatus.GRANTED },
+      })
+    ).id;
+    conversationId = (
+      await prisma.conversation.create({
+        data: {
+          customerId,
+          department: Department.SERVICE,
+          messages: { create: { direction: MessageDirection.INBOUND, body: "Is my bike ready?" } },
+        },
+      })
+    ).id;
+  });
+
+  after(async () => {
+    try {
+      if (prisma) {
+        await prisma.productEvent.deleteMany({ where: { conversationId } });
+        await prisma.conversation.deleteMany({ where: { customerId } });
+        await prisma.customer.deleteMany({ where: { id: customerId } });
+        await prisma.$disconnect();
+      }
+    } finally {
+      if (provider?.listening) {
+        await new Promise((resolve) => provider.close(resolve));
+      }
+
+      delete process.env.OPENAI_API_KEY;
+      delete process.env.OPENAI_BASE_URL;
+    }
+  });
+
+  it("reaches the message box as a blank, so Send is held", async () => {
+    const reply = await suggestedReplyWith(null);
+    const draft = draftWithReply({ body: "", blanks: [] }, reply);
+
+    assert.equal(reply, "Hi Jordan, this is Alyssa at [dealership name].");
+    assert.deepEqual(remainingBlanks(draft.body, draft.blanks), ["[dealership name]"]);
+  });
+
+  it("still names a dealership that has been configured, and Send is free", async () => {
+    const reply = await suggestedReplyWith({ dealershipName: "Hill Country Moto" });
+    const draft = draftWithReply({ body: "", blanks: [] }, reply);
+
+    assert.equal(reply, "Hi Jordan, this is Alyssa at Hill Country Moto.");
+    assert.deepEqual(remainingBlanks(draft.body, draft.blanks), []);
+  });
+});
