@@ -6,7 +6,7 @@
  * window event the composer for that thread answers.
  */
 import type { Draft } from "@/lib/drafts";
-import { blankFor, remainingBlanks } from "@/lib/templates";
+import { blankFor } from "@/lib/templates";
 
 export const USE_REPLY_EVENT = "attend:use-reply";
 
@@ -29,6 +29,17 @@ function holdsReply(body: string, reply: string) {
   return lines(body).includes(lines(reply));
 }
 
+/** The draft, holding Send on the dealership name's blank whenever its text contains it. */
+export function withDealershipBlank(draft: Draft): Draft {
+  const blank = blankFor("dealershipName");
+
+  if (!draft.body.includes(blank) || draft.blanks.includes(blank)) {
+    return draft;
+  }
+
+  return { ...draft, blanks: [...draft.blanks, blank] };
+}
+
 /**
  * The draft with the suggested reply in it. Words already in the box are never
  * replaced: the reply goes under them, so there is nothing to undo, and the
@@ -37,18 +48,13 @@ function holdsReply(body: string, reply: string) {
  * nothing.
  */
 export function draftWithReply(draft: Draft, reply: string): Draft {
-  const replyBlanks = remainingBlanks(reply, [blankFor("dealershipName")]);
-
   if (!draft.body.trim()) {
-    return { body: reply, blanks: replyBlanks };
+    return withDealershipBlank({ body: reply, blanks: [] });
   }
-
-  const added = replyBlanks.filter((blank) => !draft.blanks.includes(blank));
-  const blanks = added.length > 0 ? [...draft.blanks, ...added] : draft.blanks;
 
   if (holdsReply(draft.body, reply)) {
-    return added.length > 0 ? { ...draft, blanks } : draft;
+    return withDealershipBlank(draft);
   }
 
-  return { body: `${draft.body.trimEnd()}\n\n${reply}`, blanks };
+  return withDealershipBlank({ body: `${draft.body.trimEnd()}\n\n${reply}`, blanks: draft.blanks });
 }

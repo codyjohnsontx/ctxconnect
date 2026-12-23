@@ -4,7 +4,7 @@ import { demoRepliesKey, parseDemoReplies, threadInOrder } from "../src/lib/demo
 import { demoUnbriefedCustomerPhone, demoUnbriefedCustomerSavedBrief } from "../src/lib/demo-fixtures";
 import { demoVisit, heldBackBriefPhone } from "../src/lib/demo-visit";
 import { remainingBlanks } from "../src/lib/templates";
-import { draftWithReply } from "../src/lib/use-reply";
+import { draftWithReply, withDealershipBlank } from "../src/lib/use-reply";
 
 describe("Use reply", () => {
   const reply = "Renee, I will call you before 4pm.";
@@ -61,6 +61,32 @@ describe("Use reply", () => {
 
       assert.deepEqual(draft, { body: blankReply, blanks: [blank] });
       assert.equal(draftWithReply(draft, blankReply), draft);
+    });
+  });
+
+  describe("copied and pasted into the box instead", () => {
+    const blank = "[dealership name]";
+    const pasted = `Hi Renee, this is Alyssa at ${blank}.`;
+
+    it("holds Send until the dealership name is filled in", () => {
+      const draft = withDealershipBlank({ body: pasted, blanks: [] });
+
+      assert.deepEqual(remainingBlanks(draft.body, draft.blanks), [blank]);
+
+      const filled = withDealershipBlank({ ...draft, body: pasted.replace(blank, "Hill Country Moto") });
+      assert.deepEqual(remainingBlanks(filled.body, filled.blanks), []);
+    });
+
+    it("keeps the blanks already there and adds its own once", () => {
+      const body = `See you [appointment date]. ${pasted}`;
+      const draft = withDealershipBlank({ body, blanks: ["[appointment date]"] });
+
+      assert.deepEqual(draft.blanks, ["[appointment date]", blank]);
+      assert.deepEqual(withDealershipBlank(draft).blanks, ["[appointment date]", blank]);
+    });
+
+    it("does not hold Send on brackets she typed herself", () => {
+      assert.deepEqual(withDealershipBlank({ body: "Here it is [see photo].", blanks: [] }).blanks, []);
     });
   });
 
