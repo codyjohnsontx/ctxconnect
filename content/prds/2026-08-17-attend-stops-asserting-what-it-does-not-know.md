@@ -34,6 +34,9 @@ The AI brief had the same shape, closed on 2026-12-23: `src/lib/ai/brief-runner.
 told the model it was writing for the demo dealership when none was configured.
 It now passes `null`, the suggested reply is asked to leave `[dealership name]`,
 and the message box holds Send on it whether the reply was put there or pasted.
+The customer's name followed on 2026-12-24: the brief was still given the
+placeholder `Unknown 4821` as a real name. `isUnnamedCustomer` now turns it into
+`null` there too, and the reply leaves `[customer name]` the same way.
 
 **The 1600-character limit named below is the GSM-7 limit only.** One emoji or a
 pasted curly quote moves the reply to UCS-2, where Twilio takes 700, so the

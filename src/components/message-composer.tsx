@@ -15,7 +15,7 @@ import { type SendOutcome, demoSendOutcome, sendOutcome, showsSendError } from "
 import type { SendBlock } from "@/lib/send-gate";
 import { smsTooLong } from "@/lib/sms-length";
 import { fillTemplate, listBlanks, remainingBlanks } from "@/lib/templates";
-import { USE_REPLY_EVENT, type UseReplyDetail, draftWithReply, withDealershipBlank } from "@/lib/use-reply";
+import { USE_REPLY_EVENT, type UseReplyDetail, draftWithReply, withBriefBlanks } from "@/lib/use-reply";
 import { cn } from "@/lib/utils";
 import type { Department } from "@/generated/prisma/client";
 
@@ -314,7 +314,7 @@ export function MessageComposer({
           variant="critical"
           inline
           action={
-            <Button type="button" size="sm" variant="secondary" onClick={() => setEdited(withDealershipBlank({ body: unsentBody ?? "", blanks: [] }))}>
+            <Button type="button" size="sm" variant="secondary" onClick={() => setEdited(withBriefBlanks({ body: unsentBody ?? "", blanks: [] }))}>
               Rewrite it
             </Button>
           }
@@ -376,7 +376,7 @@ export function MessageComposer({
           <Textarea
             ref={bodyRef}
             value={body}
-            onChange={(event) => commitDraft(withDealershipBlank({ body: event.target.value, blanks }))}
+            onChange={(event) => commitDraft(withBriefBlanks({ body: event.target.value, blanks }))}
             aria-label="Reply"
             placeholder={
               sendBlock?.reason === "SEND_UNCONFIRMED"
