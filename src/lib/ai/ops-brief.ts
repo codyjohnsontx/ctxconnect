@@ -10,9 +10,11 @@ import {
   TaskStatus,
 } from "@/generated/prisma/client";
 import { type BriefDraft, briefDraftFrom } from "@/lib/ai/brief-draft";
+import { blankFor } from "@/lib/templates";
 
 export type AiOpsBriefInput = {
-  dealershipName: string;
+  /** null when no dealership name has been configured. */
+  dealershipName: string | null;
   conversation: {
     id: string;
     department: Department;
@@ -382,6 +384,14 @@ export const BRIEF_SYSTEM_PROMPT = [
 ].join(" ");
 
 /**
+ * Added only when no dealership name is configured. The reply leaves the blank
+ * a template would, which withDealershipBlank has the composer hold Send on.
+ */
+const UNNAMED_DEALERSHIP_PROMPT =
+  `The dealership's name is not on file. Where suggestedReply would name the dealership, write ${blankFor("dealershipName")} ` +
+  "exactly as shown for the advisor to fill in, and never guess a name.";
+
+/**
  * The chat completion one brief asks for. `context` replaces the serialised
  * conversation, which only the latency benchmark does, to try another format
  * against the same request.
@@ -396,7 +406,10 @@ export function briefRequest(input: AiOpsBriefInput, options: { context?: string
   return {
     model: getAiOpsBriefModel(),
     messages: [
-      { role: "system" as const, content: BRIEF_SYSTEM_PROMPT },
+      {
+        role: "system" as const,
+        content: input.dealershipName ? BRIEF_SYSTEM_PROMPT : `${BRIEF_SYSTEM_PROMPT} ${UNNAMED_DEALERSHIP_PROMPT}`,
+      },
       // Minified and trimmed: 35% fewer characters than the indented form
       // across the benchmark's 20 conversations, none of them read by the brief.
       { role: "user" as const, content: options.context ?? JSON.stringify(briefContext(input, options.now)) },

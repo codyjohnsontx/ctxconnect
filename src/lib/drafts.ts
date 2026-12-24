@@ -11,10 +11,10 @@
 export type Draft = {
   body: string;
   /**
-   * The blanks a template left in this draft ("[appointment date]"). Kept with
-   * the body rather than derived on the way back in, because they are what
-   * stops Attend texting a customer a detail it never knew - a restored draft
-   * that lost them would send. Empty until the template step produces blanks.
+   * The blanks a template or a brief's reply left in this draft ("[appointment
+   * date]"). Kept with the body rather than derived on the way back in, because
+   * they are what stops Attend texting a customer a detail it never knew - a
+   * restored draft that lost them would send. Empty until one of those leaves some.
    */
   blanks: string[];
 };

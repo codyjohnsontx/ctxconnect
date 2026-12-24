@@ -6,6 +6,7 @@
  * window event the composer for that thread answers.
  */
 import type { Draft } from "@/lib/drafts";
+import { blankFor } from "@/lib/templates";
 
 export const USE_REPLY_EVENT = "attend:use-reply";
 
@@ -28,19 +29,32 @@ function holdsReply(body: string, reply: string) {
   return lines(body).includes(lines(reply));
 }
 
-/**
- * The draft with the suggested reply in it. Words already in the box are never
- * replaced: the reply goes under them, so there is nothing to undo, and the
- * blanks a template left there still hold Send. A second press changes nothing.
- */
-export function draftWithReply(draft: Draft, reply: string): Draft {
-  if (!draft.body.trim()) {
-    return { body: reply, blanks: [] };
-  }
+/** The draft, holding Send on the dealership name's blank whenever its text contains it. */
+export function withDealershipBlank(draft: Draft): Draft {
+  const blank = blankFor("dealershipName");
 
-  if (holdsReply(draft.body, reply)) {
+  if (!draft.body.includes(blank) || draft.blanks.includes(blank)) {
     return draft;
   }
 
-  return { body: `${draft.body.trimEnd()}\n\n${reply}`, blanks: draft.blanks };
+  return { ...draft, blanks: [...draft.blanks, blank] };
+}
+
+/**
+ * The draft with the suggested reply in it. Words already in the box are never
+ * replaced: the reply goes under them, so there is nothing to undo, and the
+ * blanks a template left there still hold Send, as does the one a brief leaves
+ * in the reply when the dealership has no name on file. A second press changes
+ * nothing.
+ */
+export function draftWithReply(draft: Draft, reply: string): Draft {
+  if (!draft.body.trim()) {
+    return withDealershipBlank({ body: reply, blanks: [] });
+  }
+
+  if (holdsReply(draft.body, reply)) {
+    return withDealershipBlank(draft);
+  }
+
+  return withDealershipBlank({ body: `${draft.body.trimEnd()}\n\n${reply}`, blanks: draft.blanks });
 }
