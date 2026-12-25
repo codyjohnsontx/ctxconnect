@@ -138,9 +138,9 @@ describe("the brief's tool loop", () => {
       ran,
       trace: [],
       definitions: [{ type: "function" as const, function: { name: "look", description: "Looks." } }],
-      run: (turn: number, name: string, args: string) => {
+      run: (turn: number, name: string, args: string, signal: AbortSignal) => {
         ran.push([turn, name, args]);
-        return run(turn, name, args);
+        return run(turn, name, args, signal);
       },
     };
   }
@@ -210,6 +210,15 @@ describe("the brief's tool loop", () => {
 
     assert.ok(Date.now() - started < 5_000);
     assert.equal(requests.length, 1);
+  });
+
+  it("gives up at the deadline while a call is still being filed, and never makes it", async () => {
+    await assert.rejects(
+      generateAiOpsBrief(input, { toolbox: toolbox(), timeoutMs: 300, beforeTurn: () => new Promise(() => {}) }),
+      /did not finish the AI ops brief within 0.3 s/,
+    );
+
+    assert.equal(requests.length, 0);
   });
 
   it("holds all the turns to one deadline between them", async () => {
@@ -414,7 +423,7 @@ describe("the brief's tools", { skip: !databaseUrl && "TEST_DATABASE_URL is not 
       trace.toolCalls.map(({ turn, tool, arguments: args, outcome }) => [turn, tool, args, outcome]),
       [
         [1, "get_follow_ups", "{}", "OK"],
-        [1, "get_customer_vehicles", "", "OK"],
+        [1, "get_customer_vehicles", "{}", "OK"],
         [2, "get_reply_templates", "{}", "OK"],
       ],
     );
@@ -566,6 +575,38 @@ describe("the brief's tools", { skip: !databaseUrl && "TEST_DATABASE_URL is not 
     assert.ok(error);
     assert.ok(!error.includes("Jordan"));
     assert.ok(!JSON.stringify(failure.metadata).includes("Jordan"));
+  });
+
+  it("stores what a refused call sent by name and type, and none of its text", async () => {
+    for (const [call, stored] of [
+      [{ name: "get_follow_ups", arguments: '{"conversationId":"x","Jordan Reyes":1}' }, '{"conversationId":"string","(other)":"number"}'],
+      [{ name: "get_follow_ups", arguments: "Jordan, your bike is ready" }, "(not JSON)"],
+      [{ name: "get_follow_ups", arguments: '["Jordan"]' }, "(not an object)"],
+      [{ name: "text Jordan now" }, "{}"],
+    ] as const) {
+      requests = [];
+      script = [{ calls: [call] }];
+      await prisma.aiBriefTrace.deleteMany({ where: { conversationId } });
+
+      assert.equal((await run(users.advisor)).ok, false);
+
+      const trace = await storedTrace();
+      assert.equal(trace.toolCalls[0].arguments, stored);
+      assert.ok(!JSON.stringify(trace).includes("Jordan"));
+    }
+  });
+
+  it("keeps a call unfinished when its answer comes after the deadline", async () => {
+    const { briefToolbox } = await import("../src/lib/ai/brief-tools");
+    const tools = briefToolbox({ conversationId, staffUserId: users.advisor, dealershipName: null });
+    const deadline = new AbortController();
+
+    const late = tools.run(1, "get_follow_ups", "{}", deadline.signal);
+    deadline.abort();
+    await late;
+
+    assert.equal(tools.trace[0].outcome, "UNFINISHED");
+    assert.equal(tools.trace[0].rows, undefined);
   });
 
   it("ends in no brief when a tool fails", async () => {

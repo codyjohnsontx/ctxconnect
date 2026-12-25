@@ -661,7 +661,7 @@ export async function generateAiOpsBrief(
 
   for (let turn = 1; ; turn += 1) {
     const lastTurn = !toolbox || turn >= maxTurns;
-    await options.beforeTurn?.(turn);
+    await beforeAbort(Promise.resolve(options.beforeTurn?.(turn)), signal, deadlinePassed);
 
     const stream = await client.chat.completions.create(
       { ...request, messages, ...(toolbox ? { tool_choice: lastTurn ? ("none" as const) : ("auto" as const) } : {}) },
@@ -687,7 +687,7 @@ export async function generateAiOpsBrief(
 
     for (const call of calls) {
       const content = await beforeAbort(
-        toolbox.run(turn, call.function.name, call.function.arguments),
+        toolbox.run(turn, call.function.name, call.function.arguments, signal),
         signal,
         deadlinePassed,
       );
@@ -696,7 +696,7 @@ export async function generateAiOpsBrief(
   }
 }
 
-/** The work's own result, unless the signal aborts first: a database read cannot be cancelled, only left. */
+/** The work's own result, unless the signal aborts first: a database query cannot be cancelled, only left. */
 function beforeAbort<Result>(work: Promise<Result>, signal: AbortSignal, reason: () => Error) {
   return new Promise<Result>((resolve, reject) => {
     const abort = () => reject(reason());

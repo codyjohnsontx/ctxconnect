@@ -38,7 +38,9 @@ already had.
 - The trace stores how many rows each tool returned, and each row's id with the short facts
   that can change later: a follow-up's status, priority and due time, a vehicle's mileage
   and relationship, and when each row was last updated. Text is left out on purpose:
-  titles, names, notes, messages and template wording stay in their own tables only.
+  titles, names, notes, messages and template wording stay in their own tables only. If
+  the model sends arguments, only their names and types are stored, since it may have
+  copied a customer's words into them.
 - On the demo, the scheduled sweep writes each brief in one call with no tools.
 
 ## Reasoning

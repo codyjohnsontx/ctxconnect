@@ -56,7 +56,7 @@ type TracedRows = {
 export type BriefToolTraceEntry = {
   turn: number;
   tool: string;
-  /** As the model sent them, cut short: valid ones are always empty. */
+  /** "{}" for a valid call; what a refused one sent, without its values. See describeArguments. */
   arguments: string;
   outcome: BriefToolOutcome;
   returned?: number;
@@ -67,8 +67,12 @@ export type BriefToolTraceEntry = {
 
 export type BriefToolbox = {
   definitions: OpenAI.ChatCompletionFunctionTool[];
-  /** Runs one call and answers with the text the model is given, or throws. */
-  run: (turn: number, name: string, rawArguments: string) => Promise<string>;
+  /**
+   * Runs one call and answers with the text the model is given, or throws. Once
+   * `signal` has aborted nobody is waiting for the answer, so the trace keeps
+   * the call as UNFINISHED however the read ends.
+   */
+  run: (turn: number, name: string, rawArguments: string, signal: AbortSignal) => Promise<string>;
   /** Every call so far, in the order it was made. */
   trace: BriefToolTraceEntry[];
 };
@@ -238,9 +242,17 @@ const TOOLS: Record<string, { description: string; read: (scope: ToolScope) => P
   },
 };
 
-function refuseArguments(rawArguments: string) {
+/** Shaped like the name of a tool or an argument, rather than like something somebody said. */
+const IDENTIFIER = /^[a-z][a-z_]{0,63}$/i;
+
+/**
+ * A call's arguments as the trace keeps them: "{}" for none, which is the only
+ * valid call. The model wrote anything else, and it may have copied a
+ * customer's words there, so only the names and types it sent are kept.
+ */
+function describeArguments(rawArguments: string) {
   if (rawArguments.trim() === "") {
-    return;
+    return "{}";
   }
 
   let parsed: unknown;
@@ -248,12 +260,18 @@ function refuseArguments(rawArguments: string) {
   try {
     parsed = JSON.parse(rawArguments);
   } catch {
-    parsed = null;
+    return "(not JSON)";
   }
 
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed) || Object.keys(parsed).length > 0) {
-    throw new BriefToolError("BAD_ARGUMENTS", "Tools take no arguments.");
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    return "(not an object)";
   }
+
+  const types = Object.entries(parsed)
+    .slice(0, 5)
+    .map(([name, value]) => [IDENTIFIER.test(name) ? name : "(other)", typeof value]);
+
+  return JSON.stringify(Object.fromEntries(types));
 }
 
 /** The tools for one brief, tied to its conversation and to whoever asked for it. */
@@ -276,16 +294,22 @@ export function briefToolbox({
       type: "function",
       function: { name, description },
     })),
-    async run(turn, name, rawArguments) {
+    async run(turn, name, rawArguments, signal) {
       const started = performance.now();
       const entry: BriefToolTraceEntry = {
         turn,
-        tool: name.slice(0, 64),
-        arguments: rawArguments.slice(0, 200),
+        tool: IDENTIFIER.test(name) ? name : "(not a tool name)",
+        arguments: describeArguments(rawArguments),
         outcome: "UNFINISHED",
         ms: 0,
       };
       trace.push(entry);
+
+      const settle = (result: Partial<BriefToolTraceEntry>) => {
+        if (!signal.aborted) {
+          Object.assign(entry, result, { ms: Math.round(performance.now() - started) });
+        }
+      };
 
       try {
         if (trace.length > MAX_BRIEF_TOOL_CALLS) {
@@ -296,25 +320,23 @@ export function briefToolbox({
           throw new BriefToolError("UNKNOWN_TOOL", "There is no such tool.");
         }
 
-        refuseArguments(rawArguments);
+        if (entry.arguments !== "{}") {
+          throw new BriefToolError("BAD_ARGUMENTS", "Tools take no arguments.");
+        }
 
         const conversation = await authorise(conversationId, staffUserId);
         const { rows, content } = await TOOLS[name].read({ conversation, dealershipName });
 
-        entry.outcome = "OK";
-        entry.returned = content.length;
-        entry.rows = rows;
+        settle({ outcome: "OK", returned: content.length, rows });
 
         return JSON.stringify(content);
       } catch (error) {
-        const message = redactProviderSecrets(error instanceof Error ? error.message : "The tool failed.");
+        const outcome = error instanceof BriefToolError ? error.outcome : "ERROR";
+        const message = redactProviderSecrets(error instanceof Error ? error.message : "The tool failed.").slice(0, 300);
 
-        entry.outcome = error instanceof BriefToolError ? error.outcome : "ERROR";
-        entry.error = message.slice(0, 300);
+        settle({ outcome, error: message });
 
-        throw new Error(`The AI ops brief's tool call failed (${entry.tool}, ${entry.outcome}): ${entry.error}`);
-      } finally {
-        entry.ms = Math.round(performance.now() - started);
+        throw new Error(`The AI ops brief's tool call failed (${entry.tool}, ${outcome}): ${message}`);
       }
     },
   };

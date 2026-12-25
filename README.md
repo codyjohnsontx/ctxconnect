@@ -310,7 +310,8 @@ still count as a risk when the model does not look them up.
 
 Every brief asked for with a key configured leaves one `AiBriefTrace` row, failed ones
 included: the number of model turns, and each tool
-call in order with its arguments, its outcome, how many rows it returned and which. Beside
+call in order with its arguments, its outcome, how many rows it returned and which. A
+valid call has no arguments; for a refused one only their names and types are kept. Beside
 each row's id are the short facts that can change later: a follow-up's status, priority and
 due time, a vehicle's mileage and relationship, and when each row was last updated.
 Titles, names and template wording are left out on purpose. There is no screen for it;
