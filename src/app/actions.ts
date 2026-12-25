@@ -7,7 +7,7 @@ import { redirect } from "next/navigation";
 import { maxBriefsPerPass, runAmbientBriefPass } from "@/lib/ai/ambient-pass";
 import {
   DEMO_DAILY_CAP_MESSAGE,
-  recordDemoAiCall,
+  demoCallAllowance,
   remainingDemoAiCallsToday,
   remainingDemoBriefQuota,
 } from "@/lib/ai/demo-cap";
@@ -1561,7 +1561,6 @@ export async function runAiBriefPass(): Promise<string> {
   const user = await requireUser();
 
   let maxBriefs: number | undefined;
-  let beforeBrief: ((conversationId: string) => Promise<void>) | undefined;
 
   if (user.isDemo) {
     // The day's allowance first: once it is spent, waiting an hour changes
@@ -1578,10 +1577,10 @@ export async function runAiBriefPass(): Promise<string> {
       return "Demo limit reached: the shared demo writes a few new briefs an hour. Try again later.";
     }
 
-    // Every bound applies: the per-run ceiling still holds for the demo account,
-    // and the hourly and daily allowances only tighten it further.
-    maxBriefs = Math.min(remaining, daily.remaining, maxBriefsPerPass());
-    beforeBrief = (conversationId) => recordDemoAiCall({ source: "run_pass", userId: user.id, conversationId });
+    // Every bound applies: the per-run ceiling still holds for the demo account
+    // and the hourly allowance tightens it. The daily one counts calls, not
+    // briefs, so the pass asks it before each brief.
+    maxBriefs = Math.min(remaining, maxBriefsPerPass());
   }
 
   const heldBackPhone = heldBackBriefPhone(user, (await cookies()).get(DEMO_BRIEF_COOKIE)?.value);
@@ -1592,7 +1591,7 @@ export async function runAiBriefPass(): Promise<string> {
     userId: user.id,
     maxBriefs,
     scope: withoutHeldBack(scopedConversationWhere(user), heldBackPhone),
-    beforeBrief,
+    allowance: user.isDemo ? demoCallAllowance({ source: "run_pass", userId: user.id }) : undefined,
   });
 
   revalidatePath("/inbox");
