@@ -239,8 +239,8 @@ Entry points:
 - `Run pass` in the inbox header, which runs the same pass scoped to the
   conversations the signed-in user can see, and reports what it did.
 
-Each brief is one to three model calls, paid unless the provider's free tier covers them. On the
-demo's deployment the scheduled sweep makes exactly one for each brief.
+Each brief is one to three model calls, paid unless the provider's free tier covers
+them. On the demo's deployment the scheduled sweep makes exactly one for each brief.
 `AI_PASS_MAX_BRIEFS` bounds a single run, and the shared demo account is additionally
 bounded by `DEMO_AI_HOURLY_LIMIT` and `DEMO_AI_DAILY_CALL_LIMIT`.
 
@@ -271,9 +271,9 @@ between, so two people who click `Run pass` on the shared demo account at the sa
 moment both see the full remaining quota and both run a full pass. Before the ambient
 pass existed the same race could overspend by one brief; a pass can now overspend by
 up to `AI_PASS_MAX_BRIEFS` briefs. At the default of 12 that was roughly a quarter of a
-dollar when a brief was one call, and is up to about three times that now. It is accepted rather than fixed: the alternative is capping the pass below
-what it needs to read every conversation. Not mitigated, and it needs simultaneous
-clicks to happen at all. `DEMO_AI_DAILY_CALL_LIMIT` has the same gap; past it, the
+dollar when a brief was one call, and is up to about three times that now. It is
+accepted rather than fixed: the alternative is capping the pass below what it needs to
+read every conversation. Not mitigated, and it needs simultaneous clicks to happen at all. `DEMO_AI_DAILY_CALL_LIMIT` has the same gap; past it, the
 provider refuses the extra calls and they are recorded as failed.
 
 Known limit: the staleness check runs in application code, so picking candidates means
@@ -308,7 +308,8 @@ everyone who can open its thread, and they may not be able to open the others. T
 turn counts the follow-ups that are open, overdue, and high or urgent priority, so those
 still count as a risk when the model does not look them up.
 
-Every request leaves one `AiBriefTrace` row: the number of model turns, and each tool
+Every brief asked for with a key configured leaves one `AiBriefTrace` row, failed ones
+included: the number of model turns, and each tool
 call in order with its arguments, its outcome, how many rows it returned and which. Beside
 each row's id are the short facts that can change later: a follow-up's status, priority and
 due time, a vehicle's mileage and relationship, and when each row was last updated.
@@ -324,7 +325,8 @@ The table comes from `prisma/migrations/20261225090000_ai_brief_tool_trace`. Unt
 applied briefs are written as usual and each logs that its trace could not be saved.
 
 The seed's regeneration of its own briefs, `pnpm brief:bench` and the scheduled sweep on
-the demo's deployment send everything in one request, with no tools.
+the demo's deployment send everything in one request, with no tools. The first two leave
+no trace row.
 
 ## Demo Mode
 

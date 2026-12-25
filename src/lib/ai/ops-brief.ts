@@ -336,7 +336,7 @@ export const AI_BRIEF_TIMEOUT_MS = 30_000;
 export const MAX_BRIEF_TURNS = 3;
 
 /**
- * The `maxDuration` every route that hosts a loop of these calls declares:
+ * The `maxDuration` every route that hosts a loop of briefs declares:
  * /api/ai/sweep, /api/demo/reseed, /inbox and /inbox/[conversationId]. Changing
  * it there means changing it here.
  *
@@ -347,12 +347,12 @@ export const MAX_BRIEF_TURNS = 3;
  */
 export const INVOCATION_BUDGET_MS = 300_000;
 
-/** Left for the database writes and the response after the last call returns. */
+/** Left for the database writes and the response after the last brief returns. */
 const RESPONSE_MARGIN_MS = 30_000;
 
 /**
- * A whole provider timeout is subtracted because the last call a loop starts may
- * still run for one, so the deadline is derived rather than typed and stays
+ * A whole AI_BRIEF_TIMEOUT_MS is subtracted because the last brief a loop starts
+ * may still run for one, so the deadline is derived rather than typed and stays
  * correct when either number moves.
  */
 const BRIEF_BUDGET_DEADLINE_MS = INVOCATION_BUDGET_MS - AI_BRIEF_TIMEOUT_MS - RESPONSE_MARGIN_MS;
@@ -370,12 +370,12 @@ export type BriefBudget = () => boolean;
  * starts one, which is also what keeps a budget from being started twice on a
  * path that has an outer caller.
  *
- * The predicate is asked before a call rather than after, so a loop that runs
+ * The predicate is asked before a brief rather than after, so a loop that runs
  * out stops cleanly and reports what it managed instead of being killed.
  *
  * Two loops call generateAiOpsBrief one conversation at a time, and neither
  * count fits the invocation on its own: the ambient pass runs
- * AI_PASS_MAX_BRIEFS calls, 360 seconds at the defaults of 12 and 30, and the
+ * AI_PASS_MAX_BRIEFS briefs, 360 seconds at the defaults of 12 and 30, and the
  * seed regenerates its own written briefs, 270 seconds for nine of them on top
  * of the reseed's database work. Both share this rather than bounding their own
  * count against the budget separately, which would have to be redone every time

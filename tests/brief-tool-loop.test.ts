@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, afterEach, before, beforeEach, describe, it } from "node:test";
-import { PrismaPg } from "@prisma/adapter-pg";
 import { type CustomerVehicle, PrismaClient, type Task } from "../src/generated/prisma/client";
 import {
   ConversationStatus,
@@ -17,6 +16,7 @@ import {
 } from "../src/generated/prisma/enums";
 import type { BriefToolbox, BriefToolTraceEntry } from "../src/lib/ai/brief-tools";
 import { type AiOpsBriefInput, generateAiOpsBrief, MAX_BRIEF_TURNS } from "../src/lib/ai/ops-brief";
+import { openOwnSchema } from "./own-schema";
 import { postAs, signIn } from "./signed-in-request";
 
 // The brief is a loop: the model may ask for a tool, is answered, and goes
@@ -244,11 +244,13 @@ describe("the brief's tool loop", () => {
 });
 
 // Writes, so it runs only when TEST_DATABASE_URL names a migrated, disposable
-// database. Every row it writes hangs off fixtures it creates and deletes.
+// database. In a schema of its own (tests/own-schema.ts): its manager, overdue
+// follow-up and urgent briefs would show in the Command Center another suite loads.
 const databaseUrl = process.env.TEST_DATABASE_URL;
 
 describe("the brief's tools", { skip: !databaseUrl && "TEST_DATABASE_URL is not set" }, () => {
   const suffix = randomUUID();
+  let own: Awaited<ReturnType<typeof openOwnSchema>> | undefined;
   let prisma: PrismaClient;
   let runner: typeof import("../src/lib/ai/brief-runner");
   let failTasks = false;
@@ -265,7 +267,8 @@ describe("the brief's tools", { skip: !databaseUrl && "TEST_DATABASE_URL is not 
 
   before(async () => {
     process.env.DATABASE_URL = databaseUrl;
-    prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });
+    own = await openOwnSchema(databaseUrl!, "loop");
+    prisma = new PrismaClient({ adapter: own.adapter });
     // src/lib/prisma.ts takes the client already standing here.
     (globalThis as { prisma?: unknown }).prisma = prisma.$extends({
       query: {
@@ -322,8 +325,7 @@ describe("the brief's tools", { skip: !databaseUrl && "TEST_DATABASE_URL is not 
       ["blank", "Hi {{customerName}}, pickup is until {{pickupTime}}."],
     ]) {
       const { id } = await prisma.template.create({
-        // Named to sort ahead of any other suite's.
-        data: { name: ` ${name} ${suffix}`, department: Department.SERVICE, body, variables: [] },
+        data: { name: `${name} ${suffix}`, department: Department.SERVICE, body, variables: [] },
       });
       templateIds.push(id);
     }
@@ -341,9 +343,6 @@ describe("the brief's tools", { skip: !databaseUrl && "TEST_DATABASE_URL is not 
           customerId,
           department,
           assignedUserId,
-          // A pass briefs every open thread in the database, and another suite
-          // runs one beside this. It leaves a closed thread alone.
-          status: ConversationStatus.CLOSED,
           subject: `About: ${body}`,
           messages: {
             create: [
@@ -370,16 +369,11 @@ describe("the brief's tools", { skip: !databaseUrl && "TEST_DATABASE_URL is not 
   });
 
   after(async () => {
-    if (!prisma) {
-      return;
+    try {
+      await prisma?.$disconnect();
+    } finally {
+      await own?.drop();
     }
-
-    await prisma.conversation.deleteMany({ where: { customerId } });
-    await prisma.task.deleteMany({ where: { customerId } });
-    await prisma.customer.deleteMany({ where: { id: customerId } });
-    await prisma.template.deleteMany({ where: { id: { in: templateIds } } });
-    await prisma.user.deleteMany({ where: { id: { in: Object.values(users) } } });
-    await prisma.$disconnect();
   });
 
   async function storedTrace() {

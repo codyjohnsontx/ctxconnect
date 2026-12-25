@@ -41,8 +41,9 @@ replacing it. Along with it:
 - The demo deployment runs with `SEED_AI_BRIEFS=false`, so the nightly reseed keeps
   its written briefs and spends none of the allowance (owner: "Keep the written
   briefs").
-- While the cap applies, a brief is never retried by the provider client, so one brief
-  is one call.
+- While the cap applies, a failed request is never retried by the provider client, so one
+  counted call is one request. A brief was one call when this was written; it can now take
+  [up to three](./2026-12-25-the-brief-looks-up-what-it-needs.md), each counted.
 - Once the allowance is spent, the demo says so plainly in an info-styled message and
   keeps showing the briefs already written. Only the daily-cap message is info-styled;
   the hourly-cap message keeps its existing styling.

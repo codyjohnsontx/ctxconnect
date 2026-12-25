@@ -4,8 +4,9 @@ import { isAiOpsBriefConfigured, startBriefBudget } from "@/lib/ai/ops-brief";
 import { prisma } from "@/lib/prisma";
 
 /**
- * Ceiling on how many conversations one pass will brief. Every brief is up
- * to MAX_BRIEF_TURNS paid model calls, so the pass is bounded rather than unbounded-by-eligibility.
+ * Ceiling on how many conversations one pass will brief. Every brief is up to
+ * MAX_BRIEF_TURNS paid model calls, so the pass is bounded rather than
+ * unbounded-by-eligibility.
  *
  * This bounds cost, not time. startBriefBudget is what keeps the pass inside its
  * invocation, so raising this cannot overrun the budget.

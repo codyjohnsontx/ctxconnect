@@ -138,7 +138,7 @@ and never invents a brief.
 **"What happens at 500 conversations a day?"**
 Honestly: the pass is bounded per run and the inbox has no pagination yet. It is built
 for a single store's service lane. Scaling it is a cost conversation before it is an
-engineering one, because every brief is a paid call.
+engineering one, because every brief is at least one paid call.
 
 **"Does it integrate with the DMS?"**
 No. Repair order numbers are typed. That is the first integration worth building, and
