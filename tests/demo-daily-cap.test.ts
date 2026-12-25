@@ -28,16 +28,28 @@ let demoCap: DemoCap;
 let prisma: Db;
 let provider: Server;
 let providerRequests = 0;
+let providerBodies: string[] = [];
 // The summary the provider answers with, or null for a refusal.
 let providerSummary: string | null = null;
 // Answers 503 with no body, as Gemini does while a model is overloaded.
 let providerOverloaded = false;
 // Stops the answer part way through the brief, after its first words.
 let providerStopsEarly = false;
+// Asks for the follow-ups on every turn that lets it.
+let providerAsksForTools = false;
 let customerId = "";
 let advisorId = "";
 
 const allowanceEntity = "DemoAiAllowance";
+
+const chunk = (delta: object, finish: string | null) =>
+  `data: ${JSON.stringify({
+    id: "chatcmpl-test",
+    object: "chat.completion.chunk",
+    created: 0,
+    model: "test-model",
+    choices: [{ index: 0, delta, finish_reason: finish }],
+  })}\n\n`;
 
 function streamedBrief(summary: string) {
   const content = JSON.stringify({
@@ -53,16 +65,19 @@ function streamedBrief(summary: string) {
     suggestedTaskTitle: "",
     confidence: 80,
   });
-  const chunk = (delta: object, finish: string | null) =>
-    `data: ${JSON.stringify({
-      id: "chatcmpl-test",
-      object: "chat.completion.chunk",
-      created: 0,
-      model: "test-model",
-      choices: [{ index: 0, delta, finish_reason: finish }],
-    })}\n\n`;
 
   return `${chunk({ role: "assistant", content }, null)}${chunk({}, "stop")}data: [DONE]\n\n`;
+}
+
+function streamedToolCall() {
+  const call = { index: 0, id: "call_1", type: "function", function: { name: "get_follow_ups", arguments: "{}" } };
+
+  return `${chunk({ role: "assistant", tool_calls: [call] }, null)}${chunk({}, "tool_calls")}data: [DONE]\n\n`;
+}
+
+/** The requests made about each of this suite's own three threads, whatever else a pass briefed. */
+function requestsPerThread() {
+  return [0, 1, 2].map((index) => providerBodies.filter((body) => body.includes(`Question ${index}`)));
 }
 
 async function sweep() {
@@ -78,12 +93,22 @@ describe("the demo's daily AI allowance", { skip: !databaseUrl && "TEST_DATABASE
     // Refuses every call with a 400 unless a test gives it a brief to answer
     // with. The provider client does not retry a 400, so each brief attempted
     // is exactly one request here.
-    provider = createServer((request, response) => {
+    provider = createServer(async (request, response) => {
       providerRequests += 1;
-      request.resume();
+      let body = "";
+      for await (const piece of request) {
+        body += piece;
+      }
+      providerBodies.push(body);
 
       if (providerOverloaded) {
         response.writeHead(503).end();
+        return;
+      }
+
+      if (providerAsksForTools && JSON.parse(body).tool_choice === "auto") {
+        response.writeHead(200, { "content-type": "text/event-stream" });
+        response.end(streamedToolCall());
         return;
       }
 
@@ -139,6 +164,8 @@ describe("the demo's daily AI allowance", { skip: !databaseUrl && "TEST_DATABASE
 
   beforeEach(async () => {
     providerRequests = 0;
+    providerBodies = [];
+    providerAsksForTools = false;
     providerSummary = null;
     providerOverloaded = false;
     providerStopsEarly = false;
@@ -201,6 +228,63 @@ describe("the demo's daily AI allowance", { skip: !databaseUrl && "TEST_DATABASE
     assert.equal(providerRequests, 2);
     assert.equal(second.failed, 0);
     assert.ok(second.deferred >= 3);
+  });
+
+  // The provider refuses the request that would finish each brief, so nothing is
+  // saved and the threads stay unbriefed for the tests after these.
+  describe("how many calls a brief takes", () => {
+    beforeEach(() => {
+      process.env.DEMO_AI_DAILY_CALL_LIMIT = "200";
+      process.env.DEMO_AI_HOURLY_LIMIT = "50";
+      process.env.AI_PASS_MAX_BRIEFS = "50";
+      providerAsksForTools = true;
+    });
+
+    after(() => {
+      delete process.env.DEMO_AI_HOURLY_LIMIT;
+      delete process.env.AI_PASS_MAX_BRIEFS;
+    });
+
+    it("is one for the demo's sweep, sent whole and without tools", async () => {
+      await sweep();
+
+      for (const bodies of requestsPerThread()) {
+        assert.equal(bodies.length, 1);
+        const request = JSON.parse(bodies[0]);
+        assert.equal("tools" in request, false);
+        assert.ok(Array.isArray(JSON.parse(request.messages[1].content).tasks));
+      }
+
+      assert.equal(await prisma.auditLog.count({ where: { entity: allowanceEntity } }), providerRequests);
+    });
+
+    it("is up to three for a sweep outside the demo", async () => {
+      delete process.env.DEMO_USER_EMAIL;
+
+      try {
+        await sweep();
+      } finally {
+        process.env.DEMO_USER_EMAIL = `demo-${suffix}@cap.test`;
+      }
+
+      assert.deepEqual(requestsPerThread().map((bodies) => bodies.length), [3, 3, 3]);
+    });
+
+    it("is up to three for a demo visitor's Run pass and their own brief", async () => {
+      const { runAiBriefPass } = await import("../src/app/actions");
+      const { POST } = await import("../src/app/api/ai/ops-brief/route");
+      const visitor = await signIn({ id: advisorId, isDemo: true, signedInAt: Date.now() });
+
+      await runAs(visitor, runAiBriefPass);
+      assert.deepEqual(requestsPerThread().map((bodies) => bodies.length), [3, 3, 3]);
+
+      providerBodies = [];
+      const { id: conversationId } = await prisma.conversation.findFirstOrThrow({
+        where: { customerId, messages: { some: { body: "Question 0" } } },
+      });
+      await (await postAs(visitor, POST, { conversationId })).text();
+      assert.deepEqual(requestsPerThread().map((bodies) => bodies.length), [3, 0, 0]);
+    });
   });
 
   it("makes no call at all when the allowance is set to 0", async () => {

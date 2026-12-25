@@ -4,7 +4,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, afterEach, before, beforeEach, describe, it } from "node:test";
 import { PrismaPg } from "@prisma/adapter-pg";
-import { PrismaClient } from "../src/generated/prisma/client";
+import { type CustomerVehicle, PrismaClient, type Task } from "../src/generated/prisma/client";
 import {
   ConversationStatus,
   Department,
@@ -123,7 +123,8 @@ describe("the brief's tool loop", () => {
       messages: [],
       tasks: [
         { title: "Call Jordan", dueDate: new Date("2026-01-01T15:00:00Z"), status: "OPEN", priority: "HIGH" },
-        { title: "Order pads", dueDate: new Date("2026-01-01T15:00:00Z"), status: "DONE", priority: "LOW" },
+        { title: "Order pads", dueDate: new Date("2026-01-01T15:00:00Z"), status: "DONE", priority: "URGENT" },
+        { title: "Send invoice", dueDate: new Date("2099-01-01T15:00:00Z"), status: "OPEN", priority: "LOW" },
       ],
     },
   };
@@ -179,9 +180,9 @@ describe("the brief's tool loop", () => {
     await generateAiOpsBrief(input, { toolbox: toolbox(), maxTurns: 1 });
 
     const [withTools, once] = requests.map((request) => JSON.parse(request.messages[1].content ?? ""));
-    assert.deepEqual(withTools.followUps, { total: 2, open: 1, overdue: 1 });
+    assert.deepEqual(withTools.followUps, { total: 3, open: 2, overdue: 1, highOrUrgent: 1 });
     assert.equal("tasks" in withTools, false);
-    assert.equal(once.tasks.length, 2);
+    assert.equal(once.tasks.length, 3);
     assert.equal("followUps" in once, false);
     assert.equal("tools" in requests[1], false);
     assert.equal("tool_choice" in requests[1], false);
@@ -254,8 +255,10 @@ describe("the brief's tools", { skip: !databaseUrl && "TEST_DATABASE_URL is not 
   const users: Record<"advisor" | "sales" | "manager", string> = { advisor: "", sales: "", manager: "" };
   let customerId = "";
   let conversationId = "";
-  let taskId = "";
+  let task: Task;
+  let vehicle: CustomerVehicle;
   let sameDepartmentId = "";
+  let salesId = "";
   const templateIds: string[] = [];
   const phone = `+1555${suffix}`;
 
@@ -305,11 +308,13 @@ describe("the brief's tools", { skip: !databaseUrl && "TEST_DATABASE_URL is not 
           phone,
           smsConsent: SmsConsentStatus.GRANTED,
           vehicles: {
-            create: { year: 2022, make: "Honda", model: "Rebel 500", relationship: VehicleRelationship.OWNED },
+            create: { year: 2022, make: "Honda", model: "Rebel 500", mileage: 4200, relationship: VehicleRelationship.OWNED },
           },
         },
       })
     ).id;
+
+    vehicle = await prisma.customerVehicle.findFirstOrThrow({ where: { customerId } });
 
     for (const [name, body] of [
       ["ready", "Hi {{customerName}}, your {{unit}} is checked in."],
@@ -338,24 +343,29 @@ describe("the brief's tools", { skip: !databaseUrl && "TEST_DATABASE_URL is not 
           // A pass briefs every open thread in the database, and another suite
           // runs one beside this. It leaves a closed thread alone.
           status: ConversationStatus.CLOSED,
-          messages: { create: { direction: MessageDirection.INBOUND, body } },
+          subject: `About: ${body}`,
+          messages: {
+            create: [
+              { direction: MessageDirection.INBOUND, body },
+              { direction: MessageDirection.INTERNAL, body: `Note: ${body}` },
+            ],
+          },
         },
       });
 
     conversationId = (await thread(Department.SERVICE, users.advisor, "Is my bike ready?")).id;
     sameDepartmentId = (await thread(Department.SERVICE, users.advisor, "The brakes squeal again.")).id;
-    await thread(Department.SALES, users.sales, "Keep my trade-in offer quiet.");
-    taskId = (
-      await prisma.task.create({
-        data: {
-          title: "Call Jordan about pickup",
-          customerId,
-          conversationId,
-          department: Department.SERVICE,
-          dueDate: new Date(Date.now() - 86_400_000),
-        },
-      })
-    ).id;
+    salesId = (await thread(Department.SALES, users.sales, "Keep my trade-in offer quiet.")).id;
+    task = await prisma.task.create({
+      data: {
+        title: "Call Jordan about pickup",
+        customerId,
+        conversationId,
+        department: Department.SERVICE,
+        dueDate: new Date(Date.now() - 86_400_000),
+        priority: Priority.HIGH,
+      },
+    });
   });
 
   after(async () => {
@@ -381,7 +391,7 @@ describe("the brief's tools", { skip: !databaseUrl && "TEST_DATABASE_URL is not 
 
   it("answers one inbox request over several model turns and stores what it looked up", async () => {
     script = [
-      { calls: [{ name: "get_follow_ups" }, { name: "get_customer_history", arguments: "" }] },
+      { calls: [{ name: "get_follow_ups" }, { name: "get_customer_vehicles", arguments: "" }] },
       { calls: [{ name: "get_reply_templates" }] },
       { brief },
     ];
@@ -393,10 +403,9 @@ describe("the brief's tools", { skip: !databaseUrl && "TEST_DATABASE_URL is not 
     assert.equal(requests.length, 3);
 
     const results = requests[2].messages.filter((message) => message.role === "tool");
-    const [followUps, history, templates] = results.map((message) => JSON.parse(message.content ?? ""));
+    const [followUps, vehicles, templates] = results.map((message) => JSON.parse(message.content ?? ""));
     assert.equal(followUps[0].title, "Call Jordan about pickup");
-    assert.equal(history.vehicles[0].model, "Rebel 500");
-    assert.equal(history.otherConversations[0].messages[0].body, "The brakes squeal again.");
+    assert.equal(vehicles[0].model, "Rebel 500");
     const wording = templates.map((template: { body: string }) => template.body);
     assert.ok(wording.includes("Hi Jordan, your 2022 Honda Rebel 500 is checked in."));
     assert.ok(!wording.some((body: string) => body.includes("[")), "no template with a blank in it is offered");
@@ -410,16 +419,42 @@ describe("the brief's tools", { skip: !databaseUrl && "TEST_DATABASE_URL is not 
       trace.toolCalls.map(({ turn, tool, arguments: args, outcome }) => [turn, tool, args, outcome]),
       [
         [1, "get_follow_ups", "{}", "OK"],
-        [1, "get_customer_history", "", "OK"],
+        [1, "get_customer_vehicles", "", "OK"],
         [2, "get_reply_templates", "{}", "OK"],
       ],
     );
-    assert.deepEqual(trace.toolCalls[0].rows, { tasks: [taskId] });
-    assert.deepEqual(trace.toolCalls[1].rows?.conversations, [sameDepartmentId]);
+    // What the model was given, by the rows as they stood then.
+    const tracedVehicle = {
+      id: vehicle.id,
+      mileage: 4200,
+      relationship: "OWNED",
+      updatedAt: vehicle.updatedAt.toISOString(),
+    };
+    assert.equal(trace.toolCalls[0].returned, 1);
+    assert.deepEqual(trace.toolCalls[0].rows, {
+      tasks: [
+        {
+          id: task.id,
+          status: "OPEN",
+          priority: "HIGH",
+          dueDate: task.dueDate.toISOString(),
+          updatedAt: task.updatedAt.toISOString(),
+        },
+      ],
+    });
+    assert.equal(trace.toolCalls[1].returned, 1);
+    assert.deepEqual(trace.toolCalls[1].rows, { vehicles: [tracedVehicle] });
+    assert.equal(trace.toolCalls[2].returned, templates.length);
+    assert.deepEqual(trace.toolCalls[2].rows?.vehicles, [tracedVehicle], "the vehicle the wording was filled from");
+    const template = await prisma.template.findUniqueOrThrow({ where: { id: templateIds[0] } });
+    assert.deepEqual(
+      trace.toolCalls[2].rows?.templates?.find(({ id }) => id === template.id),
+      { id: template.id, updatedAt: template.updatedAt.toISOString() },
+    );
 
-    // The trace names rows; the customer's words and number stay where they are.
+    // The customer's words, name and number stay where they are, and so does the wording.
     const stored = JSON.stringify(trace);
-    for (const text of ["Jordan", "squeal", "Rebel", phone]) {
+    for (const text of ["Jordan", "Rebel", "checked in", "pickup", phone]) {
       assert.ok(!stored.includes(text), `the trace holds "${text}"`);
     }
 
@@ -450,7 +485,7 @@ describe("the brief's tools", { skip: !databaseUrl && "TEST_DATABASE_URL is not 
   });
 
   it("asks again on every call, so a thread handed away part way stops being readable", async () => {
-    script = [{ calls: [{ name: "get_follow_ups" }] }, { calls: [{ name: "get_customer_history" }] }, { brief }];
+    script = [{ calls: [{ name: "get_follow_ups" }] }, { calls: [{ name: "get_customer_vehicles" }] }, { brief }];
     onRequest = async (turn) => {
       if (turn === 2) {
         await prisma.conversation.update({
@@ -475,26 +510,31 @@ describe("the brief's tools", { skip: !databaseUrl && "TEST_DATABASE_URL is not 
     assert.equal((await storedTrace()).toolCalls[0].outcome, "REFUSED");
   });
 
-  for (const asker of ["manager", "the scheduled sweep"]) {
-    it(`keeps another department's thread out of a brief ${asker} asked for, because the advisor reads it`, async () => {
-      script = [{ calls: [{ name: "get_customer_history" }] }, { brief }];
+  for (const asker of ["advisor", "manager", "the scheduled sweep"] as const) {
+    it(`reads nothing from the customer's other threads for a brief ${asker} asked for`, async () => {
+      // A model that repeats everything it was told, so whatever reached it is in the saved brief.
+      const repeated = { ...brief };
+      script = [
+        { calls: [{ name: "get_customer_vehicles" }, { name: "get_follow_ups" }, { name: "get_reply_templates" }] },
+        { brief: repeated },
+      ];
+      onRequest = async (turn) => {
+        if (turn === 2) {
+          const told = requests[1].messages.filter((message) => message.role === "tool");
+          repeated.summary = told.map((message) => message.content).join(" ").slice(0, 600);
+        }
+      };
 
-      assert.equal((await run(asker === "manager" ? users.manager : null)).ok, true);
+      const result = await run(asker === "the scheduled sweep" ? null : users[asker]);
 
-      const sent = JSON.stringify(requests);
-      assert.ok(sent.includes("squeal"));
-      assert.ok(!sent.includes("trade-in offer"));
+      assert.ok(result.ok);
+      assert.match(result.insight.summary, /Rebel 500/);
+      const everything = JSON.stringify([requests, result.insight, await storedTrace()]);
+      for (const other of ["squeal", "trade-in offer", sameDepartmentId, salesId]) {
+        assert.ok(!everything.includes(other), `"${other}" came from another thread`);
+      }
     });
   }
-
-  it("reads only what an assignee from another department may open", async () => {
-    script = [{ calls: [{ name: "get_customer_history" }] }, { brief }];
-    // A sales person holding a service thread cannot open the other service one.
-    await prisma.conversation.update({ where: { id: conversationId }, data: { assignedUserId: users.sales } });
-
-    assert.equal((await run(users.advisor)).ok, true);
-    assert.deepEqual((await storedTrace()).toolCalls[0].rows?.conversations, []);
-  });
 
   for (const [label, calls, outcome] of [
     ["an unknown tool", [{ name: "delete_customer" }], "UNKNOWN_TOOL"],

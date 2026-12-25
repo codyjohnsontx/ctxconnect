@@ -1,9 +1,8 @@
 import type OpenAI from "openai";
 import { Department, type Prisma, TaskStatus } from "@/generated/prisma/client";
-import { followUpForModel, minute, redactProviderSecrets, truncateForAi } from "@/lib/ai/ops-brief";
-import { canAccessConversation, scopedConversationWhere } from "@/lib/conversation-access";
+import { followUpForModel, redactProviderSecrets } from "@/lib/ai/ops-brief";
+import { canAccessConversation } from "@/lib/conversation-access";
 import { isUnnamedCustomer } from "@/lib/customer-identity";
-import type { AppUser } from "@/lib/data";
 import { prisma } from "@/lib/prisma";
 import { fillTemplate } from "@/lib/templates";
 
@@ -27,9 +26,6 @@ export const MAX_BRIEF_TOOL_CALLS = 6;
 const TASK_LOOKBACK_DAYS = 30;
 const MAX_TASKS = 12;
 const MAX_VEHICLES = 5;
-const MAX_OTHER_CONVERSATIONS = 3;
-const MAX_MESSAGES_EACH = 3;
-const MAX_OTHER_MESSAGE_CHARS = 280;
 const MAX_TEMPLATES = 8;
 
 export type BriefToolOutcome =
@@ -43,9 +39,19 @@ export type BriefToolOutcome =
   | "UNFINISHED";
 
 /**
- * One tool call as it is stored. `rows` names what came back by id rather than
- * copying it: the rows are still in the database, and a copy here would be a
- * second place holding customer text.
+ * A row a tool read, as the trace keeps it: its id, and the short facts about it
+ * that can change later. `updatedAt` shows whether the row has changed since.
+ */
+type TracedRows = {
+  tasks?: Array<{ id: string; status: string; priority: string; dueDate: string; updatedAt: string }>;
+  vehicles?: Array<{ id: string; mileage: number | null; relationship: string; updatedAt: string }>;
+  templates?: Array<{ id: string; updatedAt: string }>;
+};
+
+/**
+ * One tool call as it is stored. `returned` counts what the model was given, and
+ * `rows` are the rows it came from. Titles, names and wording are left out on
+ * purpose: a copy here would be a second place holding customer text.
  */
 export type BriefToolTraceEntry = {
   turn: number;
@@ -53,7 +59,8 @@ export type BriefToolTraceEntry = {
   /** As the model sent them, cut short: valid ones are always empty. */
   arguments: string;
   outcome: BriefToolOutcome;
-  rows?: Record<string, string[]>;
+  returned?: number;
+  rows?: TracedRows;
   error?: string;
   ms: number;
 };
@@ -86,12 +93,12 @@ export function briefTasksQuery() {
     },
     orderBy: { dueDate: "asc" },
     take: MAX_TASKS,
-    select: { id: true, title: true, dueDate: true, status: true, priority: true },
+    select: { id: true, title: true, dueDate: true, status: true, priority: true, updatedAt: true },
   } satisfies Prisma.TaskFindManyArgs;
 }
 
 /**
- * The staff member and the conversation as they stand now, or a refusal.
+ * The conversation as it stands now, if the staff member may still open it, or a refusal.
  * `staffUserId` is null for the scheduled sweep, which no staff member asked
  * for and which briefs every thread.
  */
@@ -110,7 +117,7 @@ async function authorise(conversationId: string, staffUserId: string | null) {
         customerId: true,
         department: true,
         assignedUserId: true,
-        assignedUser: { select: { id: true, name: true, role: true, department: true } },
+        assignedUser: { select: { name: true } },
         customer: { select: { name: true, phone: true } },
       },
     }),
@@ -124,43 +131,33 @@ async function authorise(conversationId: string, staffUserId: string | null) {
     throw new BriefToolError("REFUSED", "Conversation access denied.");
   }
 
-  return { staff, conversation };
+  return conversation;
 }
 
-type Authorised = Awaited<ReturnType<typeof authorise>> & { dealershipName: string | null };
-type ToolAnswer = { rows: Record<string, string[]>; content: unknown };
-
-const ids = (rows: Array<{ id: string }>) => rows.map((row) => row.id);
-
-/**
- * Which of the customer's other conversations may be read into this brief.
- *
- * A brief is saved on the thread and shown to everyone who can open it, not
- * only to whoever asked. So this is held to what all of those readers may open:
- * the thread's own department, narrowed to the staff member who asked and to
- * the assignee, either of whom may be from another department. Without that, a
- * manager's request would put the sales lane's words in front of an advisor.
- */
-function otherConversationsWhere({ conversation, staff }: Authorised): Prisma.ConversationWhereInput {
-  const readers: AppUser[] = [staff, conversation.assignedUser].filter((reader) => reader !== null);
-
-  return {
-    customerId: conversation.customerId,
-    id: { not: conversation.id },
-    department: conversation.department,
-    AND: readers.map(scopedConversationWhere),
-  };
-}
+type ToolScope = { conversation: Awaited<ReturnType<typeof authorise>>; dealershipName: string | null };
+type ToolAnswer = { rows: TracedRows; content: unknown[] };
 
 const vehiclesQuery = (customerId: string) =>
   ({
     where: { customerId },
     orderBy: { createdAt: "asc" },
     take: MAX_VEHICLES,
-    select: { id: true, year: true, make: true, model: true, mileage: true, relationship: true },
+    select: { id: true, year: true, make: true, model: true, mileage: true, relationship: true, updatedAt: true },
   }) satisfies Prisma.CustomerVehicleFindManyArgs;
 
-const TOOLS: Record<string, { description: string; read: (authorised: Authorised) => Promise<ToolAnswer> }> = {
+const tracedVehicle = ({
+  id,
+  mileage,
+  relationship,
+  updatedAt,
+}: Prisma.CustomerVehicleGetPayload<ReturnType<typeof vehiclesQuery>>) => ({
+  id,
+  mileage,
+  relationship,
+  updatedAt: updatedAt.toISOString(),
+});
+
+const TOOLS: Record<string, { description: string; read: (scope: ToolScope) => Promise<ToolAnswer> }> = {
   get_follow_ups: {
     description: "The follow-ups on this conversation: title, due time, status and priority of each.",
     async read({ conversation }) {
@@ -170,54 +167,35 @@ const TOOLS: Record<string, { description: string; read: (authorised: Authorised
         where: { AND: [{ conversationId: conversation.id }, query.where] },
       });
 
-      return { rows: { tasks: ids(tasks) }, content: tasks.map(followUpForModel) };
+      return {
+        rows: {
+          tasks: tasks.map(({ id, status, priority, dueDate, updatedAt }) => ({
+            id,
+            status,
+            priority,
+            dueDate: dueDate.toISOString(),
+            updatedAt: updatedAt.toISOString(),
+          })),
+        },
+        content: tasks.map(followUpForModel),
+      };
     },
   },
 
-  get_customer_history: {
-    description:
-      "This customer's vehicles, and the latest messages from their other conversations with the same department.",
-    async read(authorised) {
-      const [vehicles, conversations] = await Promise.all([
-        prisma.customerVehicle.findMany(vehiclesQuery(authorised.conversation.customerId)),
-        prisma.conversation.findMany({
-          where: otherConversationsWhere(authorised),
-          orderBy: { lastMessageAt: "desc" },
-          take: MAX_OTHER_CONVERSATIONS,
-          select: {
-            id: true,
-            subject: true,
-            status: true,
-            messages: {
-              where: { systemGenerated: false },
-              orderBy: { createdAt: "desc" },
-              take: MAX_MESSAGES_EACH,
-              select: { direction: true, body: true, createdAt: true },
-            },
-          },
-        }),
-      ]);
+  get_customer_vehicles: {
+    description: "This customer's vehicles: year, make, model, mileage, and how each relates to them (owned, trade-in, interested in, in for service).",
+    async read({ conversation }) {
+      const vehicles = await prisma.customerVehicle.findMany(vehiclesQuery(conversation.customerId));
 
       return {
-        rows: { vehicles: ids(vehicles), conversations: ids(conversations) },
-        content: {
-          vehicles: vehicles.map(({ year, make, model, mileage, relationship }) => ({
-            year,
-            make,
-            model,
-            mileage,
-            relationship,
-          })),
-          otherConversations: conversations.map(({ subject, status, messages }) => ({
-            subject: truncateForAi(subject, 240),
-            status,
-            messages: messages.reverse().map((message) => ({
-              at: minute(message.createdAt),
-              direction: message.direction,
-              body: truncateForAi(message.body, MAX_OTHER_MESSAGE_CHARS),
-            })),
-          })),
-        },
+        rows: { vehicles: vehicles.map(tracedVehicle) },
+        content: vehicles.map(({ year, make, model, mileage, relationship }) => ({
+          year,
+          make,
+          model,
+          mileage,
+          relationship,
+        })),
       };
     },
   },
@@ -230,7 +208,7 @@ const TOOLS: Record<string, { description: string; read: (authorised: Authorised
         prisma.template.findMany({
           where: { active: true, department: { in: [conversation.department, Department.GENERAL] } },
           orderBy: { name: "asc" },
-          select: { id: true, name: true, body: true },
+          select: { id: true, name: true, body: true, updatedAt: true },
         }),
         prisma.customerVehicle.findMany({ ...vehiclesQuery(conversation.customerId), take: 1 }),
       ]);
@@ -245,12 +223,15 @@ const TOOLS: Record<string, { description: string; read: (authorised: Authorised
       // Send on the blanks a template inserts itself, not on one that reaches
       // the box inside a brief's reply, so the blank could be texted.
       const ready = templates
-        .map(({ id, name, body }) => ({ id, name, filled: fillTemplate(body, context) }))
+        .map(({ id, name, body, updatedAt }) => ({ id, name, updatedAt, filled: fillTemplate(body, context) }))
         .filter(({ filled }) => filled.blanks.length === 0)
         .slice(0, MAX_TEMPLATES);
 
       return {
-        rows: { templates: ids(ready) },
+        rows: {
+          templates: ready.map(({ id, updatedAt }) => ({ id, updatedAt: updatedAt.toISOString() })),
+          vehicles: vehicles.map(tracedVehicle),
+        },
         content: ready.map(({ name, filled }) => ({ name, body: filled.body })),
       };
     },
@@ -317,10 +298,11 @@ export function briefToolbox({
 
         refuseArguments(rawArguments);
 
-        const authorised = await authorise(conversationId, staffUserId);
-        const { rows, content } = await TOOLS[name].read({ ...authorised, dealershipName });
+        const conversation = await authorise(conversationId, staffUserId);
+        const { rows, content } = await TOOLS[name].read({ conversation, dealershipName });
 
         entry.outcome = "OK";
+        entry.returned = content.length;
         entry.rows = rows;
 
         return JSON.stringify(content);

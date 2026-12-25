@@ -44,10 +44,13 @@ export async function GET(request: Request) {
 
   try {
     // On the demo's deployment the sweep spends the same daily allowance as
-    // everyone else, so the demo never makes more calls in a day than the cap.
+    // everyone else, so the demo never makes more calls in a day than the cap,
+    // and makes one call a brief so that visitors have the rest.
     const result = await runAmbientBriefPass({
       scope: scheduledSweepScope,
-      allowance: demoAiDailyCapApplies() ? demoCallAllowance({ source: "sweep", userId: null }) : undefined,
+      ...(demoAiDailyCapApplies()
+        ? { allowance: demoCallAllowance({ source: "sweep", userId: null }), maxTurns: 1 }
+        : {}),
     });
     return NextResponse.json({ ...result, ranAt: new Date().toISOString() });
   } catch (error) {

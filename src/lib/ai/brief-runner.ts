@@ -207,12 +207,15 @@ export async function generateAndSaveBrief({
   source,
   onDraft,
   allowance,
+  maxTurns = MAX_BRIEF_TURNS,
 }: {
   conversationId: string;
   userId: string | null;
   source: BriefSource;
   onDraft?: (draft: BriefDraft) => void;
   allowance?: CallAllowance;
+  /** Most model calls this brief may make. One sends everything at once, with no tools. */
+  maxTurns?: number;
 }): Promise<BriefRunResult> {
   const conversation = await loadConversationBriefContext(conversationId);
 
@@ -254,7 +257,7 @@ export async function generateAndSaveBrief({
   const toolbox = briefToolbox({ conversationId: conversation.id, staffUserId: userId, dealershipName });
   // A demo with one call left spends it on the single request that carries
   // everything, not on a first turn it could not follow up.
-  const maxTurns = allowance ? Math.min(MAX_BRIEF_TURNS, await allowance.remaining()) : MAX_BRIEF_TURNS;
+  const turnsAllowed = allowance ? Math.min(maxTurns, await allowance.remaining()) : maxTurns;
   let turns = 0;
 
   const trace = (outcome: { aiInsightId?: string; error?: string }) =>
@@ -274,7 +277,7 @@ export async function generateAndSaveBrief({
     brief = await generateAiOpsBrief(briefInputFrom(conversation, dealershipName), {
       onDraft,
       toolbox,
-      maxTurns,
+      maxTurns: turnsAllowed,
       beforeTurn: async (turn) => {
         await allowance?.file(conversation.id);
         turns = turn;

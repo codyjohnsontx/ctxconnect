@@ -121,6 +121,7 @@ export async function runAmbientBriefPass({
   maxBriefs,
   scope,
   allowance,
+  maxTurns,
 }: {
   userId?: string | null;
   maxBriefs?: number;
@@ -131,6 +132,8 @@ export async function runAmbientBriefPass({
    * rather than counted once, because a brief may take several calls.
    */
   allowance?: CallAllowance;
+  /** Most model calls each brief may make; see generateAndSaveBrief. */
+  maxTurns?: number;
 } = {}): Promise<AmbientPassResult> {
   // Started before the candidate scan, not after it: that scan is unbounded and
   // spends the same invocation the briefs do.
@@ -174,6 +177,7 @@ export async function runAmbientBriefPass({
       userId,
       source: "ambient_pass",
       allowance,
+      maxTurns,
     }).catch((error) => {
       console.error("Ambient brief pass failed on a conversation.", {
         conversationId: conversation.id,
