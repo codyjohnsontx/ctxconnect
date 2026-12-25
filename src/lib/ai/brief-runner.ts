@@ -2,26 +2,25 @@ import {
   type ConversationAiInsight,
   type Prisma,
   ProductEventType,
-  TaskStatus,
 } from "@/generated/prisma/client";
 import type { BriefDraft } from "@/lib/ai/brief-draft";
+import { briefTasksQuery, briefToolbox } from "@/lib/ai/brief-tools";
 import {
   type AiOpsBriefInput,
   generateAiOpsBrief,
   getAiOpsBriefModel,
   isAiOpsBriefConfigured,
+  MAX_BRIEF_TURNS,
   redactProviderSecrets,
+  truncateForAi,
 } from "@/lib/ai/ops-brief";
 import { prisma } from "@/lib/prisma";
 
 const AI_CONTEXT_MESSAGE_DAYS = 90;
-const AI_CONTEXT_TASK_LOOKBACK_DAYS = 30;
 const MAX_AI_MESSAGES = 30;
-const MAX_AI_TASKS = 12;
 const MAX_SUBJECT_CHARS = 240;
 const MAX_CUSTOMER_NOTES_CHARS = 800;
 const MAX_MESSAGE_BODY_CHARS = 1400;
-const MAX_TASK_TITLE_CHARS = 180;
 
 /** Where a brief request came from. Recorded on every AI ProductEvent. */
 export type BriefSource = "inbox" | "ambient_pass" | "seed";
@@ -32,20 +31,19 @@ export type BriefFailureReason =
   | "provider_failure"
   | "persist_failure";
 
+/** A limit on provider calls, for a caller that has one: the demo's daily allowance. */
+export type CallAllowance = {
+  remaining: () => Promise<number>;
+  /** Files one call. Runs before the call, so one that fails still counts. */
+  file: (conversationId: string) => Promise<void>;
+};
+
 export type BriefRunResult =
   | { ok: true; insight: ConversationAiInsight }
   | { ok: false; reason: BriefFailureReason; message: string };
 
 function daysAgo(days: number) {
   return new Date(Date.now() - days * 24 * 60 * 60 * 1000);
-}
-
-function truncateForAi(value: string | null, maxLength: number) {
-  if (!value) {
-    return value;
-  }
-
-  return value.length > maxLength ? `${value.slice(0, maxLength - 1)}…` : value;
 }
 
 /**
@@ -62,6 +60,24 @@ async function recordEvent(data: Prisma.ProductEventUncheckedCreateInput) {
   } catch (error) {
     console.error("Failed to record an AI ProductEvent.", {
       type: data.type,
+      conversationId: data.conversationId,
+      error: error instanceof Error ? error.message : error,
+    });
+  }
+}
+
+/**
+ * Stores what one brief request looked up on the way: see BriefToolTraceEntry.
+ *
+ * Its own write, after the brief's: a brief already paid for is not lost over
+ * its trace, and on a database that does not have the table yet the brief is
+ * saved all the same.
+ */
+async function saveTrace(data: Prisma.AiBriefTraceUncheckedCreateInput) {
+  try {
+    await prisma.aiBriefTrace.create({ data });
+  } catch (error) {
+    console.error("Failed to save an AI brief's tool trace.", {
       conversationId: data.conversationId,
       error: error instanceof Error ? error.message : error,
     });
@@ -126,22 +142,9 @@ export async function loadConversationBriefContext(conversationId: string) {
           },
         },
       },
-      tasks: {
-        where: {
-          OR: [
-            { dueDate: { gte: daysAgo(AI_CONTEXT_TASK_LOOKBACK_DAYS) } },
-            { status: { in: [TaskStatus.OPEN, TaskStatus.IN_PROGRESS] } },
-          ],
-        },
-        orderBy: { dueDate: "asc" },
-        take: MAX_AI_TASKS,
-        select: {
-          title: true,
-          dueDate: true,
-          status: true,
-          priority: true,
-        },
-      },
+      // Counted for a model that has tools, which reads them with
+      // get_follow_ups, and sent whole when there is only one call to spend.
+      tasks: briefTasksQuery(),
     },
   });
 }
@@ -176,7 +179,7 @@ export function briefInputFrom(
         senderName: truncateForAi(message.sender?.name ?? null, 120),
       })),
       tasks: conversation.tasks.map((task) => ({
-        title: truncateForAi(task.title, MAX_TASK_TITLE_CHARS) ?? "",
+        title: task.title,
         dueDate: task.dueDate,
         status: task.status,
         priority: task.priority,
@@ -194,17 +197,25 @@ export function briefInputFrom(
  *
  * `onDraft` hears the brief as it is written, for a caller that shows it
  * coming in; what is saved and returned is only ever the finished brief.
+ *
+ * `userId` is also whose access the brief's tools are held to. Null is the
+ * scheduled sweep, so a caller acting for a person must always pass theirs.
  */
 export async function generateAndSaveBrief({
   conversationId,
   userId,
   source,
   onDraft,
+  allowance,
+  maxTurns = MAX_BRIEF_TURNS,
 }: {
   conversationId: string;
   userId: string | null;
   source: BriefSource;
   onDraft?: (draft: BriefDraft) => void;
+  allowance?: CallAllowance;
+  /** Most model calls this brief may make. One sends everything at once, with no tools. */
+  maxTurns?: number;
 }): Promise<BriefRunResult> {
   const conversation = await loadConversationBriefContext(conversationId);
 
@@ -241,15 +252,37 @@ export async function generateAndSaveBrief({
     where: { id: "default" },
     select: { dealershipName: true },
   });
+  const dealershipName = dealershipSettings?.dealershipName ?? null;
   const model = getAiOpsBriefModel();
+  const toolbox = briefToolbox({ conversationId: conversation.id, staffUserId: userId, dealershipName });
+  // A demo with one call left spends it on the single request that carries
+  // everything, not on a first turn it could not follow up.
+  const turnsAllowed = allowance ? Math.min(maxTurns, await allowance.remaining()) : maxTurns;
+  let turns = 0;
+
+  const trace = (outcome: { aiInsightId?: string; error?: string }) =>
+    saveTrace({
+      conversationId: conversation.id,
+      requestedByUserId: userId,
+      source,
+      model,
+      turns,
+      toolCalls: toolbox.trace,
+      ...outcome,
+    });
 
   let brief;
 
   try {
-    brief = await generateAiOpsBrief(
-      briefInputFrom(conversation, dealershipSettings?.dealershipName ?? null),
-      { onDraft },
-    );
+    brief = await generateAiOpsBrief(briefInputFrom(conversation, dealershipName), {
+      onDraft,
+      toolbox,
+      maxTurns: turnsAllowed,
+      beforeTurn: async (turn) => {
+        await allowance?.file(conversation.id);
+        turns = turn;
+      },
+    });
   } catch (error) {
     const errorMessage = redactProviderSecrets(
       error instanceof Error ? error.message : "AI provider failed.",
@@ -274,6 +307,7 @@ export async function generateAndSaveBrief({
       model,
       error: errorMessage,
     });
+    await trace({ error: errorMessage });
 
     return {
       ok: false,
@@ -346,6 +380,7 @@ export async function generateAndSaveBrief({
       .catch((eventError) => {
         console.error("Failed to record AI ops brief persistence failure.", eventError);
       });
+    await trace({ error: "The brief could not be saved." });
 
     return {
       ok: false,
@@ -353,6 +388,8 @@ export async function generateAndSaveBrief({
       message: "AI brief generated but could not be saved.",
     };
   }
+
+  await trace({ aiInsightId: insight.id });
 
   return { ok: true, insight };
 }

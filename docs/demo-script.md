@@ -63,7 +63,7 @@ a rating for it.
 
 Nina Caldwell, second in the queue, has no AI line either, on purpose: her thread
 reaches every `View demo` visit unbriefed. If the room wants to see a brief being
-written, open her thread and press `Generate brief`. It is a real model call; if the
+written, open her thread and press `Generate brief`. It asks the real model; if the
 demo's caps are spent, or the AI provider fails, her saved brief shows instead and says so.
 
 Then read the top row out loud, because it does the work for you:
@@ -138,7 +138,7 @@ and never invents a brief.
 **"What happens at 500 conversations a day?"**
 Honestly: the pass is bounded per run and the inbox has no pagination yet. It is built
 for a single store's service lane. Scaling it is a cost conversation before it is an
-engineering one, because every brief is a paid call.
+engineering one, because every brief is at least one paid call.
 
 **"Does it integrate with the DMS?"**
 No. Repair order numbers are typed. That is the first integration worth building, and

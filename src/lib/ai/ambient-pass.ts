@@ -1,11 +1,12 @@
 import { ConversationStatus, MessageDirection, type Prisma } from "@/generated/prisma/client";
-import { generateAndSaveBrief } from "@/lib/ai/brief-runner";
+import { type CallAllowance, generateAndSaveBrief } from "@/lib/ai/brief-runner";
 import { isAiOpsBriefConfigured, startBriefBudget } from "@/lib/ai/ops-brief";
 import { prisma } from "@/lib/prisma";
 
 /**
- * Ceiling on how many conversations one pass will brief. Every brief is a paid
- * model call, so the pass is bounded rather than unbounded-by-eligibility.
+ * Ceiling on how many conversations one pass will brief. Every brief is up to
+ * MAX_BRIEF_TURNS paid model calls, so the pass is bounded rather than
+ * unbounded-by-eligibility.
  *
  * This bounds cost, not time. startBriefBudget is what keeps the pass inside its
  * invocation, so raising this cannot overrun the budget.
@@ -120,17 +121,20 @@ export async function runAmbientBriefPass({
   userId = null,
   maxBriefs,
   scope,
-  beforeBrief,
+  allowance,
+  maxTurns,
 }: {
   userId?: string | null;
   maxBriefs?: number;
   /** Restricts the pass to conversations the caller can see. The cron passes none. */
   scope?: Prisma.ConversationWhereInput;
   /**
-   * Runs before each conversation is briefed; the demo files the call against
-   * its daily allowance here. A throw leaves that conversation unbriefed.
+   * Stops the pass once no provider call is left. Asked before each brief
+   * rather than counted once, because a brief may take several calls.
    */
-  beforeBrief?: (conversationId: string) => Promise<void>;
+  allowance?: CallAllowance;
+  /** Most model calls each brief may make; see generateAndSaveBrief. */
+  maxTurns?: number;
 } = {}): Promise<AmbientPassResult> {
   // Started before the candidate scan, not after it: that scan is unbounded and
   // spends the same invocation the briefs do.
@@ -159,20 +163,23 @@ export async function runAmbientBriefPass({
       break;
     }
 
+    // An allowance that cannot be read is left to the brief, which fails alone.
+    if (allowance && (await allowance.remaining().catch(() => 1)) <= 0) {
+      break;
+    }
+
     reached += 1;
 
     // One conversation is allowed to fail for any reason, including one the
     // brief runner does not model, without costing every conversation behind it
     // in the sweep its brief. A throw counts as failed, like a provider failure.
-    const result = await (async () => {
-      await beforeBrief?.(conversation.id);
-
-      return generateAndSaveBrief({
-        conversationId: conversation.id,
-        userId,
-        source: "ambient_pass",
-      });
-    })().catch((error) => {
+    const result = await generateAndSaveBrief({
+      conversationId: conversation.id,
+      userId,
+      source: "ambient_pass",
+      allowance,
+      maxTurns,
+    }).catch((error) => {
       console.error("Ambient brief pass failed on a conversation.", {
         conversationId: conversation.id,
         error: error instanceof Error ? error.message : error,

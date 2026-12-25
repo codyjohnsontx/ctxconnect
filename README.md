@@ -149,7 +149,7 @@ Demo and cron env:
 
 - `DEMO_USER_EMAIL` names the demo account, see `Demo Mode`
 - `DEMO_AI_HOURLY_LIMIT` caps how many new briefs the demo account can generate per rolling hour, defaults to `5`. Briefs already written are stored and shown without counting against it. An explicit `0` is honoured and turns live demo AI off; blank, unset, or unparseable falls back to the default rather than to zero. It replaced `DEMO_AI_DAILY_LIMIT`, which is no longer read
-- `DEMO_AI_DAILY_CALL_LIMIT` caps how many model calls the demo's deployment makes in one day, defaults to `20`, the daily request quota of Gemini 3.6 Flash's free tier for one Google project. The day is a calendar day in Pacific time, ending at midnight `America/Los_Angeles`, because that is when Google resets the quota; a rolling 24 hours would keep refusing briefs for hours after the provider had handed the quota back. It counts every call the deployment makes while `DEMO_USER_EMAIL` is set: the demo account's `Generate new brief` and `Run pass`, the scheduled sweep, and the reseed's regeneration of its briefs, each filed in the audit log before it is made, so a call that fails still counts. The demo deployment runs with `SEED_AI_BRIEFS=false`, so the nightly reseed keeps its written briefs, and spends none of the allowance; the scheduled sweep half an hour later briefs the seeded threads that have no written brief, so it spends a few calls and visitors get the rest. While `DEMO_USER_EMAIL` is set a brief is never retried after a failed or timed-out request, so one brief is one call to the provider. Other signed-in accounts are neither counted nor capped. Once it is spent the demo keeps showing the briefs already written and says plainly that new ones resume after midnight Pacific. Same parsing as the hourly limit. A new name rather than the retired `DEMO_AI_DAILY_LIMIT`, which counted only a visitor's successful briefs over a rolling 24 hours: a value left behind for that one in a deployment would otherwise silently become this cap
+- `DEMO_AI_DAILY_CALL_LIMIT` caps how many model calls the demo's deployment makes in one day, defaults to `20`, the daily request quota of Gemini 3.6 Flash's free tier for one Google project. The day is a calendar day in Pacific time, ending at midnight `America/Los_Angeles`, because that is when Google resets the quota; a rolling 24 hours would keep refusing briefs for hours after the provider had handed the quota back. It counts every call the deployment makes while `DEMO_USER_EMAIL` is set: the demo account's `Generate new brief` and `Run pass`, the scheduled sweep, and the reseed's regeneration of its briefs, each filed in the audit log before it is made, so a call that fails still counts. The demo deployment runs with `SEED_AI_BRIEFS=false`, so the nightly reseed keeps its written briefs, and spends none of the allowance; the scheduled sweep half an hour later writes each brief in one call, so it spends at most one call for each seeded thread without a written brief and visitors get the rest. A visitor's brief, from `Generate new brief` or `Run pass`, is one to three calls (see [How a brief is written](#how-a-brief-is-written)) and each is counted; with one call left a brief is written in that one. While `DEMO_USER_EMAIL` is set a failed or timed-out request is never retried, so one counted call is one request to the provider. Other signed-in accounts are neither counted nor capped. Once it is spent the demo keeps showing the briefs already written and says plainly that new ones resume after midnight Pacific. Same parsing as the hourly limit. A new name rather than the retired `DEMO_AI_DAILY_LIMIT`, which counted only a visitor's successful briefs over a rolling 24 hours: a value left behind for that one in a deployment would otherwise silently become this cap
 - `CRON_SECRET` authorizes the scheduled `GET /api/demo/reseed` and `GET /api/ai/sweep` routes
 - `SEED_PASSWORD` is required before demo data can be seeded in production
 - `NEXT_PUBLIC_TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` gate the `View demo` button; without the secret, verification is skipped outside production and refused in production
@@ -239,18 +239,19 @@ Entry points:
 - `Run pass` in the inbox header, which runs the same pass scoped to the
   conversations the signed-in user can see, and reports what it did.
 
-Each brief is a model call, paid unless the provider's free tier covers it.
+Each brief is one to three model calls, paid unless the provider's free tier covers
+them. On the demo's deployment the scheduled sweep makes exactly one for each brief.
 `AI_PASS_MAX_BRIEFS` bounds a single run, and the shared demo account is additionally
 bounded by `DEMO_AI_HOURLY_LIMIT` and `DEMO_AI_DAILY_CALL_LIMIT`.
 
 `Run pass` is a Server Action, so it runs inside the serverless invocation that
 rendered the page it was clicked on, and its time budget has to cover the same
 sequential model calls the cron route makes. `AI_PASS_MAX_BRIEFS` alone does not fit
-inside that budget: twelve calls against a thirty second provider timeout is 360
+inside that budget: twelve briefs against a thirty second limit on each is 360
 seconds against a 300 second invocation, so a degraded provider used to have the
 invocation killed mid-pass and the briefs already written reported as nothing having
 happened. Every loop that calls the model one conversation at a time therefore asks
-`startBriefBudget` in `src/lib/ai/ops-brief.ts` before each call and reports what it
+`startBriefBudget` in `src/lib/ai/ops-brief.ts` before each brief and reports what it
 managed once the answer is no. The clock starts where the invocation starts and is
 passed down, so whatever ran before the first brief draws down the same budget.
 There are two loops: the ambient pass, behind `/api/ai/sweep`, `/inbox` and
@@ -259,7 +260,7 @@ seed's regeneration of its own written briefs, behind `/api/demo/reseed`, where 
 destructive recreate spends the budget first and the rest stay on their pre-written
 fallback. `pnpm prisma:seed` passes no budget and regenerates all of them,
 because a terminal has no invocation to fit inside. The deadline is derived from the
-invocation budget and the provider timeout rather than typed, so raising
+invocation budget and the limit on one brief rather than typed, so raising
 `AI_PASS_MAX_BRIEFS` or adding seeded conversations cannot reopen the overrun.
 
 Still hand-maintained: `INVOCATION_BUDGET_MS` in that file has to match `maxDuration`
@@ -269,10 +270,10 @@ Known limit: `DEMO_AI_HOURLY_LIMIT` is read and then spent, with no reservation 
 between, so two people who click `Run pass` on the shared demo account at the same
 moment both see the full remaining quota and both run a full pass. Before the ambient
 pass existed the same race could overspend by one brief; a pass can now overspend by
-up to `AI_PASS_MAX_BRIEFS` briefs, which at the default of 12 is roughly a quarter of
-a dollar. It is accepted rather than fixed: the alternative is capping the pass below
-what it needs to read every conversation. Not mitigated, and it needs simultaneous
-clicks to happen at all. `DEMO_AI_DAILY_CALL_LIMIT` has the same gap; past it, the
+up to `AI_PASS_MAX_BRIEFS` briefs. At the default of 12 that was roughly a quarter of a
+dollar when a brief was one call, and is up to about three times that now. It is
+accepted rather than fixed: the alternative is capping the pass below what it needs to
+read every conversation. Not mitigated, and it needs simultaneous clicks to happen at all. `DEMO_AI_DAILY_CALL_LIMIT` has the same gap; past it, the
 provider refuses the extra calls and they are recorded as failed.
 
 Known limit: the staleness check runs in application code, so picking candidates means
@@ -283,6 +284,51 @@ dealership volume and would need bounding if conversation volume grew materially
 Without `OPENAI_API_KEY` the pass writes nothing and no brief is ever fabricated. The
 inbox keeps showing the briefs already written and says nothing about the missing key:
 `Run pass` and `Generate new brief` are simply not offered.
+
+### How a brief is written
+
+`generateAiOpsBrief` in `src/lib/ai/ops-brief.ts` runs a loop. The model starts with
+the conversation and its customer, and may ask for more before it writes:
+
+- `get_follow_ups`: the follow-ups on this conversation
+- `get_customer_vehicles`: the customer's vehicles, with mileage and how each relates to them
+- `get_reply_templates`: approved wording for the department, already filled in; a
+  template with a detail Attend does not know is left out
+
+The loop is bounded by `MAX_BRIEF_TURNS` (three model calls, the last with its tools
+switched off), `MAX_BRIEF_TOOL_CALLS` (six) and `AI_BRIEF_TIMEOUT_MS` (thirty seconds
+for the whole brief, tools included). An unknown tool, an argument, a refused or failed
+tool, a model that keeps asking and the deadline all end the way any failed brief does:
+nothing is saved and the panel says so.
+
+The model only names a tool. `src/lib/ai/brief-tools.ts` checks on every call that the
+staff member is active and may open the conversation, by the same rule as the inbox, and
+picks the rows. No tool reads the customer's other conversations: a brief is read by
+everyone who can open its thread, and they may not be able to open the others. The first
+turn counts the follow-ups that are open, overdue, and high or urgent priority, so those
+still count as a risk when the model does not look them up.
+
+Every brief asked for with a key configured leaves one `AiBriefTrace` row, failed ones
+included: the number of model turns, and each tool
+call in order with its arguments, its outcome, how many rows it returned and which. A
+valid call has no arguments; for a refused one only their types are kept, and an
+unknown tool is stored without its name. Beside
+each row's id are the short facts that can change later: a follow-up's status, priority and
+due time, a vehicle's mileage and relationship, and when each row was last updated.
+Titles, names and template wording are left out on purpose. There is no screen for it;
+read it with SQL:
+
+```sql
+SELECT "createdAt", turns, error, jsonb_pretty("toolCalls")
+FROM "AiBriefTrace" WHERE "conversationId" = '<id>' ORDER BY "createdAt" DESC;
+```
+
+The table comes from `prisma/migrations/20261225090000_ai_brief_tool_trace`. Until it is
+applied briefs are written as usual and each logs that its trace could not be saved.
+
+The seed's regeneration of its own briefs, `pnpm brief:bench` and the scheduled sweep on
+the demo's deployment send everything in one request, with no tools. The first two leave
+no trace row.
 
 ## Demo Mode
 
@@ -305,7 +351,7 @@ The second conversation in the demo's queue, Nina Caldwell's, reaches each visit
 without a brief, so they can press `Generate brief` and watch one being written. Her
 saved brief stays in the database and is only held back from the inbox and the Command
 Center, until a cookie says this visit has asked for it (`src/lib/demo-visit.ts`). Each
-visitor's first press is a real model call inside the demo's caps; once a cap is spent
+visitor's first press asks the real model, inside the demo's caps; once a cap is spent
 they get the saved brief instead, with a line saying so. Until they press it, `Run pass`
 leaves her thread out, so the button is still theirs to press.
 

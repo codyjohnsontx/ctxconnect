@@ -206,6 +206,7 @@ model User {
   auditLogs             AuditLog[]
   aiInsights            ConversationAiInsight[]
   productEvents         ProductEvent[]
+  aiBriefTraces         AiBriefTrace[]
 }
 
 model DealershipSettings {
@@ -286,6 +287,7 @@ model Conversation {
   notifications Notification[]
   aiInsights    ConversationAiInsight[]
   productEvents ProductEvent[]
+  aiBriefTraces AiBriefTrace[]
 
   @@index([customerId])
   @@index([assignedUserId])
@@ -493,9 +495,35 @@ model ConversationAiInsight {
   conversation Conversation   @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   requestedBy  User?          @relation(fields: [requestedByUserId], references: [id], onDelete: SetNull)
   events       ProductEvent[]
+  trace        AiBriefTrace?
 
   @@index([conversationId, createdAt])
   @@index([riskLevel, createdAt])
+}
+
+// What one brief request did on the way: how many model turns, and each tool it
+// called in order, with the types of any arguments it sent, how many
+// rows came back, and each row's id and the short facts about it that can
+// change later, never its text.
+// The entries are BriefToolTraceEntry in src/lib/ai/brief-tools.ts. Written for
+// a failed request too, where aiInsightId is null and error says why.
+model AiBriefTrace {
+  id                String   @id @default(cuid())
+  conversationId    String
+  requestedByUserId String?
+  aiInsightId       String?  @unique
+  source            String
+  model             String
+  turns             Int
+  toolCalls         Json
+  error             String?
+  createdAt         DateTime @default(now())
+
+  conversation Conversation           @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  requestedBy  User?                  @relation(fields: [requestedByUserId], references: [id], onDelete: SetNull)
+  aiInsight    ConversationAiInsight? @relation(fields: [aiInsightId], references: [id], onDelete: SetNull)
+
+  @@index([conversationId, createdAt])
 }
 
 model ProductEvent {
