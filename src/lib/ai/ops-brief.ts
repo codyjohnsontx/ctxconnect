@@ -152,7 +152,7 @@ export function followUpForModel(task: AiOpsBriefInput["conversation"]["tasks"][
  * the messages as one.
  *
  * Exported so the latency benchmark (scripts/brief-bench.ts) serialises the
- * very object production sends, whatever format it is testing.
+ * very object a brief without tools sends, whatever format it is testing.
  */
 export function briefContext(input: AiOpsBriefInput, now: Date = new Date()) {
   const { conversation } = input;

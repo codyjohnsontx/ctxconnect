@@ -4,6 +4,9 @@
  * the conversation is sent in. Method and results:
  * content/decisions/2026-12-11-a-brief-streams-and-thinks-less.md.
  *
+ * It times the single request without tools. A brief an advisor asks for may
+ * take more turns, which this does not measure (README, How a brief is written).
+ *
  *   pnpm brief:bench export   read the conversations from the database into the fixture
  *   pnpm brief:bench sizes    measure each variant's input offline, no key needed
  *   pnpm brief:bench run      call the provider: every conversation, every variant
