@@ -10,6 +10,7 @@ import {
   Department,
   MessageDirection,
   Priority,
+  ProductEventType,
   Role,
   SmsConsentStatus,
   VehicleRelationship,
@@ -23,7 +24,7 @@ import { postAs, signIn } from "./signed-in-request";
 // turn, so these run the real client and the real loop with no key or network.
 
 type Call = { id?: string; index?: number; name: string; arguments?: string; extra_content?: unknown };
-type Turn = { calls: Call[] } | { brief: Record<string, unknown> };
+type Turn = { calls: Call[] } | { brief: Record<string, unknown> } | { prose: string };
 type Request = {
   tools?: Array<{ function: { name: string; parameters?: unknown } }>;
   tool_choice?: string;
@@ -75,8 +76,8 @@ before(async () => {
 
     response.writeHead(200, { "content-type": "text/event-stream" });
 
-    if ("brief" in turn) {
-      send({ role: "assistant", content: JSON.stringify(turn.brief) });
+    if (!("calls" in turn)) {
+      send({ role: "assistant", content: "prose" in turn ? turn.prose : JSON.stringify(turn.brief) });
       send({}, "stop");
     } else {
       turn.calls.forEach((call, at) => {
@@ -555,6 +556,23 @@ describe("the brief's tools", { skip: !databaseUrl && "TEST_DATABASE_URL is not 
       assert.equal((await storedTrace()).toolCalls.at(-1)?.outcome, outcome);
     });
   }
+
+  it("ends in no brief on a prose answer, and records none of its words", async () => {
+    script = [{ prose: "Jordan, your bike is ready." }];
+
+    const result = await run(users.advisor);
+
+    assert.ok(!result.ok);
+    assert.equal(result.reason, "provider_failure");
+    assert.equal(await prisma.conversationAiInsight.count({ where: { conversationId } }), 0);
+    const failure = await prisma.productEvent.findFirstOrThrow({
+      where: { conversationId, type: ProductEventType.AI_INSIGHT_FAILED },
+    });
+    const { error } = await storedTrace();
+    assert.ok(error);
+    assert.ok(!error.includes("Jordan"));
+    assert.ok(!JSON.stringify(failure.metadata).includes("Jordan"));
+  });
 
   it("ends in no brief when a tool fails", async () => {
     script = [{ calls: [{ name: "get_follow_ups" }] }, { brief }];

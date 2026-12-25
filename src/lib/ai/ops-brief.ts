@@ -528,7 +528,14 @@ export function parseBriefOutput(
 
   // The model sometimes returns "" where the schema expects null; don't
   // reject an otherwise valid brief over an empty optional field.
-  const raw = JSON.parse(outputText) as Record<string, unknown>;
+  let raw: Record<string, unknown>;
+
+  try {
+    raw = JSON.parse(outputText);
+  } catch {
+    throw new Error("The AI provider returned an AI ops brief that is not valid JSON.");
+  }
+
   for (const field of ["escalationReason", "suggestedReply", "suggestedTaskTitle"]) {
     if (typeof raw[field] === "string" && (raw[field] as string).trim() === "") {
       raw[field] = null;
