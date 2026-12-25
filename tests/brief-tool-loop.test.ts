@@ -577,12 +577,13 @@ describe("the brief's tools", { skip: !databaseUrl && "TEST_DATABASE_URL is not 
     assert.ok(!JSON.stringify(failure.metadata).includes("Jordan"));
   });
 
-  it("stores what a refused call sent by name and type, and none of its text", async () => {
+  it("stores what a refused call sent by type, and none of its text", async () => {
     for (const [call, stored] of [
-      [{ name: "get_follow_ups", arguments: '{"conversationId":"x","Jordan Reyes":1}' }, '{"conversationId":"string","(other)":"number"}'],
+      [{ name: "get_follow_ups", arguments: '{"conversationId":"Jordan","Jordan":1,"Jordan_Reyes":true}' }, "(string, number, boolean)"],
       [{ name: "get_follow_ups", arguments: "Jordan, your bike is ready" }, "(not JSON)"],
       [{ name: "get_follow_ups", arguments: '["Jordan"]' }, "(not an object)"],
-      [{ name: "text Jordan now" }, "{}"],
+      [{ name: "Jordan" }, "{}"],
+      [{ name: "text_Jordan_Reyes" }, "{}"],
     ] as const) {
       requests = [];
       script = [{ calls: [call] }];

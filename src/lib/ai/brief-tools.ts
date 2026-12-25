@@ -56,7 +56,7 @@ type TracedRows = {
 export type BriefToolTraceEntry = {
   turn: number;
   tool: string;
-  /** "{}" for a valid call; what a refused one sent, without its values. See describeArguments. */
+  /** "{}" for a valid call; only the types of what a refused one sent. See describeArguments. */
   arguments: string;
   outcome: BriefToolOutcome;
   returned?: number;
@@ -242,13 +242,10 @@ const TOOLS: Record<string, { description: string; read: (scope: ToolScope) => P
   },
 };
 
-/** Shaped like the name of a tool or an argument, rather than like something somebody said. */
-const IDENTIFIER = /^[a-z][a-z_]{0,63}$/i;
-
 /**
  * A call's arguments as the trace keeps them: "{}" for none, which is the only
  * valid call. The model wrote anything else, and it may have copied a
- * customer's words there, so only the names and types it sent are kept.
+ * customer's words there, names of arguments included, so only the types are kept.
  */
 function describeArguments(rawArguments: string) {
   if (rawArguments.trim() === "") {
@@ -267,11 +264,9 @@ function describeArguments(rawArguments: string) {
     return "(not an object)";
   }
 
-  const types = Object.entries(parsed)
-    .slice(0, 5)
-    .map(([name, value]) => [IDENTIFIER.test(name) ? name : "(other)", typeof value]);
+  const types = Object.values(parsed).map((value) => typeof value);
 
-  return JSON.stringify(Object.fromEntries(types));
+  return types.length === 0 ? "{}" : `(${types.slice(0, 5).join(", ")})`;
 }
 
 /** The tools for one brief, tied to its conversation and to whoever asked for it. */
@@ -298,7 +293,8 @@ export function briefToolbox({
       const started = performance.now();
       const entry: BriefToolTraceEntry = {
         turn,
-        tool: IDENTIFIER.test(name) ? name : "(not a tool name)",
+        // A made-up name is the model's text too, and may be a customer's.
+        tool: Object.hasOwn(TOOLS, name) ? name : "(unknown tool)",
         arguments: describeArguments(rawArguments),
         outcome: "UNFINISHED",
         ms: 0,
