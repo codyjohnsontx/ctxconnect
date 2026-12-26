@@ -314,9 +314,10 @@ owner decisions 1, 1b and 6 above.
   advisor's clock alone.
 - A thread left open past 9pm still shows an open composer; the send is refused and
   the draft stays.
-- "Not a stop request" is not in the consent history (PR 5): it is an audit row
-  and no event of the ledger, so the customer's consent reads the same before
-  and after it. "Record opt-out" is an event and is listed.
+- "Not a stop request" is not in the consent history (PR 5): the answer is an
+  audit row and no event of the ledger. Where it also records the text as the
+  customer texting first, that event is listed. "Record opt-out" is an event and
+  is listed.
 - An event whose text was since deleted keeps its line in the history, with no
   words under it.
 - A refused send is counted when Send is pressed and the gate says no. A message

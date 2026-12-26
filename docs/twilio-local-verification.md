@@ -329,7 +329,7 @@ Twilio keeps its own block list. This makes it disagree with Attend, which is wh
 1. From the phone, text `STOP`. Twilio records the opt-out and its webhook request fails.
 1. Wait two minutes, so Twilio's webhook retries are over, then start the tunnel again. If its URL changed, update the two webhook URLs in the console.
 1. Confirm Attend still reads `Texting allowed` and has no `KEYWORD_STOP` event for that text. If it has one, a retry got through: text `START` and do the steps again with a longer wait.
-1. Between 8am and 9pm on the customer's clock, send them a text from Attend.
+1. Send them a text from Attend. If the last text of theirs that reached Attend is more than 24 hours old, do it between 8am and 9pm on their clock, or quiet hours refuses it first.
 
 Expect:
 
@@ -368,7 +368,7 @@ From the phone, text `can I stop texting and call you instead`. On the customer 
 
 Expect:
 
-- No `ConsentEvent` is created, and `Consent history` is unchanged: this answer is kept in the audit log, not on the card
+- No `ConsentEvent` is created, and `Consent history` is unchanged: this answer is kept in the audit log, not on the card. The one exception is a customer with nothing on their consent record, whose text this was: the answer then records it as them texting first, and that event is listed
 - One `AuditLog` row with action `consent.review.not_a_stop`, whose `entityId` is the text's id and whose user is you
 - The `CONSENT_REVIEW` notification resolves and the header badge returns to `Texting allowed`
 - The message box opens, and a reply sent now is delivered to the phone
@@ -378,23 +378,31 @@ Expect:
 
 Real Twilio number: not yet run.
 
-The store may start a text only from 8am to 9pm on the customer's clock. A reply to a customer text from the last 24 hours goes at any hour.
+The store may start a text only from 8am to 9pm on the customer's clock. Any text within 24 hours of the customer's last text on the thread goes at any hour, however many the store has already sent.
 
-1. Pick a thread where the last message is the store's, or reply to the customer once so that it is.
-1. On the customer card, press `Edit details` and choose a time zone where it is now before 8am or after 9pm. Save.
-1. Send a text.
+So run this one at least a day after the phone last texted the store: until then nothing on that thread is held to the hours.
+
+1. Open the customer's thread in two browser tabs.
+1. In the first tab, press `Edit details` on the customer card and choose a time zone where it is now before 8am or after 9pm. Save.
+
+Expect in the first tab:
+
+- The message box still takes a draft, and Send is off
+- The notice under it reads `It is outside texting hours for this customer`, gives the time texting opens on your clock and on theirs, and says the draft is kept
+
+Then, in the second tab, which still shows Send, do not reload. Type a message and press Send.
 
 Expect:
 
-- The send is refused with `It is outside texting hours for this customer`, and the time texting opens is given on your clock and on theirs
+- The send is refused with `It is outside texting hours for this customer`
 - No outbound `Message` row is created, and what you typed is still in the box
 - One `AuditLog` row with action `sms.send.blocked` and `reason: "QUIET_HOURS"`
 - `/settings` counts it as `Outside texting hours for the customer`
 - Twilio's message log shows no outbound message
 
-Then, without changing the time zone, text the store from the phone and reply from Attend.
+Then, without changing the time zone, text the store from the phone, reload a tab and send two texts from Attend.
 
-Expect the reply to be sent and delivered: it answers a text from the last 24 hours.
+Expect both to be sent and delivered: each is within 24 hours of the customer's last text.
 
 Afterwards set the time zone back to `Same as the store`.
 

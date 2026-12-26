@@ -39,8 +39,9 @@ because it is the first question a technical listener asks.
 Total 90 seconds. Land on each click, then stop talking.
 
 Run it before 9pm. Texts the store starts show as blocked outside 8am to 9pm on the
-customer's clock, so a live demo belongs in the day; in the evening a thread the store
-spoke on last shows the texting-hours notice where you expect an open message box.
+customer's clock, so a live demo belongs in the day. In the evening a thread with no
+customer text in the last 24 hours shows the texting-hours notice, and Send is off
+until morning.
 
 ---
 

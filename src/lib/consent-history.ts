@@ -12,8 +12,9 @@
  * customer, and a text on a thread she cannot open stays there: the event is
  * listed, its words are not.
  *
- * "Not a stop request" is no event of the ledger (see `src/lib/consent-review.ts`),
- * so it is not listed here.
+ * "Not a stop request" is an audit row and no event of the ledger (see
+ * `src/lib/consent-review.ts`), so the answer is not listed here. Where it also
+ * records the text as the customer texting first, that event is.
  *
  * Database-free; `getConsentHistory` in `src/lib/data.ts` does the read.
  */
