@@ -11,7 +11,9 @@
  *
  * Opting a customer out or recording consent is a `ConsentEvent`. "Not a stop
  * request" is not an act of the customer's, so it is an `AuditLog` row naming
- * the text and who read it, and the ledger is left alone.
+ * the text and who read it. The text itself is an act of theirs: once a person
+ * has read it as ordinary, it counts as texting first when nothing else is on
+ * record (`countsAsTextingFirst`).
  */
 import {
   ConsentEventKind,
@@ -45,7 +47,7 @@ import {
 import { canAccessConversation } from "@/lib/conversation-access";
 import type { AppUser } from "@/lib/data";
 import { REVIEW_ESCALATES_AFTER_MS, quotedCustomerText, reviewSubjectPriority } from "@/lib/notification-facts";
-import { logAlertNotSaved, notifyAssigneeTx, notifyManagersTx } from "@/lib/notifications";
+import { logAlertNotSaved, managerWhere, notifyAssigneeTx, notifyManagersTx } from "@/lib/notifications";
 import { prisma } from "@/lib/prisma";
 
 /** The `AuditLog` action that marks one text, named by `entityId`, as not a stop request. */
@@ -100,6 +102,15 @@ export async function readConsentRecord(
   });
 
   return { consent, open: openStopReview(events, asked, new Set(dismissed.map((row) => row.entityId))) };
+}
+
+/**
+ * Whether "Not a stop request" on the open question makes that text the
+ * customer texting first: nothing is on their consent record, and no other text
+ * of theirs is still waiting for an answer.
+ */
+function countsAsTextingFirst({ consent, open }: Awaited<ReturnType<typeof readConsentRecord>>) {
+  return consent.event === null && open.length === 1;
 }
 
 /**
@@ -177,11 +188,16 @@ export async function syncConsentReviewAlert(customerId: string) {
         status: { not: NotificationStatus.RESOLVED },
         conversation: { customerId },
       };
-      // About an older text, or held by somebody the thread has since left.
+      // About an older text, filed under a department the thread has since
+      // left, or held by somebody who is not told about it now.
       const outOfDate: Prisma.NotificationWhereInput[] = [
         { messageId: null },
         { messageId: { not: newest?.id } },
-        ...(thread?.assignedUserId ? [{ recipientUserId: { not: thread.assignedUserId } }] : []),
+        { department: null },
+        { department: { not: thread?.department } },
+        thread?.assignedUserId
+          ? { recipientUserId: { not: thread.assignedUserId } }
+          : { recipientUser: { isNot: managerWhere } },
       ];
       await tx.notification.updateMany({
         where: newest ? { ...standing, OR: outOfDate } : standing,
@@ -246,6 +262,8 @@ export type StopReview = {
   department: string;
   /** How many more texts are waiting for an answer after this one. */
   others: number;
+  /** Whether "Not a stop request" records this text as the customer texting first. */
+  countsAsTextingFirst: boolean;
 };
 
 /**
@@ -255,7 +273,8 @@ export type StopReview = {
  */
 export async function stopReviewFor(user: AppUser, customerId: string): Promise<StopReview | null> {
   try {
-    const { open } = await readConsentRecord(prisma, customerId);
+    const record = await readConsentRecord(prisma, customerId);
+    const { open } = record;
 
     if (open.length === 0) {
       return null;
@@ -272,6 +291,7 @@ export async function stopReviewFor(user: AppUser, customerId: string): Promise<
       quote: canAccessConversation(user, thread) ? open[0].body : null,
       department: thread.department,
       others: open.length - 1,
+      countsAsTextingFirst: countsAsTextingFirst(record),
     };
   } catch (error) {
     // The composer fails closed by itself (`previewSendBlock`), so the page can still open.
@@ -386,8 +406,10 @@ export async function recordStaffConsent(input: {
  * first after asking to stop - in which case it is dated now, because she is
  * saying they are opted out now.
  *
- * "Not a stop request" answers this text only, writes no consent event, and
- * says who read it. A question already answered is left as it was.
+ * "Not a stop request" answers this text only and says who read it. When
+ * nothing else is on the customer's record it also records that text as them
+ * texting first, dated when they sent it, so a STOP since then outranks it. A
+ * question already answered is left as it was.
  */
 export async function answerStopReview(input: {
   userId: string;
@@ -397,7 +419,8 @@ export async function answerStopReview(input: {
 }): Promise<ConsentRecordResult> {
   const result = await prisma.$transaction(async (tx): Promise<ConsentRecordResult> => {
     await lockCustomerConsent(tx, input.customerId);
-    const { consent, open } = await readConsentRecord(tx, input.customerId);
+    const record = await readConsentRecord(tx, input.customerId);
+    const { consent, open } = record;
     const text = open.find((candidate) => candidate.id === input.messageId);
 
     if (!text) {
@@ -414,6 +437,16 @@ export async function answerStopReview(input: {
           metadata: { customerId: input.customerId, conversationId: text.conversationId },
         },
       });
+
+      if (countsAsTextingFirst(record)) {
+        await recordConsentEvent(tx, {
+          customerId: input.customerId,
+          kind: ConsentEventKind.GRANTED,
+          method: ConsentMethod.CUSTOMER_TEXTED_FIRST,
+          messageId: text.id,
+          occurredAt: text.createdAt,
+        });
+      }
 
       return { ok: true };
     }

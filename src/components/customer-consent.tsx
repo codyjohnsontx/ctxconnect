@@ -171,8 +171,10 @@ export function CustomerConsent({ customerId, status, since, eventId, review }: 
                 <p>
                   <strong className="font-semibold">Record opt-out</strong> blocks every text to them until they text
                   START or somebody records a new consent.{" "}
-                  <strong className="font-semibold">Not a stop request</strong> leaves their consent as it was, and
-                  this text no longer blocks.
+                  <strong className="font-semibold">Not a stop request</strong>
+                  {review.countsAsTextingFirst
+                    ? ": This text counts as the customer contacting the store first, so the store may reply."
+                    : " leaves their consent as it was, and this text no longer blocks."}
                 </p>
                 <div className="flex flex-wrap gap-2">
                   <Button

@@ -441,6 +441,41 @@ describe("a possible stop request", { skip: !databaseUrl && "TEST_DATABASE_URL i
       assert.deepEqual((await alerts(on)).map((alert) => alert.recipientUserId), [ids.advisor]);
     });
 
+    it("leaves the former holder when the thread is set to unassigned, and stays with a manager", async () => {
+      const on = await customer();
+      await receive(on.customer.phone, STOP_TEXT);
+      await save(on, { assignedUserId: "unassigned" });
+      const recipients = (await alerts(on)).map((alert) => alert.recipientUserId);
+      assert.ok(recipients.includes(ids.manager));
+      assert.ok(!recipients.includes(ids.advisor));
+
+      const held = await customer({ assignedUserId: ids.manager });
+      await receive(held.customer.phone, STOP_TEXT);
+      const standing = {
+        type: NotificationType.CONSENT_REVIEW,
+        conversationId: held.id,
+        recipientUserId: ids.manager,
+        status: { not: NotificationStatus.RESOLVED },
+      };
+      const before = await prisma.notification.findFirstOrThrow({ where: standing });
+      await save(held, { assignedUserId: "unassigned" });
+      assert.deepEqual(
+        (await prisma.notification.findMany({ where: standing })).map((alert) => alert.id),
+        [before.id],
+      );
+    });
+
+    it("follows the thread to another department", async () => {
+      const on = await customer({ assignedUserId: null });
+      await receive(on.customer.phone, STOP_TEXT);
+      const raised = await alerts(on);
+      await save(on, { assignedUserId: "unassigned", department: Department.PARTS });
+
+      const moved = await alerts(on);
+      assert.equal(moved.length, raised.length);
+      assert.deepEqual([...new Set(moved.map((alert) => alert.department))], [Department.PARTS]);
+    });
+
     const save = (on: Thread, fields: Record<string, string>) => {
       const form = new FormData();
       const values = {
@@ -586,6 +621,76 @@ describe("a possible stop request", { skip: !databaseUrl && "TEST_DATABASE_URL i
       await receive(on.customer.phone, "do not text me");
       assert.equal((await send(on)).handed, 0);
       assert.equal((await alerts(on)).length, 1);
+    });
+
+    const ORDINARY = "Can I stop by Saturday? Text me";
+    const card = (on: Thread) =>
+      review.stopReviewFor({ id: ids.manager, role: Role.MANAGER, department: Department.SERVICE } as never, on.customerId);
+
+    it("Not a stop request on a new customer's only text records them texting first, and a reply may go", async () => {
+      const on = await customer({ consent: false });
+      await receive(on.customer.phone, ORDINARY);
+      const text = await newestText(on);
+      assert.equal((await send(on)).handed, 0);
+      assert.equal((await card(on))?.countsAsTextingFirst, true);
+      assert.deepEqual(await answer(advisor, on, "NOT_A_STOP"), { ok: true });
+
+      const written = await events(on);
+      assert.equal(written.length, 1);
+      assert.equal(written[0].kind, ConsentEventKind.GRANTED);
+      assert.equal(written[0].method, ConsentMethod.CUSTOMER_TEXTED_FIRST);
+      assert.equal(written[0].messageId, text.id);
+      assert.deepEqual(written[0].occurredAt, text.createdAt);
+      const audit = await prisma.auditLog.findFirstOrThrow({ where: { entityId: text.id } });
+      assert.equal(audit.userId, ids.advisor);
+      assert.equal((await send(on)).handed, 1);
+    });
+
+    it("Not a stop request after a STOP has arrived leaves them opted out", async () => {
+      const on = await customer({ consent: false });
+      await receive(on.customer.phone, ORDINARY);
+      const messageId = (await newestText(on)).id;
+      await receive(on.customer.phone, "STOP");
+
+      assert.equal((await answer(advisor, on, "NOT_A_STOP", messageId)).ok, false);
+      assert.deepEqual((await events(on)).map((event) => event.method), [ConsentMethod.KEYWORD_STOP]);
+      assert.equal(await status(on), SmsConsentStatus.REVOKED);
+      assert.equal((await send(on)).handed, 0);
+    });
+
+    it("Not a stop request on one of two open texts writes no event and leaves the block", async () => {
+      const on = await customer({ consent: false });
+      await receive(on.customer.phone, ORDINARY);
+      await receive(on.customer.phone, STOP_TEXT);
+      assert.equal((await card(on))?.countsAsTextingFirst, false);
+      assert.deepEqual(await answer(advisor, on, "NOT_A_STOP"), { ok: true });
+
+      assert.deepEqual(await events(on), []);
+      assert.equal((await send(on)).handed, 0);
+    });
+
+    it("Not a stop request pressed twice at once writes one event", async () => {
+      const on = await customer({ consent: false });
+      await receive(on.customer.phone, ORDINARY);
+      const messageId = (await newestText(on)).id;
+      const results = await Promise.all([
+        answer(advisor, on, "NOT_A_STOP", messageId),
+        answer(manager, on, "NOT_A_STOP", messageId),
+      ]);
+
+      assert.deepEqual(results.map((result) => result.ok).sort(), [false, true]);
+      assert.equal((await events(on)).length, 1);
+    });
+
+    it("Not a stop request never lifts an opt-out", async () => {
+      const on = await customer();
+      await receive(on.customer.phone, "STOP");
+      await receive(on.customer.phone, ORDINARY);
+      const before = await events(on);
+
+      assert.equal((await answer(advisor, on, "NOT_A_STOP")).ok, false);
+      assert.deepEqual(await events(on), before);
+      assert.equal(await status(on), SmsConsentStatus.REVOKED);
     });
   });
 

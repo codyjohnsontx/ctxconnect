@@ -112,8 +112,9 @@ export type ConsentRecordPreview = {
 
 /**
  * The ledger is ordered by when the customer acted, so a record dated before
- * the event that decides today changes nothing today. A consent dated before a
- * STOP is kept as history. A stop request that would not stop anything is
+ * the event that decides today does not change the status. A consent dated
+ * before a STOP is kept as history. One dated after an open possible stop
+ * request still answers it, whatever has decided the status since. A stop request that would not stop anything is
  * refused instead: she would believe the texts had ended.
  */
 export function previewConsentRecord(input: {
@@ -146,18 +147,18 @@ export function previewConsentRecord(input: {
     );
   }
 
-  if (!decides) {
-    return plain(
-      status === SmsConsentStatus.REVOKED
-        ? "They opted out after that date, so this is kept as history only. Texts stay blocked."
-        : "Something newer already decides whether they may be texted, so this is kept as history only.",
-    );
+  if (!decides && status === SmsConsentStatus.REVOKED) {
+    return plain("They opted out after that date, so this is kept as history only. Texts stay blocked.");
   }
 
   if (reviewAskedAt && happenedAt && happenedAt <= reviewAskedAt) {
     return plain(
       "They sent a possible stop request after that date. This is saved, but texts stay blocked until somebody answers that text.",
     );
+  }
+
+  if (!decides && !reviewAskedAt) {
+    return plain("Something newer already decides whether they may be texted, so this is kept as history only.");
   }
 
   if (status === SmsConsentStatus.REVOKED) {

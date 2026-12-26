@@ -86,7 +86,7 @@ export function notificationRow(
   };
 }
 
-const managerWhere = {
+export const managerWhere = {
   active: true,
   role: { in: [Role.ADMIN, Role.MANAGER] },
 } satisfies Prisma.UserWhereInput;

@@ -500,9 +500,9 @@ export type InboundConsentEffect = {
  *   texting first, and a reply to that is conversational.
  * - An ordinary text after a STOP does not restore anything: only START,
  *   UNSTOP, YES or a person recording consent does.
- * - A possible stop request in other words writes nothing here, and in
- *   particular does not count as texting first. The gate blocks on the text
- *   itself (`openStopReview`).
+ * - A possible stop request in other words writes nothing here. The gate blocks
+ *   on the text itself (`openStopReview`). It counts as texting first only once
+ *   a person has read it as ordinary (`answerStopReview`).
  * - HELP and INFO ask who is texting and write nothing.
  *
  * Attend's own reading decides, because Twilio sends `optOutType` only with
