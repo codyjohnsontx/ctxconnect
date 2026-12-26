@@ -86,7 +86,7 @@ export function notificationRow(
   };
 }
 
-const managerWhere = {
+export const managerWhere = {
   active: true,
   role: { in: [Role.ADMIN, Role.MANAGER] },
 } satisfies Prisma.UserWhereInput;
@@ -452,10 +452,12 @@ export async function recordStaffNote(note: { conversationId: string; senderUser
  *
  * Takes only the thread's new holder, never the old one. Every row of these
  * types belongs to whoever was holding the conversation - they are
- * written by `notifyAssignee` to `Conversation.assignedUserId` and nowhere else,
- * and the alerts addressed to managers (`SLA_MISSED`, `MESSAGE_FAILED`,
+ * written by `notifyAssignee` to `Conversation.assignedUserId`. The exception is
+ * `CONSENT_REVIEW`, which managers hold only while nobody has the thread, so
+ * their copies are out of date too once it has a holder. The alerts always
+ * addressed to managers (`SLA_MISSED`, `MESSAGE_FAILED`,
  * `UNASSIGNED_CONVERSATION`) are other types that `assigneeAddressedTypes`
- * already excludes. So there is no manager's copy for a `from` filter to
+ * already excludes. So there is no manager's copy a `from` filter should
  * protect, and asking who held a row is what used to strand one: a thread left
  * unassigned mid-coverage, or routed back by hand, had no previous holder to
  * name and its alerts stayed with the cover after the thread had gone. Do not

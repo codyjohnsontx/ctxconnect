@@ -155,11 +155,6 @@ describe("decideSend", () => {
       "SEND_UNCONFIRMED",
     ],
     [
-      "a zone nobody can read, starting a conversation",
-      input({ consent: granted(), recipientTimeZone: "America/Phonix", policy: CONTACT_WINDOW }),
-      "TIME_ZONE_UNREADABLE",
-    ],
-    [
       "a zone nobody can read, as a reply, which no clock holds",
       input({ consent: granted(), outbound: "REPLY", recipientTimeZone: "America/Phonix", policy: CONTACT_WINDOW }),
       "ALLOWED",
@@ -275,40 +270,22 @@ describe("decideSend", () => {
 });
 
 describe("classifyOutbound", () => {
-  const at = (iso: string) => new Date(iso);
-  const textAt = at("2026-10-20T03:00:00Z");
+  const textAt = new Date("2026-10-20T03:00:00Z");
 
-  it("is a reply while the customer's newest text is unanswered and less than a day old", () => {
-    assert.equal(classifyOutbound({ latestCustomerTextAt: textAt, latestReplyAt: null, now: NOW }), "REPLY");
+  it("is a reply for a day after the customer's newest text", () => {
+    assert.equal(classifyOutbound({ latestCustomerTextAt: textAt, now: NOW }), "REPLY");
     assert.equal(
-      classifyOutbound({ latestCustomerTextAt: textAt, latestReplyAt: at("2026-10-19T03:00:00Z"), now: NOW }),
-      "REPLY",
-    );
-    assert.equal(
-      classifyOutbound({
-        latestCustomerTextAt: textAt,
-        latestReplyAt: null,
-        now: new Date(textAt.getTime() + REPLY_WINDOW_MS),
-      }),
+      classifyOutbound({ latestCustomerTextAt: textAt, now: new Date(textAt.getTime() + REPLY_WINDOW_MS) }),
       "REPLY",
     );
   });
 
-  it("starts a conversation once the text is a day old, already answered, or there is none", () => {
+  it("starts a conversation once the text is more than a day old, or there is none", () => {
     assert.equal(
-      classifyOutbound({
-        latestCustomerTextAt: textAt,
-        latestReplyAt: null,
-        now: new Date(textAt.getTime() + REPLY_WINDOW_MS + 1),
-      }),
+      classifyOutbound({ latestCustomerTextAt: textAt, now: new Date(textAt.getTime() + REPLY_WINDOW_MS + 1) }),
       "INITIATED",
     );
-    assert.equal(classifyOutbound({ latestCustomerTextAt: textAt, latestReplyAt: textAt, now: NOW }), "INITIATED");
-    assert.equal(
-      classifyOutbound({ latestCustomerTextAt: textAt, latestReplyAt: at("2026-10-20T04:00:00Z"), now: NOW }),
-      "INITIATED",
-    );
-    assert.equal(classifyOutbound({ latestCustomerTextAt: null, latestReplyAt: null, now: NOW }), "INITIATED");
+    assert.equal(classifyOutbound({ latestCustomerTextAt: null, now: NOW }), "INITIATED");
   });
 });
 
@@ -395,7 +372,6 @@ describe("describeRefusal", () => {
       "REVOKED",
       "CONSENT_REVIEW",
       "LAPSED",
-      "TIME_ZONE_UNREADABLE",
       "QUIET_HOURS",
       "SEND_UNCONFIRMED",
     ];
@@ -461,7 +437,10 @@ describe("the send path", { skip: !databaseUrl && "TEST_DATABASE_URL is not set"
   });
 
   /** A customer who texted the store first, as the webhook records one. */
-  async function customerWhoTexted(options: { consent: "granted" | "none" } = { consent: "granted" }) {
+  async function customerWhoTexted({
+    consent = "granted",
+    textedAt = new Date(Date.now() - 60_000),
+  }: { consent?: "granted" | "none"; textedAt?: Date } = {}) {
     count += 1;
     const phone = `+1555${suffix.slice(0, 4)}${String(count).padStart(3, "0")}`;
     const customer = await prisma.customer.create({ data: { name: `Send gate ${suffix} ${count}`, phone } });
@@ -475,11 +454,11 @@ describe("the send path", { skip: !databaseUrl && "TEST_DATABASE_URL is not set"
         direction: MessageDirection.INBOUND,
         body: "Is my bike ready?",
         deliveryStatus: "RECEIVED",
-        createdAt: new Date(Date.now() - 60_000),
+        createdAt: textedAt,
       },
     });
 
-    if (options.consent === "granted") {
+    if (consent === "granted") {
       await prisma.$transaction((tx) =>
         ledger.recordConsentEvent(tx, {
           customerId: customer.id,
@@ -945,16 +924,28 @@ describe("the send path", { skip: !databaseUrl && "TEST_DATABASE_URL is not set"
     const EIGHT_CENTRAL = "2026-10-21T13:00:00.000Z";
     const EIGHT_MOUNTAIN = "2026-10-21T14:00:00.000Z";
 
-    /** A thread the store has already answered, so the next text is one it starts. */
-    async function answeredThread(timeZone: string | null = null) {
-      const texted = await customerWhoTexted();
+    /** A thread the customer last texted two days ago, so the next text is one the store starts. */
+    async function quietThread(timeZone: string | null = null) {
+      const texted = await customerWhoTexted({ textedAt: new Date("2026-10-19T03:00:00Z") });
       await prisma.customer.update({ where: { id: texted.customer.id }, data: { timeZone } });
+
+      return texted;
+    }
+
+    const TEXTED = new Date("2026-10-21T02:30:00Z"); // 21:30 Central
+    const REPLIED = new Date("2026-10-21T02:31:00Z");
+    const SECOND = new Date("2026-10-21T02:32:00Z");
+
+    /** The customer texted at 21:30 and the store replied at 21:31. */
+    async function repliedThread(options: { consent?: "none"; reply?: DeliveryStatus } = {}) {
+      const texted = await customerWhoTexted({ consent: options.consent, textedAt: TEXTED });
       await prisma.message.create({
         data: {
           conversationId: texted.conversation.id,
           direction: MessageDirection.OUTBOUND,
           body: "Yes, ready at 3.",
-          deliveryStatus: DeliveryStatus.SENT,
+          deliveryStatus: options.reply ?? DeliveryStatus.SENT,
+          createdAt: REPLIED,
         },
       });
 
@@ -962,18 +953,18 @@ describe("the send path", { skip: !databaseUrl && "TEST_DATABASE_URL is not set"
     }
 
     const send = (conversation: Parameters<typeof target>[0], now: Date, transport = mustNotSend) =>
-      smsSend.sendCustomerText(target(conversation, "One more thing"), { now, transport });
-    const accepted = async () => ({ sid: `SMquiet${suffix}${count}` });
+      smsSend.sendCustomerText(target(conversation, "One more thing"), { now, transport, lookup: null });
+    const accepted = async () => ({ sid: `SMquiet${randomUUID()}` });
 
     it("refuses a text the store starts at 22:00, saying when it opens, with an audit row and no Message", async () => {
-      const { customer, conversation } = await answeredThread();
+      const { customer, conversation } = await quietThread();
 
       const outcome = await send(conversation, TEN_AT_NIGHT);
 
       assert.equal(outcome.status, 403);
       assert.equal(outcome.payload.reason, "QUIET_HOURS");
       assert.equal(outcome.payload.opensAt, EIGHT_CENTRAL);
-      assert.equal((await outboundRows(conversation.id)).length, 1, "only the reply that was already there");
+      assert.deepEqual(await outboundRows(conversation.id), []);
       const audits = await blockedAudits(conversation.id);
       assert.deepEqual(
         audits.map((audit) => audit.metadata),
@@ -997,14 +988,78 @@ describe("the send path", { skip: !databaseUrl && "TEST_DATABASE_URL is not set"
       assert.equal(block?.recipientTimeZone, "America/Chicago");
     });
 
-    it("lets a reply to a text from the last day go at 22:00", async () => {
-      const { conversation } = await customerWhoTexted();
+    it("lets a second text go at 21:32 after the store replied at 21:31 to a 21:30 text", async () => {
+      const { customer, conversation } = await repliedThread();
+      const thread = { customerId: customer.id, conversationId: conversation.id };
 
-      assert.equal((await send(conversation, TEN_AT_NIGHT, accepted)).status, 200);
+      assert.equal(await smsSend.previewSendBlock(thread, undefined, { now: SECOND }), null);
+      assert.equal((await send(conversation, SECOND, accepted)).status, 200);
+    });
+
+    it("lets a text go exactly a day after the customer's, and refuses one a minute later", async () => {
+      const { conversation } = await repliedThread();
+      const dayLater = new Date("2026-10-22T02:30:00Z");
+
+      assert.equal((await send(conversation, dayLater, accepted)).status, 200);
+      const late = await send(conversation, new Date("2026-10-22T02:31:00Z"));
+      assert.equal(late.status, 403);
+      assert.equal(late.payload.reason, "QUIET_HOURS");
+    });
+
+    it("still refuses at 21:32 for a STOP, a recorded opt-out, a possible stop request and an unconfirmed send", async () => {
+      const revoke = (event: Parameters<Ledger["recordConsentEvent"]>[1]) =>
+        prisma.$transaction((tx) => ledger.recordConsentEvent(tx, event));
+      const optOut = { kind: ConsentEventKind.REVOKED, occurredAt: REPLIED };
+
+      const stopped = await repliedThread();
+      await revoke({ ...optOut, customerId: stopped.customer.id, method: ConsentMethod.KEYWORD_STOP });
+      assert.equal((await send(stopped.conversation, SECOND)).payload.reason, "REVOKED");
+
+      const optedOut = await repliedThread();
+      await revoke({
+        ...optOut,
+        customerId: optedOut.customer.id,
+        method: ConsentMethod.STAFF_RECORDED_REQUEST,
+        recordedByUserId: advisorId,
+        evidence: "Asked by phone",
+      });
+      assert.equal((await send(optedOut.conversation, SECOND)).payload.reason, "REVOKED");
+
+      const asking = await repliedThread();
+      await prisma.message.create({
+        data: {
+          conversationId: asking.conversation.id,
+          direction: MessageDirection.INBOUND,
+          body: "please stop texting me",
+          deliveryStatus: DeliveryStatus.RECEIVED,
+          createdAt: REPLIED,
+        },
+      });
+      assert.equal((await send(asking.conversation, SECOND)).payload.reason, "CONSENT_REVIEW");
+
+      const unconfirmed = await repliedThread({ reply: DeliveryStatus.SENDING });
+      assert.equal((await send(unconfirmed.conversation, SECOND)).payload.reason, "SEND_UNCONFIRMED");
+    });
+
+    it("never calls a customer who texted in the last day lapsed, replied to or not, however old the grant", async () => {
+      const threads = [await repliedThread({ consent: "none" }), await customerWhoTexted({ consent: "none", textedAt: TEXTED })];
+
+      for (const { customer, conversation } of threads) {
+        await prisma.$transaction((tx) =>
+          ledger.recordConsentEvent(tx, {
+            customerId: customer.id,
+            kind: ConsentEventKind.GRANTED,
+            method: ConsentMethod.CUSTOMER_TEXTED_FIRST,
+            occurredAt: new Date("2024-10-21T02:30:00Z"),
+          }),
+        );
+
+        assert.equal((await send(conversation, SECOND, accepted)).status, 200);
+      }
     });
 
     it("reads the clock of the zone on the customer's card, and the store's when it is blank", async () => {
-      const mountain = await answeredThread("America/Denver");
+      const mountain = await quietThread("America/Denver");
       const refused = await send(mountain.conversation, TEN_AT_NIGHT);
       assert.equal(refused.payload.reason, "QUIET_HOURS");
       assert.equal(refused.payload.opensAt, EIGHT_MOUNTAIN);
@@ -1016,19 +1071,18 @@ describe("the send path", { skip: !databaseUrl && "TEST_DATABASE_URL is not set"
       });
       assert.equal((await send(mountain.conversation, TEN_AT_NIGHT, accepted)).status, 200);
 
-      const blank = await answeredThread("  ");
+      const blank = await quietThread("  ");
       assert.equal((await send(blank.conversation, TEN_AT_NIGHT)).payload.opensAt, EIGHT_CENTRAL);
     });
 
     it("sends nothing the store starts to a customer whose stored zone cannot be read", async () => {
-      const { conversation } = await answeredThread("America/Phonix");
+      const { conversation } = await quietThread("America/Phonix");
 
       const outcome = await send(conversation, MIDDAY);
 
-      assert.equal(outcome.status, 403);
-      assert.equal(outcome.payload.reason, "TIME_ZONE_UNREADABLE");
-      assert.match(String(outcome.payload.error), /customer card/);
-      assert.equal((await outboundRows(conversation.id)).length, 1);
+      // `mustNotSend` answers a call to Twilio with an outcome of its own, 500.
+      assert.equal(outcome.status, 503);
+      assert.deepEqual(await outboundRows(conversation.id), []);
     });
   });
 

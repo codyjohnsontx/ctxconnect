@@ -276,8 +276,9 @@ export function consentHistoryOrder<Event extends ConsentEventFacts>(
  * - `YES`: a re-subscribe only from an opted-out state (Twilio treats YES as
  *   START on long codes); anywhere else it is an ordinary "yes".
  * - `REVIEW`: a fixed phrase that may be a stop request in other words. It
- *   changes nothing on its own: a person decides, because "please don't stop
- *   working on the carb" must not end a relationship.
+ *   changes no consent, but blocks texts until a person decides
+ *   (`openStopReview`), because "please don't stop working on the carb" must
+ *   not end a relationship.
  * - `NONE`: an ordinary text.
  *
  * Matching is on the whole message in `canonicalConsentText`'s form, with every
@@ -306,8 +307,8 @@ export const GRANT_KEYWORDS: readonly string[] = ["START", "UNSTOP"];
  * Words that raise a review when they appear anywhere in a longer text. CANCEL,
  * END and QUIT are deliberately absent: they revoke as a whole message, but in
  * a service inbox "cancel my appointment" and "end of the day" are the
- * ordinary business of the day, and a review blocks the thread until somebody
- * answers it.
+ * ordinary business of the day, and a review blocks every text to the customer
+ * until somebody answers it.
  */
 export const REVIEW_WORDS: readonly string[] = ["STOP", "STOPALL", "UNSUBSCRIBE", "REVOKE", "OPTOUT", "OPT OUT"];
 
@@ -443,17 +444,26 @@ export type InboundTextFacts = { id: string; body: string; createdAt: Date };
  *   answers that text and no other.
  *
  * An ordinary text answers nothing. A customer who has opted out has no open
- * question: the opt-out already blocks them.
+ * question: the opt-out already blocks them. What they asked after it is still
+ * unanswered (`unansweredStopRequests`), and opens if the opt-out is lifted by
+ * a consent dated before it.
  */
 export function openStopReview<Text extends InboundTextFacts>(
   events: ReadonlyArray<ConsentEventFacts & { messageId: string | null }>,
   texts: readonly Text[],
   dismissed: ReadonlySet<string>,
 ): Text[] {
-  if (consentState(events).status === SmsConsentStatus.REVOKED) {
-    return [];
-  }
+  return consentState(events).status === SmsConsentStatus.REVOKED
+    ? []
+    : unansweredStopRequests(events, texts, dismissed);
+}
 
+/** The same texts whether or not the customer has opted out, for saying what a record would leave blocked. */
+export function unansweredStopRequests<Text extends InboundTextFacts>(
+  events: ReadonlyArray<ConsentEventFacts & { messageId: string | null }>,
+  texts: readonly Text[],
+  dismissed: ReadonlySet<string>,
+): Text[] {
   const answers = events.filter(
     (event) => event.channel === ConsentChannel.SMS && consentMethodRules[event.method].answersReview,
   );
@@ -519,9 +529,9 @@ export type InboundConsentEffect = {
  *   texting first, and a reply to that is conversational.
  * - An ordinary text after a STOP does not restore anything: only START,
  *   UNSTOP, YES or a person recording consent does.
- * - A possible stop request in other words writes nothing here, and in
- *   particular does not count as texting first. The gate blocks on the text
- *   itself (`openStopReview`).
+ * - A possible stop request in other words writes nothing here. The gate blocks
+ *   on the text itself (`openStopReview`). It counts as texting first only once
+ *   a person has read it as ordinary (`answerStopReview`).
  * - HELP and INFO ask who is texting and write nothing.
  *
  * Attend's own reading decides, because Twilio sends `optOutType` only with

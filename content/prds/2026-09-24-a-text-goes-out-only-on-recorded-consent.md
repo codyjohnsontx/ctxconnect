@@ -146,8 +146,8 @@ Five PRs, in order:
    texted. The advisor records it on the customer card with what was said, and
    reads what the record will do before saving it.
 7. An advisor starts a text at 10pm. Attend refuses it and says when texting opens,
-   on their clock and on the customer's. The draft stays in the box, and nothing
-   sends it for them.
+   on their clock and on the customer's. They can go on writing: the draft is kept, Send
+   is held until texting opens, and nothing sends it for them.
 8. Anyone who can open one of a customer's conversations reads the consent
    history on the customer card: every event, oldest first, with how it
    happened, the evidence and who recorded it.
@@ -205,8 +205,11 @@ PR 3:
   and the alert stay. An exact STOP or START, or a staff record made since,
   settles both.
 - Given "Record opt-out", then a `REVOKED / STAFF_RECORDED_REQUEST` event names
-  the text as its evidence. Given "Not a stop request", then no event is written
-  and an `AuditLog` row says who answered.
+  the text as its evidence. Given "Not a stop request", then an `AuditLog` row
+  says who answered. If the customer has no consent event and no other open
+  possible stop request, that text is also recorded as texting first
+  (`GRANTED / CUSTOMER_TEXTED_FIRST`, dated when they sent it), and the card says
+  so before the press. Otherwise no event is written.
 - Given the alert cannot be saved, then the text is stored, the block holds, the
   log names an error code and not the customer's words, and the next Command
   Center load raises the alert.
@@ -229,13 +232,19 @@ PR 4:
 - Given a text the store starts at 22:00, then the answer is 403 `QUIET_HOURS` with
   the opening time, no message is saved, and the composer says when texting opens on
   the advisor's clock and on the customer's.
-- Given a customer text from the last 24 hours nobody has answered, then a reply goes
-  at any hour.
+- Given quiet hours, then the message box still takes a draft and only Send is held.
+  Given a STOP, no consent or an open possible stop request, then the box stays locked.
+- Given a thread open when texting opens, then Send becomes usable and the draft is
+  still there. The server decides again when it is pressed. Given the server still
+  answers with quiet hours, or cannot be reached, then the page asks again.
+- Given the demo account outside the hours, then its composer holds Send the same way.
+- Given a customer text from the last 24 hours, then any text on that thread goes at
+  any hour, also when the store has already replied: the customer texts at 21:30, the
+  store replies at 21:31, and a second text at 21:32 goes. A text more than 24 hours
+  after the customer's newest one is held to the window.
 - Given a STOP or an open possible stop request at 22:00, then that is the reason
   shown, not quiet hours.
 - Given a time zone Attend does not know, then the customer card refuses to save it.
-  Given one stored some other way, then a text the store starts is refused with
-  `TIME_ZONE_UNREADABLE` until somebody chooses a zone on the card.
 
 PR 5:
 
@@ -274,8 +283,10 @@ owner decisions 1, 1b and 6 above.
   consent event.
 - An ordinary text after STOP restores nothing (decision 4).
 - A possible stop request in other words ("stop texting me") writes no event in
-  the ledger and, in particular, does not count as texting first. It blocks
-  until somebody answers it (PR 3).
+  the ledger when it arrives, and does not count as texting first. It blocks
+  until somebody answers it (PR 3). Once a person has decided it was ordinary
+  ("Can I stop by Saturday? Text me"), it does count as texting first when the
+  customer has no consent event.
 - A possible stop request landing while an advisor presses Send: both take the
   customer's lock, so the text is either sent before the request was stored or
   refused after it.
@@ -297,7 +308,10 @@ owner decisions 1, 1b and 6 above.
   event id.
 
 - A thread left open overnight asks the server again a few seconds after texting
-  opens, so the composer does not go on refusing.
+  opens, and every half minute while it is still refused, so the composer does not go
+  on refusing.
+- A browser that does not know the customer's zone prints the opening time on the
+  advisor's clock alone.
 - A thread left open past 9pm still shows an open composer; the send is refused and
   the draft stays.
 - "Not a stop request" is not in the consent history (PR 5): it is an audit row
@@ -362,10 +376,6 @@ the DMS import, and review alerts older than one business day.
 - How long a possible stop request waits before its alert ranks URGENT. Built as
   24 hours by the clock (`REVIEW_ESCALATES_AFTER_MS`), not business hours.
 
-- Whether the message box should take a new draft during quiet hours. Built locked, like
-  every other block; a draft already in it stays.
-- Whether the demo should be held to quiet hours. Built as the same rule: in the evening
-  the demo's already-answered threads show the block.
 
 - Whether the demo should show a blocked customer in the advisor's own lane. Lena
   Ortiz's seeded conversation is a general enquiry held by the manager, so `View
@@ -454,16 +464,14 @@ PR 2:
   (decision 6) or `QUIET_HOURS`. The permit's brand is a symbol the module
   never exports. `describeRefusal` is the composer's copy and replaces PR 1's
   `consentBlockMessage`.
-- A reply answers the customer's newest text on the thread while it is newer
-  than the store's newest reply that did not fail and no more than 24 hours
-  old. A failed reply never reached them, so they are still owed one.
+- A text is a `REPLY` while the customer's newest text on the thread is no more than
+  24 hours old, whether or not the store has already replied to it.
 - Decision 6 is checked only for `INITIATED` texts: the grant or the
   customer's newest text on any thread must be within 18 calendar months
   (UTC, clamped to the month's end). A reply always rests on a text from the
   last day, so it cannot lapse.
-- Quiet hours are wired with `CONTACT_WINDOW = ALWAYS_OPEN`; PR 4 replaces that
-  one line. A reply already skips the window (decision 1b), and the recipient's
-  zone is the dealership's until `Customer.timeZone` exists.
+- The gate takes the contact window as a policy, `CONTACT_WINDOW`, and a reply
+  skips it (decision 1b). PR 4 below sets the hours and the recipient's zone.
 - `src/lib/sms-send.ts` `sendCustomerText` locks the customer row, reads the
   ledger and the thread, and either writes the `Message` as `QUEUED` with
   `consentEventId` or writes `AuditLog` `sms.send.blocked` (reason, user,
@@ -491,15 +499,21 @@ PR 3:
   every method. A customer texting first does not, and neither does a record of
   something that happened before the text.
 - "Not a stop request" is an `AuditLog` row (`consent.review.not_a_stop`), not a
-  `ConsentEvent`: the customer did nothing, so the ledger has nothing to record.
+  `ConsentEvent`, because the answer is staff's act and not the customer's. The
+  text is the customer's act, so when their ledger is empty and no other question
+  is open, the same transaction records it as `CUSTOMER_TEXTED_FIRST` at the
+  text's own time. A STOP since then outranks it.
 - `syncConsentReviewAlert` in `src/lib/consent-review.ts` is the only thing that
   raises or withdraws the `CONSENT_REVIEW` alert. It runs after the text or the
-  answer has committed, and again for everyone on each Command Center load.
+  answer has committed, when the thread's holder, department or priority is
+  changed by hand, and again for everyone on each Command Center load.
 - `previewConsentRecord` in `src/lib/consent-record.ts` says what a record will
   do; the card shows it and the action decides again from it. A grant is refused
   if the record changed since she read it, and over an opt-out she has to tick a
   box. A stop request dated before the consent in force is refused, because it
-  would stop nothing.
+  would stop nothing. A consent dated after a STOP but before a possible stop
+  request they sent since lifts the STOP and leaves texts blocked on that
+  request, and the card says so.
 - `OptOutType` is kept as the event's `providerRef`. Attend's own keyword rule
   decides; the one thing Twilio's value adds is a STOP on a word Attend does not
   list. It never grants.

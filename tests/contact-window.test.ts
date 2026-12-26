@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { CONTACT_WINDOW } from "../src/lib/send-gate";
-import { COMMON_TIME_ZONES, isTimeZone, timeZoneLabel, wallClockAt } from "../src/lib/time-zones";
+import { COMMON_TIME_ZONES, isTimeZone, otherTimeZones, timeZoneLabel, wallClockAt } from "../src/lib/time-zones";
 
 // The hours a text the store starts may go, on the customer's wall clock:
 // 8am to 9pm, every day of the week. Every instant here is written in UTC and
@@ -108,6 +108,20 @@ describe("the zones a customer card offers", () => {
     for (const value of ["America/Phonix", "Central", "-06:00", ""]) {
       assert.ok(!isTimeZone(value), value);
     }
+  });
+
+  it("lists the rest of the world once, and nothing on a browser that cannot list zones", (t) => {
+    const others = otherTimeZones();
+    assert.ok(others.includes("Europe/London"));
+    assert.ok(!others.includes("America/Chicago"));
+
+    const original = Intl.supportedValuesOf;
+    t.after(() => {
+      Intl.supportedValuesOf = original;
+    });
+    (Intl as { supportedValuesOf?: unknown }).supportedValuesOf = undefined;
+
+    assert.deepEqual(otherTimeZones(), []);
   });
 
   it("says a common zone the way an advisor would, and any other by its name", () => {

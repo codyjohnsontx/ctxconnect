@@ -44,7 +44,7 @@ export default async function ConversationPage({ params, searchParams }: PagePro
   });
 
   // Neither throws: each comes back empty-handed and the card says so.
-  const [stopReview, consentHistory] = await Promise.all([
+  const [{ review: stopReview, latestRequest }, consentHistory] = await Promise.all([
     stopReviewFor(user, conversation.customerId),
     getConsentHistory(user, conversation.customerId),
   ]);
@@ -62,6 +62,7 @@ export default async function ConversationPage({ params, searchParams }: PagePro
       currentUser={user}
       sendBlock={sendBlock}
       stopReview={stopReview}
+      latestStopRequest={latestRequest}
       consentHistory={consentHistory}
     />
   );

@@ -106,7 +106,6 @@ describe("the single send path", () => {
       "@/generated/prisma/enums",
       "@/lib/consent",
       "@/lib/contact-window",
-      "@/lib/time-zones",
     ]);
   });
 

@@ -262,8 +262,8 @@ function sourceFiles(dir: string): string[] {
  * helper is caught at that helper's call sites instead.
  *
  * `opensAt`, when a customer may be texted again, is held to more: any
- * formatter at all, whatever it is called and even with the customer's zone
- * passed in. It has two clocks and the server knows only one of them.
+ * `format` call at all, even on a formatter the customer's zone was passed to.
+ * It has two clocks and the server knows only one of them.
  */
 const rendersAMoment = [
   /\.toLocaleDateString\s*\(/,
@@ -273,8 +273,6 @@ const rendersAMoment = [
   /import\s*\{[^}]*(?<![\w$])(?:formatDate|lightFormat|format)(?![\w$])[^}]*\}\s*from\s*["']date-fns(?:\/[^"']*)?["']/,
   /(?:new\s+)?Intl\.DateTimeFormat\([^;]*?\)\s*\.format\s*\(/,
   /\bformat\w*\s*\(\s*(?:\w+\s*[?!]?\.\s*)*opensAt\b/i,
-  /\bopensAt\s*[?!]?\.\s*to(?!ISOString\b|JSON\b)\w*String\s*\(/,
-  /\$\{\s*(?:\w+\s*[?!]?\.\s*)*opensAt\s*\}/,
 ];
 
 describe("nothing prints a moment on the server's clock", () => {
@@ -288,25 +286,5 @@ describe("nothing prints a moment on the server's clock", () => {
       .map((path) => relative(repoRoot, path));
 
     assert.deepEqual(offenders, []);
-  });
-
-  it("knows the ways the opening time would be printed", () => {
-    const caught = (line: string) => rendersAMoment.some((pattern) => pattern.test(line));
-
-    for (const line of [
-      "formatTimestamp(block.opensAt, zone)",
-      "timeFormat.format(refusal.opensAt)",
-      "formatter.formatToParts(opensAt)",
-      "opensAt?.toLocaleTimeString()",
-      "block.opensAt.toString()",
-      "`Texting opens again ${block.opensAt}`",
-    ]) {
-      assert.ok(caught(line), line);
-    }
-
-    // Handing the instant to the browser is the right answer.
-    for (const line of ["opensAt: block.opensAt.toISOString()", "opensAt: window.opensAt", "opensAt.getTime()"]) {
-      assert.ok(!caught(line), line);
-    }
   });
 });

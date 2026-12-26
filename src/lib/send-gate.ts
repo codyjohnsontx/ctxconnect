@@ -26,20 +26,19 @@
 import { ConsentMethod, SmsConsentStatus } from "@/generated/prisma/enums";
 import type { ConsentEventFacts, ConsentState } from "@/lib/consent";
 import { dailyWindow } from "@/lib/contact-window";
-import { isTimeZone } from "@/lib/time-zones";
 
 export type SendRefusal =
   | "NO_CONSENT"
   | "REVOKED"
   | "CONSENT_REVIEW"
   | "LAPSED"
-  | "TIME_ZONE_UNREADABLE"
   | "QUIET_HOURS"
   | "SEND_UNCONFIRMED";
 
 /**
- * `REPLY` answers a customer text from the last day that nobody has answered
- * yet; `INITIATED` is everything else, including a reply after a long silence.
+ * `REPLY` is any text on a thread the customer texted in the last day, the
+ * store's second and third included; `INITIATED` is everything else, including
+ * a reply after a long silence.
  */
 export type OutboundClass = "REPLY" | "INITIATED";
 
@@ -57,7 +56,7 @@ export const ALWAYS_OPEN: ContactWindowPolicy = () => ({ open: true });
  */
 export const CONTACT_WINDOW: ContactWindowPolicy = dailyWindow({ opensAtHour: 8, closesAtHour: 21 });
 
-/** How long a customer text stays one a reply answers (owner decision 1b). */
+/** How long after a customer's newest text the store may text back at any hour (owner decision 1b). */
 export const REPLY_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 /**
@@ -111,22 +110,13 @@ export type SendGateInput = {
 };
 
 /**
- * A text answers the customer while their newest text on this thread is newer
- * than the store's newest reply that did not fail, and no more than a day old.
- * A failed reply never reached them, so they are still waiting on an answer.
+ * A text answers the customer while their newest text on this thread is no more
+ * than a day old, whether or not the store has already replied to it.
  */
-export function classifyOutbound(thread: {
-  latestCustomerTextAt: Date | null;
-  latestReplyAt: Date | null;
-  now: Date;
-}): OutboundClass {
-  const { latestCustomerTextAt, latestReplyAt, now } = thread;
+export function classifyOutbound(thread: { latestCustomerTextAt: Date | null; now: Date }): OutboundClass {
+  const { latestCustomerTextAt, now } = thread;
 
-  if (!latestCustomerTextAt || (latestReplyAt && latestReplyAt >= latestCustomerTextAt)) {
-    return "INITIATED";
-  }
-
-  return now.getTime() - latestCustomerTextAt.getTime() <= REPLY_WINDOW_MS ? "REPLY" : "INITIATED";
+  return latestCustomerTextAt && now.getTime() - latestCustomerTextAt.getTime() <= REPLY_WINDOW_MS ? "REPLY" : "INITIATED";
 }
 
 /** The same wall-clock moment `months` calendar months earlier, in UTC, clamped to the month's last day. */
@@ -169,11 +159,6 @@ export function decideSend(input: SendGateInput): SendDecision {
 
     if (!recentGrant && !recentText) {
       return { allowed: false, reason: "LAPSED", opensAt: null };
-    }
-
-    // Whether it is too late to text them cannot be answered, so it is a no.
-    if (!isTimeZone(input.recipientTimeZone)) {
-      return { allowed: false, reason: "TIME_ZONE_UNREADABLE", opensAt: null };
     }
 
     const window = input.policy(input.now, input.recipientTimeZone);
@@ -265,15 +250,9 @@ export function describeRefusal(
       return {
         ...blank,
         headline: "It is outside texting hours for this customer",
-        instruction: "A draft stays in this box, and Attend does not send it for you.",
+        instruction: "Your draft is kept, and Attend does not send it for you.",
         opensAt: refusal.opensAt,
         recipientTimeZone: context.recipientTimeZone,
-      };
-    case "TIME_ZONE_UNREADABLE":
-      return {
-        ...blank,
-        headline: "Attend cannot read this customer's time zone, so it cannot tell whether it is too late to text them",
-        instruction: "Choose their time zone again under Edit details on the customer card.",
       };
     case "SEND_UNCONFIRMED":
       return {
@@ -305,7 +284,6 @@ const BLOCKED_SEND_LABELS: Record<SendRefusal, string> = {
   NO_CONSENT: "No consent on record",
   LAPSED: `No consent and no text from the customer in ${RELATIONSHIP_MONTHS} months`,
   QUIET_HOURS: "Outside texting hours for the customer",
-  TIME_ZONE_UNREADABLE: "The customer's time zone could not be read",
   SEND_UNCONFIRMED: "An earlier text was still being confirmed",
 };
 

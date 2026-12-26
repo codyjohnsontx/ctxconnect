@@ -180,15 +180,6 @@ async function readGate(
     },
     select: { createdAt: true },
   });
-  const threadReply = await db.message.findFirst({
-    where: {
-      conversationId: target.conversationId,
-      direction: MessageDirection.OUTBOUND,
-      deliveryStatus: { not: DeliveryStatus.FAILED },
-    },
-    orderBy: { createdAt: "desc" },
-    select: { createdAt: true },
-  });
 
   const customer = await db.customer.findUniqueOrThrow({
     where: { id: target.customerId },
@@ -201,11 +192,7 @@ async function readGate(
     consent,
     openReview,
     lastCustomerTextAt: lastCustomerText?.createdAt ?? null,
-    outbound: classifyOutbound({
-      latestCustomerTextAt: threadText?.createdAt ?? null,
-      latestReplyAt: threadReply?.createdAt ?? null,
-      now,
-    }),
+    outbound: classifyOutbound({ latestCustomerTextAt: threadText?.createdAt ?? null, now }),
     sendInFlight: inFlight ? { since: inFlight.createdAt } : null,
     now,
     recipientTimeZone,

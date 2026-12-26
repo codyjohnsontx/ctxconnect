@@ -41,7 +41,7 @@ import { accountInitials } from "@/lib/account-identity";
 import { hasCurrentBrief } from "@/lib/ai/ambient-pass";
 import { cachedConsentState, describeConsent } from "@/lib/consent";
 import type { ConsentHistoryEntry } from "@/lib/consent-history";
-import type { StopReview } from "@/lib/consent-review";
+import type { LatestStopRequest, StopReview } from "@/lib/consent-review";
 import { handOffReasons } from "@/lib/conversation-controls-state";
 import { isUnnamedCustomer } from "@/lib/customer-identity";
 import type { AppUser, getInboxData } from "@/lib/data";
@@ -57,6 +57,7 @@ import {
   undeliveredDetail,
 } from "@/lib/message-delivery";
 import { type PreviewAuthor, previewAttribution } from "@/lib/message-preview";
+import { locksDraft } from "@/lib/send-answer";
 import type { SendBlock } from "@/lib/send-gate";
 import { CONVERSATION_PANEL_ATTRIBUTE } from "@/lib/thread-scroll";
 import { cn, labelize } from "@/lib/utils";
@@ -101,6 +102,8 @@ type InboxViewProps = InboxData & {
   sendBlock?: SendBlock | null;
   /** The customer's open possible stop request, from `stopReviewFor`. */
   stopReview?: StopReview | null;
+  /** Their newest unanswered one, open or behind an opt-out, from the same read. */
+  latestStopRequest?: LatestStopRequest | null;
   /** The customer's consent ledger, from `getConsentHistory`; null when it could not be read. */
   consentHistory?: ConsentHistoryEntry[] | null;
 };
@@ -152,6 +155,7 @@ export function InboxView({
   currentUser,
   sendBlock = null,
   stopReview = null,
+  latestStopRequest = null,
   consentHistory = null,
 }: InboxViewProps) {
   const selectedVehicle = selectedConversation?.customer.vehicles[0];
@@ -751,7 +755,7 @@ export function InboxView({
                 openFollowUps={openFollowUps}
                 briefIsCurrent={selectedBriefIsCurrent}
                 aiConfigured={aiConfigured}
-                canReply={!sendBlock}
+                canReply={!locksDraft(sendBlock)}
               />
             </section>
 
@@ -795,6 +799,7 @@ export function InboxView({
                 since={selectedConversation.customer.smsConsentEvent?.occurredAt ?? null}
                 eventId={selectedConversation.customer.smsConsentEventId}
                 review={stopReview}
+                latestRequest={latestStopRequest}
               />
               <ConsentHistory
                 key={`consent-history-${selectedConversation.customer.id}`}
