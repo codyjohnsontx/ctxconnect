@@ -87,6 +87,8 @@ Point Twilio at the deployed app URL:
 - Inbound webhook: `POST https://<your-stable-domain>/api/twilio/inbound`
 - Delivery status callback: `POST https://<your-stable-domain>/api/twilio/status`
 
+Set the inbound webhook to retry on server errors by adding `#rp=ct,5xx&rc=2` to the end of its URL: `https://<your-stable-domain>/api/twilio/inbound#rp=ct,5xx&rc=2`. By default Twilio retries once, and only when it cannot connect, so a customer's text that Attend answers with a `5xx` is not sent again. `rp` lists what is retried and `rc` is how many times, up to 5 ([Twilio's connection overrides](https://www.twilio.com/docs/usage/webhooks/webhooks-connection-overrides)). Twilio leaves the part after `#` out of the signature, and Attend stores a text delivered twice once.
+
 If you are using a Twilio Messaging Service, configure those values on the Messaging Service used for outbound sends.
 
 Each outbound text also names its own status callback, `<NEXT_PUBLIC_APP_URL>/api/twilio/status?messageId=<id>`, which Twilio uses instead of the Messaging Service's. That is how a text whose send answer was lost is still settled, so `NEXT_PUBLIC_APP_URL` must be the URL Twilio can reach: the signature covers the query string.
