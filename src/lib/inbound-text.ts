@@ -12,7 +12,8 @@ import { inboundConsentEffect } from "@/lib/consent";
 import { lockedConsentStatus, recordConsentEvent } from "@/lib/consent-ledger";
 import { placeholderCustomerName } from "@/lib/customer-identity";
 import { quotedCustomerText } from "@/lib/notification-facts";
-import { notifyAssigneeTx, notifyManagersTx } from "@/lib/notifications";
+import { logAlertNotSaved, notifyAssigneeTx, notifyManagersTx } from "@/lib/notifications";
+import { prisma } from "@/lib/prisma";
 
 export type InboundText = {
   /** E.164, already normalised. */
@@ -28,8 +29,8 @@ export type InboundTextPause = (point: "before-consent-lock" | "after-consent-lo
 
 /**
  * Everything one inbound text writes, in the caller's transaction: the customer
- * if Attend has not met them, the thread, the text, what it says about consent,
- * and the alert.
+ * if Attend has not met them, the thread, the text, and what it says about
+ * consent. The alert is `raiseInboundTextAlert`, once this has committed.
  *
  * Two texts from one customer are handled one after the other, in the order
  * they take the customer's row lock, and that same order has to decide both
@@ -42,17 +43,21 @@ export type InboundTextPause = (point: "before-consent-lock" | "after-consent-lo
  * says an ordinary text after STOP never restores consent.
  */
 export async function recordInboundText(tx: Prisma.TransactionClient, input: InboundText, pause?: InboundTextPause) {
-  const customer = await tx.customer.upsert({
-    where: { phone: input.from },
-    update: {},
-    create: {
-      // Shared with the profile card, which offers to replace exactly this
-      // name and nothing else.
-      name: placeholderCustomerName(input.from),
-      phone: input.from,
-      preferredContactMethod: PreferredContactMethod.SMS,
-    },
+  // Insert-if-absent, decided by the database: Prisma's `upsert` looks first,
+  // so of two first texts from one number the second was refused and lost.
+  await tx.customer.createMany({
+    data: [
+      {
+        // Shared with the profile card, which offers to replace exactly this
+        // name and nothing else.
+        name: placeholderCustomerName(input.from),
+        phone: input.from,
+        preferredContactMethod: PreferredContactMethod.SMS,
+      },
+    ],
+    skipDuplicates: true,
   });
+  const customer = await tx.customer.findUniqueOrThrow({ where: { phone: input.from } });
 
   await pause?.("before-consent-lock");
   const consentBefore = await lockedConsentStatus(tx, customer.id);
@@ -106,10 +111,7 @@ export async function recordInboundText(tx: Prisma.TransactionClient, input: Inb
     });
   }
 
-  // The alert is built from the row this write returns, not from the read above.
-  // The write takes the thread's row lock, waiting out a priority change or
-  // hand-off already under way, and holds it until the alert commits.
-  const current = await tx.conversation.update({
+  await tx.conversation.update({
     where: { id: conversation.id },
     data: {
       unread: true,
@@ -118,28 +120,60 @@ export async function recordInboundText(tx: Prisma.TransactionClient, input: Inb
     },
   });
 
-  if (current.assignedUserId) {
-    await notifyAssigneeTx(tx, {
-      type: NotificationType.NEW_INBOUND_MESSAGE,
-      title: "New customer message",
-      ...quotedCustomerText(customer.name, message),
-      recipientUserId: current.assignedUserId,
-      conversationId: current.id,
-      department: current.department,
-      subjectPriority: current.priority,
-    });
-  } else {
-    await notifyManagersTx(tx, {
-      type: NotificationType.UNASSIGNED_CONVERSATION,
-      title: "New unassigned customer message",
-      ...quotedCustomerText(customer.name, message),
-      conversationId: current.id,
-      department: current.department,
-      // The thread's own rank, exactly as the sweep reads it. Hard-coding
-      // HIGH here listed a LOW thread above every NORMAL alert on the rail.
-      subjectPriority: current.priority,
-    });
-  }
-
   return { customer, message, consentEffect };
+}
+
+/**
+ * Tells whoever holds the thread, or the managers when nobody does, that a
+ * stored text is waiting. Never throws: an alert that cannot be written is
+ * logged, and the text stands without it.
+ *
+ * Its own transaction, after the text has committed, because a statement
+ * Postgres refuses ends the whole transaction it is in, and one that waits too
+ * long on a lock does the same. The thread's row is locked before it is read,
+ * so a priority change or hand-off either is seen here or finds this alert.
+ */
+export async function raiseInboundTextAlert({
+  customer,
+  message,
+}: Pick<Awaited<ReturnType<typeof recordInboundText>>, "customer" | "message">) {
+  let type: NotificationType = NotificationType.NEW_INBOUND_MESSAGE;
+
+  try {
+    await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT 1 FROM "Conversation" WHERE "id" = ${message.conversationId} FOR NO KEY UPDATE`;
+      const current = await tx.conversation.findUniqueOrThrow({ where: { id: message.conversationId } });
+
+      if (current.assignedUserId) {
+        await notifyAssigneeTx(tx, {
+          type: NotificationType.NEW_INBOUND_MESSAGE,
+          title: "New customer message",
+          ...quotedCustomerText(customer.name, message),
+          recipientUserId: current.assignedUserId,
+          conversationId: current.id,
+          department: current.department,
+          subjectPriority: current.priority,
+        });
+      } else {
+        type = NotificationType.UNASSIGNED_CONVERSATION;
+        await notifyManagersTx(tx, {
+          type: NotificationType.UNASSIGNED_CONVERSATION,
+          title: "New unassigned customer message",
+          ...quotedCustomerText(customer.name, message),
+          conversationId: current.id,
+          department: current.department,
+          // The thread's own rank, exactly as the sweep reads it. Hard-coding
+          // HIGH here listed a LOW thread above every NORMAL alert on the rail.
+          subjectPriority: current.priority,
+        });
+      }
+    });
+  } catch (error) {
+    logAlertNotSaved(type, message.conversationId, error);
+  }
+}
+
+/** One text from a customer: stored, then the staff told. Throws only when it could not be stored. */
+export async function receiveInboundText(input: InboundText) {
+  await raiseInboundTextAlert(await prisma.$transaction((tx) => recordInboundText(tx, input)));
 }

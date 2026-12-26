@@ -12,6 +12,7 @@ import {
   Prisma,
 } from "@/generated/prisma/client";
 import type { AppUser } from "@/lib/data";
+import { databaseErrorCode, isUniqueViolation } from "@/lib/database-error";
 import { endOfDealershipDay } from "@/lib/dealership-day";
 import { prisma } from "@/lib/prisma";
 import { attendedSinceInbound, attendsToCustomer, slaMinutesForDepartment, type AttendedMessage } from "@/lib/sla";
@@ -314,16 +315,17 @@ async function reviveNotifications(where: Prisma.NotificationWhereInput) {
   );
 }
 
-// A raw statement reports Postgres' refusal as P2010 with the SQLSTATE inside;
-// only a model query translates it to P2002.
-function isUniqueViolation(error: unknown) {
-  if (!(error instanceof Prisma.PrismaClientKnownRequestError)) {
-    return false;
-  }
-
-  const cause = (error.meta?.driverAdapterError as { cause?: { originalCode?: string } } | undefined)?.cause;
-
-  return error.code === "P2002" || cause?.originalCode === "23505";
+/**
+ * The trace a text's alert leaves when it cannot be written. The text it was
+ * about is already stored and its writer does not try again, so without this
+ * line a missing alert looks like none was due. The code and the thread, never
+ * the error: see `databaseErrorCode`.
+ */
+export function logAlertNotSaved(type: NotificationType, conversationId: string, error: unknown) {
+  // One string, because an object this long is printed over several lines.
+  console.error(
+    `A staff alert could not be saved. type=${type} conversationId=${conversationId} code=${databaseErrorCode(error)}`,
+  );
 }
 
 export async function notifyManagersTx(client: Prisma.TransactionClient, draft: NotificationDraft) {

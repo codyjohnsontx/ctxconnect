@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, before, describe, it } from "node:test";
+import { format } from "node:util";
 import { PrismaPg } from "@prisma/adapter-pg";
 import twilio from "twilio";
 import { PrismaClient } from "../src/generated/prisma/client";
@@ -13,6 +14,7 @@ import {
   Priority,
   Role,
 } from "../src/generated/prisma/enums";
+import { isUniqueViolation } from "../src/lib/database-error";
 import { type Browser, runAs, signIn } from "./signed-in-request";
 
 // An alert about a thread ranks where the thread ranks, and two writers read
@@ -63,12 +65,12 @@ describe("an alert carries the priority its thread has", { skip: !databaseUrl &&
     }).$extends({
       query: {
         notification: {
+          // Refused by Postgres itself, which ends the transaction it is in: a
+          // recipient who does not exist. A throw here would prove nothing.
           async createMany({ args, query }) {
-            if (failAlerts) {
-              throw new Error("The alert could not be written.");
-            }
+            const rows = Array.isArray(args.data) ? args.data : [args.data];
 
-            return query(args);
+            return query(failAlerts ? { ...args, data: rows.map((row) => ({ ...row, recipientUserId: "nobody" })) } : args);
           },
         },
       },
@@ -197,6 +199,34 @@ describe("an alert carries the priority its thread has", { skip: !databaseUrl &&
       select: { type: true, recipientUserId: true, priority: true },
     });
 
+  /** Runs `run` with every alert write refused, and returns the lines it logged. */
+  async function refusingAlerts(run: () => Promise<unknown>) {
+    const lines: string[] = [];
+    const logged = console.error;
+    console.error = (...line: unknown[]) => void lines.push(format(...line));
+    failAlerts = true;
+    try {
+      await run();
+    } finally {
+      failAlerts = false;
+      console.error = logged;
+    }
+
+    return lines;
+  }
+
+  /** One line that says which alert failed, where and why, and nothing about the customer. */
+  function assertAlertLogged(lines: string[], type: NotificationType, on: Thread, body: string) {
+    assert.equal(lines.length, 1);
+    assert.ok(!lines[0].includes("\n"), "one line");
+    for (const wanted of [type, on.id, "P2003", "23503"]) {
+      assert.ok(lines[0].includes(wanted), `${wanted} is missing from: ${lines[0]}`);
+    }
+    for (const personal of [body, on.customer.phone, on.customer.name]) {
+      assert.ok(!lines[0].includes(personal), `${personal} is in: ${lines[0]}`);
+    }
+  }
+
   /** Twilio's inbound webhook, signed the way Twilio signs it. */
   function deliver(message: ReturnType<typeof text>) {
     const fields = { From: message.from, Body: message.body, MessageSid: message.twilioSid, NumMedia: "0" };
@@ -238,7 +268,7 @@ describe("an alert carries the priority its thread has", { skip: !databaseUrl &&
     const edit = await heldOpen((tx) =>
       tx.conversation.update({ where: { id: held.id }, data: { priority: Priority.URGENT } }),
     );
-    const landing = prisma.$transaction((tx) => inbound.recordInboundText(tx, text(held)));
+    const landing = deliver(text(held));
     await waiting(1);
     edit.commit();
     await Promise.all([edit.done, landing]);
@@ -253,7 +283,7 @@ describe("an alert carries the priority its thread has", { skip: !databaseUrl &&
     const edit = await heldOpen((tx) =>
       tx.conversation.update({ where: { id: held.id }, data: { assignedUserId: ids.cover } }),
     );
-    const landing = prisma.$transaction((tx) => inbound.recordInboundText(tx, text(held)));
+    const landing = deliver(text(held));
     await waiting(1);
     edit.commit();
     await Promise.all([edit.done, landing]);
@@ -265,11 +295,14 @@ describe("an alert carries the priority its thread has", { skip: !databaseUrl &&
 
   it("when the priority changes while a text is landing", async () => {
     const held = await thread(ids.advisor);
-    const landing = await heldOpen((tx) => inbound.recordInboundText(tx, text(held)));
-    const raising = save(editor, held.id, ids.advisor, Priority.URGENT);
+    // Holding the advisor's account stops the alert at its insert.
+    const hold = await heldOpen((tx) => tx.$queryRaw`SELECT 1 FROM "User" WHERE "id" = ${ids.advisor} FOR UPDATE`);
+    const landing = deliver(text(held));
     await waiting(1);
-    landing.commit();
-    await Promise.all([landing.done, raising]);
+    const raising = save(editor, held.id, ids.advisor, Priority.URGENT);
+    await waiting(2, raising);
+    hold.commit();
+    await Promise.all([hold.done, landing, raising]);
 
     assert.deepEqual(await alerts(held.id), [
       { type: NotificationType.NEW_INBOUND_MESSAGE, recipientUserId: ids.advisor, priority: Priority.URGENT },
@@ -315,7 +348,7 @@ describe("an alert carries the priority its thread has", { skip: !databaseUrl &&
   /** A thread whose customer texted first, so the gate lets a reply go. */
   async function textedThread() {
     const held = await thread(ids.advisor);
-    await prisma.$transaction((tx) => inbound.recordInboundText(tx, text(held)));
+    await inbound.receiveInboundText(text(held));
 
     return held;
   }
@@ -446,14 +479,13 @@ describe("an alert carries the priority its thread has", { skip: !databaseUrl &&
     const sid = newSid();
     const reply = await sentReply(reported, DeliveryStatus.SENT, sid);
 
-    failAlerts = true;
-    try {
-      assert.notEqual((await refusedReply(refused)).status, 200);
-      await assert.rejects(report(reply.id, sid, "failed"), /The alert could not be written/);
-    } finally {
-      failAlerts = false;
-    }
+    const refusedLines = await refusingAlerts(async () => assert.notEqual((await refusedReply(refused)).status, 200));
+    const reportedLines = await refusingAlerts(async () =>
+      assert.equal((await report(reply.id, sid, "failed")).status, 200),
+    );
 
+    assertAlertLogged(refusedLines, NotificationType.MESSAGE_FAILED, refused, "Yes, ready at 3.");
+    assertAlertLogged(reportedLines, NotificationType.MESSAGE_FAILED, reported, "Yes, ready at 3.");
     assert.equal(await replyStatus(refused.id), DeliveryStatus.FAILED);
     assert.equal(await replyStatus(reported.id), DeliveryStatus.FAILED);
   });
@@ -515,7 +547,7 @@ describe("an alert carries the priority its thread has", { skip: !databaseUrl &&
 
   it("when an alert already read is put back after the priority changed", async () => {
     const held = await thread(ids.advisor);
-    await prisma.$transaction((tx) => inbound.recordInboundText(tx, text(held)));
+    await inbound.receiveInboundText(text(held));
     await runAs(editor, () => actions.markConversationRead(held.id));
     await save(editor, held.id, ids.advisor, Priority.URGENT);
 
@@ -528,33 +560,82 @@ describe("an alert carries the priority its thread has", { skip: !databaseUrl &&
     ]);
   });
 
-  it("stores a text once however often Twilio delivers it", async () => {
+  it("stores a text once when Twilio delivers it twice at once, and answers both ok", async () => {
     const held = await thread(ids.advisor);
     const message = text(held);
+    // Holding the customer keeps both deliveries past the look for a stored
+    // copy and short of the insert, so only the database can tell them apart.
+    const hold = await heldOpen((tx) => tx.$queryRaw`SELECT 1 FROM "Customer" WHERE "id" = ${held.customerId} FOR UPDATE`);
+    const deliveries = Promise.all([deliver(message), deliver(message)]);
+    await waiting(2, deliveries);
+    hold.commit();
+    await hold.done;
 
-    await Promise.allSettled([deliver(message), deliver(message)]);
+    assert.deepEqual((await deliveries).map(({ status }) => status), [200, 200]);
     assert.equal((await deliver(message)).status, 200);
-
     assert.equal(await prisma.message.count({ where: { twilioSid: message.twilioSid } }), 1);
     assert.equal((await alerts(held.id)).length, 1);
   });
 
-  it("reports a text whose alert failed as undelivered, so delivering it again stores both", async () => {
-    const held = await thread(ids.advisor);
-    const message = text(held);
+  it("stores a first text once when Twilio delivers it twice at once, and answers both ok", async () => {
+    count += 1;
+    const from = `+1666${parseInt(suffix.slice(0, 5), 16) % 10000}${1000 + count}`;
+    const message = { ...text(await thread(ids.advisor)), from };
+    // Nobody has met this number, so both deliveries set out to add the customer.
+    // Adding a stranger's thread takes this table, which stops the first with
+    // the customer added and not committed, and the second behind it.
+    const hold = await heldOpen((tx) => tx.$executeRaw`LOCK TABLE "Conversation" IN SHARE MODE`);
+    const deliveries = Promise.all([deliver(message), deliver(message)]);
+    await waiting(2, deliveries);
+    hold.commit();
+    await hold.done;
 
-    failAlerts = true;
-    try {
-      await assert.rejects(deliver(message), /The alert could not be written/);
-    } finally {
-      failAlerts = false;
+    assert.deepEqual((await deliveries).map(({ status }) => status), [200, 200]);
+    assert.equal(await prisma.message.count({ where: { twilioSid: message.twilioSid } }), 1);
+    const met = await prisma.customer.findUniqueOrThrow({ where: { phone: from }, include: { conversations: true } });
+    assert.equal(met.conversations.length, 1);
+    await prisma.conversation.updateMany({ where: { customerId: met.id }, data: { status: ConversationStatus.CLOSED } });
+  });
+
+  it("keeps a customer's text, and says what failed, when its alert cannot be written", async () => {
+    for (const held of [await thread(ids.advisor), await thread(null)]) {
+      const message = text(held);
+
+      const lines = await refusingAlerts(async () => assert.equal((await deliver(message)).status, 200));
+
+      assert.equal(await prisma.message.count({ where: { twilioSid: message.twilioSid } }), 1);
+      const kept = await prisma.conversation.findUniqueOrThrow({ where: { id: held.id } });
+      assert.equal(kept.unread, true);
+      assert.equal(kept.status, ConversationStatus.WAITING_ON_STAFF);
+      assert.deepEqual(await alerts(held.id), []);
+      assertAlertLogged(
+        lines,
+        held.assignedUserId ? NotificationType.NEW_INBOUND_MESSAGE : NotificationType.UNASSIGNED_CONVERSATION,
+        held,
+        message.body,
+      );
     }
+  });
 
-    assert.equal((await deliver(message)).status, 200);
-    assert.equal(
-      await prisma.message.count({ where: { conversationId: held.id, direction: MessageDirection.INBOUND } }),
-      1,
-    );
-    assert.equal((await alerts(held.id)).length, 1);
+  it("still fails when the text itself cannot be stored", async () => {
+    const held = await thread(ids.advisor);
+    // Postgres stores no NUL in a text column.
+    const message = { ...text(held), body: "Is my bike\u0000 ready?" };
+
+    await assert.rejects(deliver(message));
+
+    assert.equal(await prisma.message.count({ where: { twilioSid: message.twilioSid } }), 0);
+    assert.deepEqual(await alerts(held.id), []);
+  });
+
+  it("takes only the message id's own constraint for a repeat delivery", async () => {
+    const held = await thread(ids.advisor);
+    const sid = newSid();
+    await sentReply(held, DeliveryStatus.SENT, sid);
+    const refusal = (write: Promise<unknown>) => write.then(() => assert.fail("it was written"), (error: unknown) => error);
+
+    assert.equal(isUniqueViolation(await refusal(sentReply(held, DeliveryStatus.SENT, sid)), "twilioSid"), true);
+    const samePhone = prisma.customer.create({ data: { name: "Again", phone: held.customer.phone } });
+    assert.equal(isUniqueViolation(await refusal(samePhone), "twilioSid"), false);
   });
 });

@@ -101,15 +101,13 @@ describe("a reply answers the new-message alert", { skip: !databaseUrl && "TEST_
 
   /** A text from the customer, written exactly as the inbound webhook writes one. */
   async function customerTexts(thread: Thread, body = "Is my bike ready?") {
-    await prisma.$transaction((tx) =>
-      inbound.recordInboundText(tx, {
-        from: thread.customer.phone,
-        body,
-        twilioSid: `SMin${suffix}${randomUUID().replace(/-/g, "").slice(0, 16)}`,
-        mediaUrl: null,
-        numMedia: 0,
-      }),
-    );
+    await inbound.receiveInboundText({
+      from: thread.customer.phone,
+      body,
+      twilioSid: `SMin${suffix}${randomUUID().replace(/-/g, "").slice(0, 16)}`,
+      mediaUrl: null,
+      numMedia: 0,
+    });
   }
 
   /** A thread whose customer is waiting on an answer. */
@@ -294,7 +292,7 @@ describe("a reply answers the new-message alert", { skip: !databaseUrl && "TEST_
     const committing = new Promise<void>((resolve) => (commitText = resolve));
     const texting = prisma.$transaction(
       async (tx) => {
-        await inbound.recordInboundText(tx, {
+        const stored = await inbound.recordInboundText(tx, {
           from: thread.customer.phone,
           body: "Actually, can it be 4 instead?",
           twilioSid: `SMin${suffix}${randomUUID().replace(/-/g, "").slice(0, 16)}`,
@@ -303,6 +301,8 @@ describe("a reply answers the new-message alert", { skip: !databaseUrl && "TEST_
         });
         textWritten();
         await committing;
+
+        return stored;
       },
       { timeout: 20_000 },
     );
@@ -311,7 +311,7 @@ describe("a reply answers the new-message alert", { skip: !databaseUrl && "TEST_
     const settling = callback(statusCallback, { MessageSid: `SMmid${suffix}${count}`, MessageStatus: "sent" });
     await new Promise((resolve) => setTimeout(resolve, 300));
     commitText();
-    await Promise.all([texting, settling]);
+    await Promise.all([texting.then(inbound.raiseInboundTextAlert), settling]);
 
     // Each text keeps the row it raised, so the settling reply cannot reach the new one.
     assert.ok((await standing(thread.id, advisor)) > 0, "the text that landed is still waiting on an answer");

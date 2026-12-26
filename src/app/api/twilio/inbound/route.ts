@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { Prisma } from "@/generated/prisma/client";
-import { recordInboundText } from "@/lib/inbound-text";
+import { isUniqueViolation } from "@/lib/database-error";
+import { receiveInboundText } from "@/lib/inbound-text";
 import { normalizePhone } from "@/lib/phone";
 import { prisma } from "@/lib/prisma";
 import { logAuthenticatedTwilioPayloadIssue, verifyTwilioWebhook } from "@/lib/twilio";
@@ -47,16 +47,10 @@ export async function POST(request: Request) {
   }
 
   try {
-    await prisma.$transaction((tx) =>
-      recordInboundText(tx, { from, body, twilioSid, mediaUrl: mediaUrl || null, numMedia }),
-    );
+    await receiveInboundText({ from, body, twilioSid, mediaUrl: mediaUrl || null, numMedia });
   } catch (error) {
-    if (
-      error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === "P2002" &&
-      Array.isArray(error.meta?.target) &&
-      error.meta.target.includes("twilioSid")
-    ) {
+    // Another delivery of this same text got there first and has stored it.
+    if (isUniqueViolation(error, "twilioSid")) {
       return new NextResponse("ok", { status: 200 });
     }
 
