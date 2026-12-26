@@ -415,9 +415,8 @@ PR 2:
   customer's newest text on any thread must be within 18 calendar months
   (UTC, clamped to the month's end). A reply always rests on a text from the
   last day, so it cannot lapse.
-- Quiet hours are wired with `CONTACT_WINDOW = ALWAYS_OPEN`; PR 4 replaces that
-  one line. A reply already skips the window (decision 1b), and the recipient's
-  zone is the dealership's until `Customer.timeZone` exists.
+- The gate takes the contact window as a policy, `CONTACT_WINDOW`, and a reply
+  skips it (decision 1b). PR 4 below sets the hours and the recipient's zone.
 - `src/lib/sms-send.ts` `sendCustomerText` locks the customer row, reads the
   ledger and the thread, and either writes the `Message` as `QUEUED` with
   `consentEventId` or writes `AuditLog` `sms.send.blocked` (reason, user,
