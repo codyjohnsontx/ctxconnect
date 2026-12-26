@@ -57,6 +57,7 @@ import {
 import { prisma } from "@/lib/prisma";
 import {
   CONTACT_WINDOW,
+  SEND_BLOCKED_ACTION,
   type SendBlock,
   type SendDecision,
   type SendPermit,
@@ -269,7 +270,7 @@ async function auditBlocked(
   await db.auditLog.create({
     data: {
       userId: target.userId,
-      action: "sms.send.blocked",
+      action: SEND_BLOCKED_ACTION,
       entity: "Conversation",
       entityId: target.conversation.id,
       metadata: {
