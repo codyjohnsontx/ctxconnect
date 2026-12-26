@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
 import { InboxView } from "@/components/inbox-view";
+import { stopReviewFor } from "@/lib/consent-review";
 import { getInboxData } from "@/lib/data";
 import { DEMO_BRIEF_COOKIE, demoVisit, heldBackBriefPhone } from "@/lib/demo-visit";
 import { canAccessConversation } from "@/lib/permissions";
@@ -42,6 +43,8 @@ export default async function ConversationPage({ params, searchParams }: PagePro
     heldBackBriefPhone: heldBackBriefPhone(user, (await cookies()).get(DEMO_BRIEF_COOKIE)?.value),
   });
 
+  const stopReview = await stopReviewFor(user, conversation.customerId);
+
   if (!data.selectedConversation) {
     notFound();
   }
@@ -54,6 +57,7 @@ export default async function ConversationPage({ params, searchParams }: PagePro
       demoVisit={demoVisit(user)}
       currentUser={user}
       sendBlock={sendBlock}
+      stopReview={stopReview}
     />
   );
 }

@@ -57,6 +57,16 @@ import {
   type CustomerProfileSaveResult,
   checkCustomerProfile,
 } from "@/lib/customer-identity";
+import {
+  CONSENT_CHANGED,
+  CONSENT_DATE_UNREADABLE,
+  CONSENT_DEMO_REFUSED,
+  type ConsentRecordResult,
+  checkConsentEvidence,
+  isConsentRecordOption,
+  isReviewAnswer,
+} from "@/lib/consent-record";
+import { answerStopReview, recordStaffConsent, syncConsentReviewAlert } from "@/lib/consent-review";
 import { readResolvesNotificationTypes } from "@/lib/notification-facts";
 import { instantFromZonedIso } from "@/lib/follow-ups";
 import { scopedConversationWhere } from "@/lib/data";
@@ -262,6 +272,12 @@ export async function updateConversation(formData: FormData) {
     return { previous, updated };
   });
 
+  // A possible stop request on this customer goes to whoever holds the thread
+  // now, at the rank its age gives it.
+  if (previous.assignedUserId !== updated.assignedUserId || previous.priority !== updated.priority) {
+    await syncConsentReviewAlert(updated.customerId);
+  }
+
   revalidatePath("/inbox");
   revalidatePath("/command-center");
 
@@ -384,6 +400,98 @@ export async function updateCustomerProfile(formData: FormData): Promise<Custome
   revalidatePath("/command-center");
 
   return { ok: true };
+}
+
+function revalidateConsent() {
+  revalidatePath("/inbox");
+  revalidatePath("/customers");
+  revalidatePath("/command-center");
+}
+
+/**
+ * Consent a customer gave, or a stop request they made, any way but by text,
+ * and corrections to either. Open to whoever may edit the customer's details.
+ *
+ * Every refusal she can act on comes back as a sentence for the form. The demo
+ * is refused because its visitors share one account and the ledger keeps every
+ * record for good, a reseed included.
+ */
+export async function recordCustomerConsent(formData: FormData): Promise<ConsentRecordResult> {
+  const user = await requireUser();
+  const customerId = String(formData.get("customerId") ?? "");
+  const option = String(formData.get("option") ?? "");
+  const happenedAt = String(formData.get("happenedAt") ?? "");
+
+  if (!customerId || !isConsentRecordOption(option)) {
+    throw new Error("A customer and a kind of consent record are required.");
+  }
+
+  await requireCustomerAccess(user, customerId);
+
+  if (user.isDemo) {
+    return { ok: false, message: CONSENT_DEMO_REFUSED };
+  }
+
+  const checked = checkConsentEvidence(String(formData.get("evidence") ?? ""));
+
+  if (!checked.ok) {
+    return checked;
+  }
+
+  const instant = happenedAt ? instantFromZonedIso(happenedAt) : null;
+
+  if (happenedAt && !instant) {
+    return { ok: false, message: CONSENT_DATE_UNREADABLE };
+  }
+
+  const result = await recordStaffConsent({
+    userId: user.id,
+    customerId,
+    option,
+    evidence: checked.evidence,
+    happenedAt: instant,
+    seen: {
+      eventId: String(formData.get("seenEventId") ?? "") || null,
+      reviewId: String(formData.get("seenReviewId") ?? "") || null,
+    },
+    acknowledged: formData.get("acknowledged") === "true",
+  });
+
+  // A refusal too: it usually means the card is showing an older record.
+  revalidateConsent();
+
+  return result;
+}
+
+/**
+ * The answer to a text that may be a stop request. Only somebody who may read
+ * that text may say what it meant, so access is asked of its own thread.
+ */
+export async function answerPossibleStop(formData: FormData): Promise<ConsentRecordResult> {
+  const user = await requireUser();
+  const messageId = String(formData.get("messageId") ?? "");
+  const answer = String(formData.get("answer") ?? "");
+
+  if (!messageId || !isReviewAnswer(answer)) {
+    throw new Error("A text and an answer are required.");
+  }
+
+  const text = await prisma.message.findUnique({ where: { id: messageId }, select: { conversationId: true } });
+
+  if (!text) {
+    return { ok: false, message: CONSENT_CHANGED };
+  }
+
+  const conversation = await requireConversationAccess(user, text.conversationId);
+
+  if (user.isDemo) {
+    return { ok: false, message: CONSENT_DEMO_REFUSED };
+  }
+
+  const result = await answerStopReview({ userId: user.id, customerId: conversation.customerId, messageId, answer });
+  revalidateConsent();
+
+  return result;
 }
 
 /**
