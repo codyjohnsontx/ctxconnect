@@ -6,6 +6,7 @@ import twilio from "twilio";
 import { PrismaClient } from "../src/generated/prisma/client";
 import {
   ConversationStatus,
+  DeliveryStatus,
   Department,
   MessageDirection,
   NotificationType,
@@ -17,8 +18,9 @@ import { type Browser, runAs, signIn } from "./signed-in-request";
 // An alert about a thread ranks where the thread ranks, and two writers read
 // that rank before they wrote the alert: assigning a thread, and a customer's
 // text landing on it. A priority change committing in between left the alert at
-// the old rank, and nothing raises either alert again to correct it. Each race
-// here is two real transactions, held at the moment they cross by row locks.
+// the old rank, and nothing raises either alert again to correct it. A text that
+// failed read it before waiting on Twilio, so it is raced here too. Each race
+// is two real transactions, held at the moment they cross by row locks.
 //
 // It writes, so it runs only when TEST_DATABASE_URL names a migrated,
 // disposable database; CI's build job points it at its throwaway Postgres.
@@ -27,6 +29,8 @@ const databaseUrl = process.env.TEST_DATABASE_URL;
 type Actions = typeof import("../src/app/actions");
 type Inbound = typeof import("../src/lib/inbound-text");
 type InboundRoute = typeof import("../src/app/api/twilio/inbound/route");
+type SmsSend = typeof import("../src/lib/sms-send");
+type StatusRoute = typeof import("../src/app/api/twilio/status/route");
 
 const suffix = randomUUID().replace(/-/g, "").slice(0, 10);
 const applicationName = `alert-priority-${suffix}`;
@@ -38,6 +42,8 @@ describe("an alert carries the priority its thread has", { skip: !databaseUrl &&
   let actions: Actions;
   let inbound: Inbound;
   let inboundRoute: InboundRoute;
+  let smsSend: SmsSend;
+  let statusRoute: StatusRoute;
   let assigner: Browser;
   let editor: Browser;
   let failAlerts = false;
@@ -71,6 +77,8 @@ describe("an alert carries the priority its thread has", { skip: !databaseUrl &&
     actions = await import("../src/app/actions");
     inbound = await import("../src/lib/inbound-text");
     inboundRoute = await import("../src/app/api/twilio/inbound/route");
+    smsSend = await import("../src/lib/sms-send");
+    statusRoute = await import("../src/app/api/twilio/status/route");
 
     const user = async (name: string, role: Role) =>
       (
@@ -266,6 +274,177 @@ describe("an alert carries the priority its thread has", { skip: !databaseUrl &&
     assert.deepEqual(await alerts(held.id), [
       { type: NotificationType.NEW_INBOUND_MESSAGE, recipientUserId: ids.advisor, priority: Priority.URGENT },
     ]);
+  });
+
+  /** A thread whose customer texted first, so the gate lets a reply go. */
+  async function textedThread() {
+    const held = await thread(ids.advisor);
+    await prisma.$transaction((tx) => inbound.recordInboundText(tx, text(held)));
+
+    return held;
+  }
+
+  /** The advisor's reply, with Twilio played by a transport that refuses it. */
+  const refusedReply = (on: Thread, beforeRefusing: () => Promise<unknown> = async () => {}) =>
+    smsSend.sendCustomerText(
+      { userId: ids.advisor, conversation: on, body: "Yes, ready at 3." },
+      {
+        transport: async () => {
+          await beforeRefusing();
+          throw Object.assign(new Error("Invalid 'To' number"), { status: 400, code: 21211 });
+        },
+      },
+    );
+
+  const sentReply = (on: Thread, deliveryStatus: DeliveryStatus, twilioSid: string | null) =>
+    prisma.message.create({
+      data: {
+        conversationId: on.id,
+        senderUserId: ids.advisor,
+        direction: MessageDirection.OUTBOUND,
+        body: "Yes, ready at 3.",
+        deliveryStatus,
+        twilioSid,
+      },
+    });
+
+  const newSid = () => `SM${suffix}${randomUUID().replace(/-/g, "").slice(0, 16)}`;
+
+  /** Twilio's status callback for one of our texts, signed the way Twilio signs it. */
+  function report(messageId: string, twilioSid: string, status: string) {
+    const url = smsSend.statusCallbackUrl(messageId) ?? "";
+    const fields = { MessageSid: twilioSid, MessageStatus: status };
+
+    return statusRoute.POST(
+      new Request(url, {
+        method: "POST",
+        headers: {
+          "content-type": "application/x-www-form-urlencoded",
+          "x-twilio-signature": twilio.getExpectedTwilioSignature(AUTH_TOKEN, url, fields),
+        },
+        body: new URLSearchParams(fields).toString(),
+      }),
+    );
+  }
+
+  /** The managers' copies of the failed-text alert, which other suites' managers may hold too. */
+  const failureAlerts = (conversationId: string) =>
+    prisma.notification.findMany({
+      where: {
+        conversationId,
+        type: NotificationType.MESSAGE_FAILED,
+        recipientUserId: { in: [ids.assigner, ids.editor] },
+      },
+      select: { priority: true, department: true },
+    });
+
+  const twice = (priority: Priority, department: Department = Department.SERVICE) => [
+    { priority, department },
+    { priority, department },
+  ];
+
+  const replyStatus = async (conversationId: string) =>
+    (await prisma.message.findFirstOrThrow({ where: { conversationId, direction: MessageDirection.OUTBOUND } }))
+      .deliveryStatus;
+
+  it("when the priority changed while Twilio was refusing a text", async () => {
+    const held = await textedThread();
+
+    const outcome = await refusedReply(held, () => save(editor, held.id, ids.advisor, Priority.URGENT));
+
+    assert.notEqual(outcome.status, 200);
+    assert.deepEqual(await failureAlerts(held.id), twice(Priority.URGENT));
+  });
+
+  it("when a text fails while the priority and department are changing", async () => {
+    const held = await textedThread();
+    const edit = await heldOpen((tx) =>
+      tx.conversation.update({
+        where: { id: held.id },
+        data: { priority: Priority.URGENT, department: Department.PARTS },
+      }),
+    );
+    const failing = refusedReply(held);
+    await waiting(1, failing);
+    edit.commit();
+    await Promise.all([edit.done, failing]);
+
+    assert.deepEqual(await failureAlerts(held.id), twice(Priority.URGENT, Department.PARTS));
+  });
+
+  it("when Twilio reports a failure while the priority is changing", async () => {
+    const held = await thread(ids.advisor);
+    const sid = newSid();
+    const reply = await sentReply(held, DeliveryStatus.SENT, sid);
+    const edit = await heldOpen((tx) =>
+      tx.conversation.update({ where: { id: held.id }, data: { priority: Priority.URGENT } }),
+    );
+    const reporting = report(reply.id, sid, "undelivered");
+    await waiting(1, reporting);
+    edit.commit();
+    const [, response] = await Promise.all([edit.done, reporting]);
+
+    assert.equal(response.status, 200);
+    assert.deepEqual(await failureAlerts(held.id), twice(Priority.URGENT));
+  });
+
+  it("when the priority changes while a failed text's alert is being written", async () => {
+    const held = await thread(ids.advisor);
+    const sid = newSid();
+    const reply = await sentReply(held, DeliveryStatus.SENT, sid);
+    // Holding a manager's account stops the alert at its insert.
+    const hold = await heldOpen((tx) => tx.$queryRaw`SELECT 1 FROM "User" WHERE "id" = ${ids.assigner} FOR UPDATE`);
+    const reporting = report(reply.id, sid, "failed");
+    await waiting(1);
+    const raising = save(editor, held.id, ids.advisor, Priority.URGENT);
+    await waiting(2, raising);
+    hold.commit();
+    await Promise.all([hold.done, reporting, raising]);
+
+    assert.deepEqual(await failureAlerts(held.id), twice(Priority.URGENT));
+  });
+
+  it("keeps a text marked failed when its alert cannot be written", async () => {
+    const refused = await textedThread();
+    const reported = await thread(ids.advisor);
+    const sid = newSid();
+    const reply = await sentReply(reported, DeliveryStatus.SENT, sid);
+
+    failAlerts = true;
+    try {
+      assert.notEqual((await refusedReply(refused)).status, 200);
+      await assert.rejects(report(reply.id, sid, "failed"), /The alert could not be written/);
+    } finally {
+      failAlerts = false;
+    }
+
+    assert.equal(await replyStatus(refused.id), DeliveryStatus.FAILED);
+    assert.equal(await replyStatus(reported.id), DeliveryStatus.FAILED);
+  });
+
+  it("settles a callback that lands while the send is recording the same text", async () => {
+    const held = await thread(ids.advisor);
+    const sid = newSid();
+    const reply = await sentReply(held, DeliveryStatus.SENDING, null);
+    // The send's own SENT write: the text first, then its thread.
+    let reachThread!: () => void;
+    const reaching = new Promise<void>((resolve) => (reachThread = resolve));
+    let marked!: () => void;
+    const hasMarked = new Promise<void>((resolve) => (marked = resolve));
+    const recording = prisma.$transaction(async (tx) => {
+      await tx.message.update({ where: { id: reply.id }, data: { deliveryStatus: DeliveryStatus.SENT, twilioSid: sid } });
+      marked();
+      await reaching;
+      await tx.conversation.update({ where: { id: held.id }, data: { unread: false } });
+    });
+    await hasMarked;
+    const reporting = report(reply.id, sid, "delivered");
+    await waiting(1);
+    reachThread();
+    const [, response] = await Promise.all([recording, reporting]);
+
+    assert.equal(response.status, 200);
+    assert.equal(await replyStatus(held.id), DeliveryStatus.DELIVERED);
   });
 
   it("without touching the rank of a follow-up on the thread, or an alert's own floor", async () => {

@@ -186,11 +186,14 @@ nothing.
   lowered, or stay HIGH on a thread later raised to URGENT, until a delivered
   status callback or closing the thread resolves it. Putting the re-rank where a
   thread's priority is edited would close it and is a write path this change
-  deliberately does not add. **Closed on 2026-12-25:** `updateConversation` now
-  re-ranks every alert about the thread, resolved ones included, in the
-  transaction that changes the priority (`rerankConversationNotificationsTx`).
-  Without it, a priority change that committed just after an assignment or a
-  customer's text left that alert at the old rank.
+  deliberately does not add. **Narrowed on 2026-12-25, not
+  closed:** `updateConversation` now re-ranks every alert about the thread,
+  resolved ones included, in the transaction that changes the priority
+  (`rerankConversationNotificationsTx`), and an assignment, a customer's text and
+  a failed text each raise their alert from the priority read under the thread's
+  row lock. So new alerts and priority edits keep the rank right from here on.
+  Nothing corrects the rows already stored: an alert stored earlier with an old
+  rank keeps it until its conversation's priority is changed or it is cleared.
 - **The guard against a new writer is textual.** A scan over the alert writers
   fails on a rank handed in as a constant. It matches the code as written today
   and a sufficiently indirect writer would slip past, the same best-effort bar
