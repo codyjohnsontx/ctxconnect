@@ -310,12 +310,13 @@ describe("the consent audit reads", { skip: !databaseUrl && "TEST_DATABASE_URL i
 
   const reader = () => ({ id: advisorId, role: Role.SERVICE, department: Department.SERVICE });
 
-  it("lists the ledger's events when the status cached on the customer is stale", async () => {
+  // The cache is left as the ledger writer set it: tests/consent-cache.test.ts
+  // checks every customer in this database while this suite runs, and a
+  // customer with consent events cannot be deleted afterwards.
+  it("lists every event of the ledger, where the customer row caches only the newest", async () => {
     const { customer } = await optedOutCustomer();
-    await prisma.customer.update({
-      where: { id: customer.id },
-      data: { smsConsent: SmsConsentStatus.GRANTED, smsConsentEventId: null },
-    });
+    const cached = await prisma.customer.findUniqueOrThrow({ where: { id: customer.id } });
+    assert.equal(cached.smsConsent, SmsConsentStatus.REVOKED);
 
     const history = await data.getConsentHistory(reader(), customer.id);
 
