@@ -38,6 +38,11 @@ because it is the first question a technical listener asks.
 
 Total 90 seconds. Land on each click, then stop talking.
 
+Run it before 9pm. Texts the store starts show as blocked outside 8am to 9pm on the
+customer's clock, so a live demo belongs in the day. In the evening a thread with no
+customer text in the last 24 hours shows the texting-hours notice, and Send is off
+until morning.
+
 ---
 
 ### Click 1 - `View demo` on the login page (0:00 - 0:30)
@@ -116,6 +121,41 @@ follow-up form, already titled. Save it.
 > whether the AI was actually useful, not just whether it ran."
 
 Stop there. Ninety seconds.
+
+---
+
+### One more step, only if they ask what stops a text - Lena Ortiz
+
+Not part of the ninety seconds. Use it when someone asks about opt-outs, consent, or
+what keeps an advisor from texting a customer who said stop.
+
+Lena's conversation is not in Alyssa's lane: it is a general enquiry held by the
+manager, so `View demo` cannot open it. Sign out, sign in as the general manager
+(`gm@ctxchat.local`, with the seeded password) and open **Lena Ortiz** from the queue
+or from Customers.
+
+Her own words show under each event only on a freshly seeded database. The nightly
+reseed leaves her consent history alone but deletes the texts it quotes, so after one
+the two events are listed without her words, and their dates stay those of the first
+seed while the thread shows newer ones. Seed an empty database before presenting if you
+want to point at her words.
+
+Point at two things, in this order:
+
+1. **The message box.** It is locked, and the line under it says why: *"They replied STOP
+   on* [the date]*. A START from their phone resumes texting; until then, call or email."*
+2. **Consent history**, on the customer card in the right-hand panel. Two lines, oldest
+   first: **Texting allowed**, *they texted first*, with its date; then **Opted out**,
+   *they replied STOP*, with its date.
+
+> "Nobody had to remember that Lena opted out. She texted first, she replied STOP, and
+> both are on her card with the date. The box will not send, and that is plain code
+> reading that record - the AI has no say in it."
+
+On a freshly seeded database only, add: *"And those are her own words under each one."*
+
+Do not try to prove it by sending. There is nothing to press, which is the point. Sign
+back in with `View demo` before you carry on.
 
 ## What not to volunteer
 

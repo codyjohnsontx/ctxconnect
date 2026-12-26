@@ -267,3 +267,60 @@ export function describeRefusal(
 export function refusalSentence(block: SendBlock) {
   return `${block.headline}. ${block.instruction}`;
 }
+
+/** The `AuditLog` action a refused send is recorded under. The row holds the reason and the body's length, never the body. */
+export const SEND_BLOCKED_ACTION = "sms.send.blocked";
+
+/** How far back Settings counts refused sends. */
+export const BLOCKED_SENDS_DAYS = 7;
+
+/**
+ * Why a send was refused, as Settings lists it. A `Record` over the refusals,
+ * so a new one does not compile until it has a line here.
+ */
+const BLOCKED_SEND_LABELS: Record<SendRefusal, string> = {
+  REVOKED: "The customer had opted out",
+  CONSENT_REVIEW: "A possible stop request was waiting for an answer",
+  NO_CONSENT: "No consent on record",
+  LAPSED: `No consent and no text from the customer in ${RELATIONSHIP_MONTHS} months`,
+  QUIET_HOURS: "Outside texting hours for the customer",
+  SEND_UNCONFIRMED: "An earlier text was still being confirmed",
+};
+
+// Recorded as REVOKED with `carrierBlock`, and counted apart: Attend's record
+// allowed the text and the carrier's did not, which is the one refusal that
+// says the two records had drifted.
+const CARRIER_BLOCK = { key: "CARRIER_BLOCK", label: "The carrier held a STOP that Attend had not recorded" };
+const UNKNOWN_REASON = { key: "OTHER", label: "Another reason" };
+
+export type BlockedSendSummary = {
+  total: number;
+  /** Most frequent first; only reasons that refused something. */
+  byReason: Array<{ key: string; label: string; count: number }>;
+};
+
+/**
+ * Counts refused sends by reason from the `metadata` of their audit rows. It
+ * reads the reason and the carrier mark and nothing else, and a row it cannot
+ * read is still counted, under "Another reason".
+ */
+export function summarizeBlockedSends(metadata: readonly unknown[]): BlockedSendSummary {
+  const lines = [
+    ...Object.entries(BLOCKED_SEND_LABELS).map(([key, label]) => ({ key, label, count: 0 })),
+    { ...CARRIER_BLOCK, count: 0 },
+    { ...UNKNOWN_REASON, count: 0 },
+  ];
+
+  for (const entry of metadata) {
+    const row = typeof entry === "object" && entry !== null ? (entry as { reason?: unknown; carrierBlock?: unknown }) : {};
+    const key = row.carrierBlock === true ? CARRIER_BLOCK.key : row.reason;
+    const line = lines.find((candidate) => candidate.key === key) ?? lines[lines.length - 1];
+    line.count += 1;
+  }
+
+  return {
+    total: metadata.length,
+    // A stable sort, so reasons that tie keep the order they are declared in.
+    byReason: lines.filter((line) => line.count > 0).sort((a, b) => b.count - a.count),
+  };
+}

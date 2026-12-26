@@ -18,8 +18,10 @@ import {
   scopedConversationWhere,
   unreachableDepartments,
 } from "@/lib/conversation-access";
+import { type ConsentHistoryEntry, consentHistory } from "@/lib/consent-history";
 import { syncConsentReviewAlerts } from "@/lib/consent-review";
 import { coverageLandsOn, openConversationWhere } from "@/lib/coverage";
+import { databaseErrorCode } from "@/lib/database-error";
 import { withoutHeldBack } from "@/lib/demo-visit";
 import { getIntegrationHealth } from "@/lib/env";
 import {
@@ -39,6 +41,7 @@ import { endOfDealershipDay, startOfDealershipDay } from "@/lib/dealership-day";
 import { type NewestReplyRow, newestRepliesQuery } from "@/lib/newest-reply-query";
 import { scopedTaskWhere } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
+import { BLOCKED_SENDS_DAYS, SEND_BLOCKED_ACTION, summarizeBlockedSends } from "@/lib/send-gate";
 import {
   conversationQueryWhere,
   escapeLikeWildcards,
@@ -1240,8 +1243,67 @@ export async function getCoverageBoard(): Promise<CoverageRow[]> {
   }));
 }
 
+/**
+ * A customer's consent history for the card, read from the ledger; null when
+ * it could not be read, so the card can say so rather than show an empty list.
+ * Who may read the evidence is decided in `src/lib/consent-history.ts`.
+ *
+ * The log names the customer and the error's code. Evidence is a customer's
+ * words and never goes in a log.
+ */
+export async function getConsentHistory(user: AppUser, customerId: string): Promise<ConsentHistoryEntry[] | null> {
+  try {
+    const customer = await prisma.customer.findUnique({
+      where: { id: customerId },
+      select: {
+        conversations: { select: { assignedUserId: true, department: true } },
+        consentEvents: {
+          select: {
+            id: true,
+            channel: true,
+            kind: true,
+            method: true,
+            occurredAt: true,
+            createdAt: true,
+            evidence: true,
+            recordedBy: { select: { name: true } },
+            message: {
+              select: {
+                body: true,
+                mediaUrl: true,
+                conversation: { select: { assignedUserId: true, department: true } },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    return customer ? consentHistory(customer, (thread) => canAccessConversation(user, thread)) : [];
+  } catch (error) {
+    console.error(
+      `The customer card could not read the consent history. customerId=${customerId} code=${databaseErrorCode(error)}`,
+    );
+    return null;
+  }
+}
+
+/**
+ * Sends the gate refused in the last week, by reason, from their audit rows.
+ * Only `metadata` is read, and it holds the reason and the body's length,
+ * never the body.
+ */
+async function getBlockedSends() {
+  const rows = await prisma.auditLog.findMany({
+    where: { action: SEND_BLOCKED_ACTION, createdAt: { gte: subDays(new Date(), BLOCKED_SENDS_DAYS) } },
+    select: { metadata: true },
+  });
+
+  return summarizeBlockedSends(rows.map((row) => row.metadata));
+}
+
 export async function getSettingsData() {
-  const [users, openConversations, holders, dealershipSettings, health] = await Promise.all([
+  const [users, openConversations, holders, dealershipSettings, health, blockedSends] = await Promise.all([
     prisma.user.findMany({
       orderBy: [{ role: "asc" }, { name: "asc" }],
       include: { coveredBy: { select: { id: true, name: true } } },
@@ -1256,6 +1318,7 @@ export async function getSettingsData() {
     coveredThreadHolders(),
     getDealershipSettings(),
     getIntegrationHealth(),
+    getBlockedSends(),
   ]);
 
   return {
@@ -1266,5 +1329,6 @@ export async function getSettingsData() {
     })),
     dealershipSettings,
     health,
+    blockedSends,
   };
 }
