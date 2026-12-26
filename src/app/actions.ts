@@ -1110,6 +1110,13 @@ export async function endConversationCoverage(formData: FormData) {
 
     const cover = returning.coveredBy;
 
+    // Every covered thread is locked before any of its alerts is touched, the
+    // order updateConversation takes them in. Alerts move here on threads that
+    // do not, so without this the two can each hold what the other waits for.
+    await tx.$executeRaw`
+      SELECT 1 FROM "Conversation" WHERE "coveredForUserId" = ${returningUserId} ORDER BY "id" FOR NO KEY UPDATE
+    `;
+
     const covered = await tx.conversation.findMany({
       where: { coveredForUserId: returningUserId },
       select: {

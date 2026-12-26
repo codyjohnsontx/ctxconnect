@@ -276,6 +276,42 @@ describe("an alert carries the priority its thread has", { skip: !databaseUrl &&
     ]);
   });
 
+  it("when the priority changes while the coverage the thread is under is ending", async () => {
+    // Covered for the advisor and routed on by hand, with an alert still
+    // addressed to the cover: ending the coverage moves the alert, not the thread.
+    const routedOn = await thread(ids.editor);
+    await prisma.user.update({
+      where: { id: ids.advisor },
+      data: { coveredByUserId: ids.cover, coveredSince: new Date() },
+    });
+    await prisma.conversation.update({ where: { id: routedOn.id }, data: { coveredForUserId: ids.advisor } });
+    await prisma.notification.create({
+      data: {
+        type: NotificationType.NEW_INBOUND_MESSAGE,
+        title: "New customer message",
+        recipientUserId: ids.cover,
+        conversationId: routedOn.id,
+      },
+    });
+
+    // Stops the save at its audit row, holding the thread but not yet its alert.
+    const hold = await heldOpen((tx) => tx.$queryRaw`SELECT 1 FROM "User" WHERE "id" = ${ids.assigner} FOR UPDATE`);
+    const raising = save(assigner, routedOn.id, ids.editor, Priority.URGENT);
+    await waiting(1);
+    const form = new FormData();
+    form.set("userId", ids.advisor);
+    form.set("outcome", "return");
+    const advisor = await signIn({ id: ids.advisor, isDemo: false });
+    const ending = runAs(advisor, () => actions.endConversationCoverage(form));
+    await waiting(2, ending);
+    hold.commit();
+    await Promise.all([hold.done, raising, ending]);
+
+    assert.deepEqual(await alerts(routedOn.id), [
+      { type: NotificationType.NEW_INBOUND_MESSAGE, recipientUserId: ids.editor, priority: Priority.URGENT },
+    ]);
+  });
+
   /** A thread whose customer texted first, so the gate lets a reply go. */
   async function textedThread() {
     const held = await thread(ids.advisor);
