@@ -40,6 +40,7 @@ import {
 // an unreadable ledger sends nothing.
 
 const NOW = new Date("2026-10-20T15:00:00Z");
+const MIDDAY = new Date("2026-10-20T17:00:00Z"); // Noon at the store.
 
 function event(kind: ConsentEventKind, occurredAt: Date | string, method?: ConsentMethod): ConsentEventFacts {
   const at = new Date(occurredAt);
@@ -153,6 +154,26 @@ describe("decideSend", () => {
       input({ consent: granted(), outbound: "REPLY", sendInFlight: longUnconfirmed }),
       "SEND_UNCONFIRMED",
     ],
+    [
+      "a zone nobody can read, starting a conversation",
+      input({ consent: granted(), recipientTimeZone: "America/Phonix", policy: CONTACT_WINDOW }),
+      "TIME_ZONE_UNREADABLE",
+    ],
+    [
+      "a zone nobody can read, as a reply, which no clock holds",
+      input({ consent: granted(), outbound: "REPLY", recipientTimeZone: "America/Phonix", policy: CONTACT_WINDOW }),
+      "ALLOWED",
+    ],
+    [
+      "a STOP, with a zone nobody can read too",
+      input({ consent: revoked, recipientTimeZone: "America/Phonix", policy: CONTACT_WINDOW }),
+      "REVOKED",
+    ],
+    [
+      "a possible stop request with the window closed",
+      input({ consent: granted(), openReview: asked, policy: closedUntil(NINE_AM) }),
+      "CONSENT_REVIEW",
+    ],
     ["a possible stop request from a customer with consent", input({ consent: granted(), openReview: asked }), "CONSENT_REVIEW"],
     [
       "a possible stop request, even as a reply",
@@ -195,9 +216,28 @@ describe("decideSend", () => {
     assert.deepEqual(decision, { allowed: false, reason: "QUIET_HOURS", opensAt: NINE_AM });
   });
 
-  it("holds every send to an always-open window until quiet hours ship", () => {
-    assert.equal(CONTACT_WINDOW, ALWAYS_OPEN);
-    assert.deepEqual(CONTACT_WINDOW(new Date("2026-10-21T08:00:00Z"), "America/Chicago"), { open: true });
+  it("holds a text the store starts to 8am to 9pm where the customer is", () => {
+    // 08:30 Central, 07:30 Mountain.
+    const now = new Date("2026-10-20T13:30:00Z");
+    const at = (recipientTimeZone: string) =>
+      decideSend(input({ consent: granted(), now, recipientTimeZone, policy: CONTACT_WINDOW }));
+
+    assert.equal(refusal(at("America/Chicago")), "ALLOWED");
+    assert.deepEqual(at("America/Denver"), {
+      allowed: false,
+      reason: "QUIET_HOURS",
+      opensAt: new Date("2026-10-20T14:00:00Z"),
+    });
+  });
+
+  it("lets a reply to a text from the last day go at any hour", () => {
+    const now = new Date("2026-10-21T03:00:00Z"); // 22:00 Central
+
+    assert.equal(refusal(decideSend(input({ consent: granted(), now, policy: CONTACT_WINDOW }))), "QUIET_HOURS");
+    assert.equal(
+      refusal(decideSend(input({ consent: granted(), now, policy: CONTACT_WINDOW, outbound: "REPLY" }))),
+      "ALLOWED",
+    );
   });
 
   it("issues a permit naming the grant it rests on", () => {
@@ -286,7 +326,7 @@ describe("describeRefusal", () => {
   it("dates a STOP and says how texting resumes", () => {
     const block = describeRefusal(
       { reason: "REVOKED", opensAt: null },
-      { event: { method: ConsentMethod.KEYWORD_STOP, occurredAt: stopAt }, openReview: null },
+      { event: { method: ConsentMethod.KEYWORD_STOP, occurredAt: stopAt }, openReview: null, recipientTimeZone: null },
     );
 
     assert.equal(block.headline, "They replied STOP");
@@ -298,7 +338,7 @@ describe("describeRefusal", () => {
   it("names the carrier when Twilio holds the STOP", () => {
     const block = describeRefusal(
       { reason: "REVOKED", opensAt: null },
-      { event: { method: ConsentMethod.PROVIDER_BLOCK, occurredAt: stopAt }, openReview: null },
+      { event: { method: ConsentMethod.PROVIDER_BLOCK, occurredAt: stopAt }, openReview: null, recipientTimeZone: null },
     );
 
     assert.match(block.headline, /carrier record shows a STOP/);
@@ -308,7 +348,7 @@ describe("describeRefusal", () => {
   it("dates any other opt-out without calling it a STOP reply", () => {
     const block = describeRefusal(
       { reason: "REVOKED", opensAt: null },
-      { event: { method: ConsentMethod.BACKFILL_LEGACY_FLAG, occurredAt: stopAt }, openReview: null },
+      { event: { method: ConsentMethod.BACKFILL_LEGACY_FLAG, occurredAt: stopAt }, openReview: null, recipientTimeZone: null },
     );
 
     assert.equal(block.headline, "They opted out");
@@ -316,7 +356,7 @@ describe("describeRefusal", () => {
   });
 
   it("names a possible stop request, dates it, and says where to answer it", () => {
-    const block = describeRefusal({ reason: "CONSENT_REVIEW", opensAt: null }, { event: null, openReview: asked });
+    const block = describeRefusal({ reason: "CONSENT_REVIEW", opensAt: null }, { event: null, openReview: asked, recipientTimeZone: null });
 
     assert.equal(block.headline, "Possible stop request");
     assert.equal(block.at, asked.askedAt);
@@ -325,15 +365,22 @@ describe("describeRefusal", () => {
 
   it("explains a lapsed relationship and quiet hours", () => {
     assert.match(
-      refusalSentence(describeRefusal({ reason: "LAPSED", opensAt: null }, { event: null, openReview: null })),
+      refusalSentence(describeRefusal({ reason: "LAPSED", opensAt: null }, { event: null, openReview: null, recipientTimeZone: null })),
       /18 months/,
     );
-    const quiet = describeRefusal({ reason: "QUIET_HOURS", opensAt: NINE_AM }, { event: null, openReview: null });
+    const quiet = describeRefusal(
+      { reason: "QUIET_HOURS", opensAt: NINE_AM },
+      { event: null, openReview: null, recipientTimeZone: "America/Denver" },
+    );
     assert.equal(quiet.opensAt, NINE_AM);
+    // The composer prints the opening on this clock as well as hers.
+    assert.equal(quiet.recipientTimeZone, "America/Denver");
+    // Nothing is queued, so nothing may suggest the draft goes by itself.
+    assert.match(quiet.instruction, /does not send it for you/);
   });
 
   it("says a text still being confirmed holds the next one, in the composer's sentence", () => {
-    const block = describeRefusal({ reason: "SEND_UNCONFIRMED", opensAt: null }, { event: null, openReview: null });
+    const block = describeRefusal({ reason: "SEND_UNCONFIRMED", opensAt: null }, { event: null, openReview: null, recipientTimeZone: null });
 
     assert.equal(
       refusalSentence(block),
@@ -348,12 +395,13 @@ describe("describeRefusal", () => {
       "REVOKED",
       "CONSENT_REVIEW",
       "LAPSED",
+      "TIME_ZONE_UNREADABLE",
       "QUIET_HOURS",
       "SEND_UNCONFIRMED",
     ];
 
     for (const reason of reasons) {
-      const block = describeRefusal({ reason, opensAt: null }, { event: null, openReview: null });
+      const block = describeRefusal({ reason, opensAt: null }, { event: null, openReview: null, recipientTimeZone: null });
       assert.equal(block.reason, reason);
       assert.ok(block.headline && block.instruction, reason);
     }
@@ -890,6 +938,98 @@ describe("the send path", { skip: !databaseUrl && "TEST_DATABASE_URL is not set"
 
     assert.deepEqual(await outboundRows(conversation.id), []);
     assert.deepEqual(await blockedAudits(conversation.id), []);
+  });
+
+  describe("quiet hours", () => {
+    const TEN_AT_NIGHT = new Date("2026-10-21T03:00:00Z"); // 22:00 Central, 21:00 Mountain, 20:00 Pacific
+    const EIGHT_CENTRAL = "2026-10-21T13:00:00.000Z";
+    const EIGHT_MOUNTAIN = "2026-10-21T14:00:00.000Z";
+
+    /** A thread the store has already answered, so the next text is one it starts. */
+    async function answeredThread(timeZone: string | null = null) {
+      const texted = await customerWhoTexted();
+      await prisma.customer.update({ where: { id: texted.customer.id }, data: { timeZone } });
+      await prisma.message.create({
+        data: {
+          conversationId: texted.conversation.id,
+          direction: MessageDirection.OUTBOUND,
+          body: "Yes, ready at 3.",
+          deliveryStatus: DeliveryStatus.SENT,
+        },
+      });
+
+      return texted;
+    }
+
+    const send = (conversation: Parameters<typeof target>[0], now: Date, transport = mustNotSend) =>
+      smsSend.sendCustomerText(target(conversation, "One more thing"), { now, transport });
+    const accepted = async () => ({ sid: `SMquiet${suffix}${count}` });
+
+    it("refuses a text the store starts at 22:00, saying when it opens, with an audit row and no Message", async () => {
+      const { customer, conversation } = await answeredThread();
+
+      const outcome = await send(conversation, TEN_AT_NIGHT);
+
+      assert.equal(outcome.status, 403);
+      assert.equal(outcome.payload.reason, "QUIET_HOURS");
+      assert.equal(outcome.payload.opensAt, EIGHT_CENTRAL);
+      assert.equal((await outboundRows(conversation.id)).length, 1, "only the reply that was already there");
+      const audits = await blockedAudits(conversation.id);
+      assert.deepEqual(
+        audits.map((audit) => audit.metadata),
+        [
+          {
+            reason: "QUIET_HOURS",
+            customerId: customer.id,
+            conversationId: conversation.id,
+            bodyLength: "One more thing".length,
+          },
+        ],
+      );
+
+      const block = await smsSend.previewSendBlock(
+        { customerId: customer.id, conversationId: conversation.id },
+        undefined,
+        { now: TEN_AT_NIGHT },
+      );
+      assert.equal(block?.reason, "QUIET_HOURS");
+      assert.equal(block?.opensAt?.toISOString(), EIGHT_CENTRAL);
+      assert.equal(block?.recipientTimeZone, "America/Chicago");
+    });
+
+    it("lets a reply to a text from the last day go at 22:00", async () => {
+      const { conversation } = await customerWhoTexted();
+
+      assert.equal((await send(conversation, TEN_AT_NIGHT, accepted)).status, 200);
+    });
+
+    it("reads the clock of the zone on the customer's card, and the store's when it is blank", async () => {
+      const mountain = await answeredThread("America/Denver");
+      const refused = await send(mountain.conversation, TEN_AT_NIGHT);
+      assert.equal(refused.payload.reason, "QUIET_HOURS");
+      assert.equal(refused.payload.opensAt, EIGHT_MOUNTAIN);
+
+      // The same moment is 20:00 for them once the card says Pacific.
+      await prisma.customer.update({
+        where: { id: mountain.customer.id },
+        data: { timeZone: "America/Los_Angeles" },
+      });
+      assert.equal((await send(mountain.conversation, TEN_AT_NIGHT, accepted)).status, 200);
+
+      const blank = await answeredThread("  ");
+      assert.equal((await send(blank.conversation, TEN_AT_NIGHT)).payload.opensAt, EIGHT_CENTRAL);
+    });
+
+    it("sends nothing the store starts to a customer whose stored zone cannot be read", async () => {
+      const { conversation } = await answeredThread("America/Phonix");
+
+      const outcome = await send(conversation, MIDDAY);
+
+      assert.equal(outcome.status, 403);
+      assert.equal(outcome.payload.reason, "TIME_ZONE_UNREADABLE");
+      assert.match(String(outcome.payload.error), /customer card/);
+      assert.equal((await outboundRows(conversation.id)).length, 1);
+    });
   });
 
   it("waits for a STOP that holds the customer's lock, then refuses", async () => {

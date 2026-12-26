@@ -25,12 +25,15 @@
  */
 import { ConsentMethod, SmsConsentStatus } from "@/generated/prisma/enums";
 import type { ConsentEventFacts, ConsentState } from "@/lib/consent";
+import { dailyWindow } from "@/lib/contact-window";
+import { isTimeZone } from "@/lib/time-zones";
 
 export type SendRefusal =
   | "NO_CONSENT"
   | "REVOKED"
   | "CONSENT_REVIEW"
   | "LAPSED"
+  | "TIME_ZONE_UNREADABLE"
   | "QUIET_HOURS"
   | "SEND_UNCONFIRMED";
 
@@ -48,10 +51,11 @@ export type ContactWindowPolicy = (now: Date, timeZone: string) => ContactWindow
 export const ALWAYS_OPEN: ContactWindowPolicy = () => ({ open: true });
 
 /**
- * The window every send is held to. Always open until quiet hours ship; owner
- * decision 11 keeps it a one-line setting, and this is the line.
+ * The window every text the store starts is held to: 8am to 9pm where the
+ * customer is, every day (owner decision 1). Decision 11 keeps it a one-line
+ * setting, and this is the line; `ALWAYS_OPEN` in its place turns it off.
  */
-export const CONTACT_WINDOW: ContactWindowPolicy = ALWAYS_OPEN;
+export const CONTACT_WINDOW: ContactWindowPolicy = dailyWindow({ opensAtHour: 8, closesAtHour: 21 });
 
 /** How long a customer text stays one a reply answers (owner decision 1b). */
 export const REPLY_WINDOW_MS = 24 * 60 * 60 * 1000;
@@ -101,6 +105,7 @@ export type SendGateInput = {
    */
   sendInFlight: { since: Date } | null;
   now: Date;
+  /** The zone on the customer's card, or the dealership's when the card has none. */
   recipientTimeZone: string;
   policy: ContactWindowPolicy;
 };
@@ -166,6 +171,11 @@ export function decideSend(input: SendGateInput): SendDecision {
       return { allowed: false, reason: "LAPSED", opensAt: null };
     }
 
+    // Whether it is too late to text them cannot be answered, so it is a no.
+    if (!isTimeZone(input.recipientTimeZone)) {
+      return { allowed: false, reason: "TIME_ZONE_UNREADABLE", opensAt: null };
+    }
+
     const window = input.policy(input.now, input.recipientTimeZone);
 
     if (!window.open) {
@@ -188,7 +198,9 @@ export function decideSend(input: SendGateInput): SendDecision {
  * What the composer says when it will not send. `at` is the moment the
  * headline is about, finished by the composer as "on <time>" through
  * `LocalTimestamp`, because a moment printed on the server is printed in UTC
- * (see `src/lib/dealership-day.ts`); `opensAt` is when quiet hours end.
+ * (see `src/lib/dealership-day.ts`); `opensAt` is when quiet hours end, which
+ * the composer prints on her clock and on the customer's, in
+ * `recipientTimeZone`.
  */
 export type SendBlock = {
   /** `UNREADABLE` is no refusal of the gate's: the composer's preview could not ask it. */
@@ -197,6 +209,7 @@ export type SendBlock = {
   at: Date | null;
   instruction: string;
   opensAt: Date | null;
+  recipientTimeZone: string | null;
 };
 
 const RESUME_AFTER_STOP = "A START from their phone resumes texting; until then, call or email.";
@@ -208,9 +221,11 @@ export function describeRefusal(
     event: Pick<ConsentEventFacts, "method" | "occurredAt"> | null;
     /** The open review the gate read, if any. */
     openReview: { askedAt: Date } | null;
+    /** The zone the gate read the customer's clock in; null when the gate was not what refused. */
+    recipientTimeZone: string | null;
   },
 ): SendBlock {
-  const blank = { reason: refusal.reason, at: null, opensAt: null };
+  const blank = { reason: refusal.reason, at: null, opensAt: null, recipientTimeZone: null };
 
   switch (refusal.reason) {
     case "REVOKED": {
@@ -250,8 +265,15 @@ export function describeRefusal(
       return {
         ...blank,
         headline: "It is outside texting hours for this customer",
-        instruction: "The draft stays here until then.",
+        instruction: "A draft stays in this box, and Attend does not send it for you.",
         opensAt: refusal.opensAt,
+        recipientTimeZone: context.recipientTimeZone,
+      };
+    case "TIME_ZONE_UNREADABLE":
+      return {
+        ...blank,
+        headline: "Attend cannot read this customer's time zone, so it cannot tell whether it is too late to text them",
+        instruction: "Choose their time zone again under Edit details on the customer card.",
       };
     case "SEND_UNCONFIRMED":
       return {

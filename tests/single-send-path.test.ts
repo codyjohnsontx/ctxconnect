@@ -102,7 +102,12 @@ describe("the single send path", () => {
   it("decides from the ledger, the clock and the thread, never from a model", () => {
     const imports = [...read(GATE).matchAll(/from\s+["']([^"']+)["']/g)].map((match) => match[1]).sort();
 
-    assert.deepEqual(imports, ["@/generated/prisma/enums", "@/lib/consent"]);
+    assert.deepEqual(imports, [
+      "@/generated/prisma/enums",
+      "@/lib/consent",
+      "@/lib/contact-window",
+      "@/lib/time-zones",
+    ]);
   });
 
   it("reads the Twilio credentials only in env.ts", () => {

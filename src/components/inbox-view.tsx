@@ -778,6 +778,7 @@ export function InboxView({
                   phone: selectedConversation.customer.phone,
                   email: selectedConversation.customer.email,
                   notes: selectedConversation.customer.notes,
+                  timeZone: selectedConversation.customer.timeZone,
                   preferredContactMethod: selectedConversation.customer.preferredContactMethod,
                 }}
                 consent={describeConsent(cachedConsentState(selectedConversation.customer), stopReview)}

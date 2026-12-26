@@ -1,12 +1,12 @@
 "use client";
 
-import { type ReactNode, useState, useTransition } from "react";
-import { Check, Loader2, type LucideIcon, Mail, MessageCircle, Phone, ShieldCheck, StickyNote, UserPen } from "lucide-react";
+import { type ReactNode, useState, useSyncExternalStore, useTransition } from "react";
+import { Check, Clock, Loader2, type LucideIcon, Mail, MessageCircle, Phone, ShieldCheck, StickyNote, UserPen } from "lucide-react";
 import { updateCustomerProfile } from "@/app/actions";
 import { LocalTimestamp } from "@/components/local-timestamp";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Input, Label, Textarea } from "@/components/ui/field";
+import { Input, Label, Select, Textarea } from "@/components/ui/field";
 import type { ConsentDescription } from "@/lib/consent";
 import {
   CUSTOMER_NAME_MAX_LENGTH,
@@ -18,6 +18,7 @@ import {
   isUnnamedCustomer,
   preferredContactLabel,
 } from "@/lib/customer-identity";
+import { COMMON_TIME_ZONES, timeZoneLabel } from "@/lib/time-zones";
 import { formatPhone } from "@/lib/utils";
 
 type CustomerProfileCustomer = {
@@ -26,6 +27,7 @@ type CustomerProfileCustomer = {
   phone: string;
   email: string | null;
   notes: string | null;
+  timeZone: string | null;
   preferredContactMethod: string;
 };
 
@@ -84,6 +86,7 @@ export function CustomerProfile({ customer, consent }: CustomerProfileProps) {
     payload.set("name", draft.name);
     payload.set("email", draft.email);
     payload.set("notes", draft.notes);
+    payload.set("timeZone", draft.timeZone);
 
     setError(null);
     startTransition(async () => {
@@ -114,6 +117,9 @@ export function CustomerProfile({ customer, consent }: CustomerProfileProps) {
         </IconDetail>
         <IconDetail icon={MessageCircle} label="Preferred contact">
           Prefers {preferredContactLabel(customer.preferredContactMethod).toLowerCase()}
+        </IconDetail>
+        <IconDetail icon={Clock} label="Time zone">
+          {customer.timeZone?.trim() ? `${timeZoneLabel(customer.timeZone.trim())} time` : "Same time zone as the store"}
         </IconDetail>
         <IconDetail icon={ShieldCheck} label="SMS consent">
           <ConsentDetail consent={consent} />
@@ -182,6 +188,14 @@ export function CustomerProfile({ customer, consent }: CustomerProfileProps) {
       </div>
 
       <div className="space-y-1.5">
+        <Label htmlFor="customer-time-zone">Time zone</Label>
+        <TimeZoneSelect value={draft.timeZone} onChange={(timeZone) => change({ timeZone })} />
+        <p id="customer-time-zone-hint" className="text-200 text-text-muted">
+          The store can start a text only during texting hours on their clock.
+        </p>
+      </div>
+
+      <div className="space-y-1.5">
         <Label htmlFor="customer-notes">Notes</Label>
         <Textarea
           id="customer-notes"
@@ -230,6 +244,56 @@ export function CustomerProfile({ customer, consent }: CustomerProfileProps) {
 
       {error ? <p className="text-200 text-critical">{error}</p> : null}
     </form>
+  );
+}
+
+const noStoreToSubscribeTo = () => () => {};
+const NO_ZONES: readonly string[] = [];
+let otherZones: readonly string[] | null = null;
+
+/** Every other zone this browser knows, read once so the list is one stable value. */
+function readOtherZones() {
+  otherZones ??= Intl.supportedValuesOf("timeZone").filter((zone) => !COMMON_TIME_ZONES.some(({ id }) => id === zone));
+
+  return otherZones;
+}
+
+/**
+ * The store's zone, the common US ones, then every other zone. The long list is
+ * the browser's own and is filled in after hydration, because the server's may
+ * differ and the form can be open on the first render.
+ */
+function TimeZoneSelect({ value, onChange }: { value: string; onChange: (timeZone: string) => void }) {
+  const others = useSyncExternalStore(noStoreToSubscribeTo, readOtherZones, () => NO_ZONES);
+  // A stored zone neither list has - an older alias, or one nobody can read -
+  // is still what is saved, so the control says so instead of showing the store's.
+  const listed = !value || COMMON_TIME_ZONES.some(({ id }) => id === value) || others.includes(value);
+
+  return (
+    <Select
+      id="customer-time-zone"
+      name="timeZone"
+      aria-describedby="customer-time-zone-hint"
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+    >
+      <option value="">Same as the store</option>
+      {listed ? null : <option value={value}>{timeZoneLabel(value)}</option>}
+      <optgroup label="United States">
+        {COMMON_TIME_ZONES.map(({ id, label }) => (
+          <option key={id} value={id}>
+            {label}
+          </option>
+        ))}
+      </optgroup>
+      <optgroup label="Other time zones">
+        {others.map((zone) => (
+          <option key={zone} value={zone}>
+            {timeZoneLabel(zone)}
+          </option>
+        ))}
+      </optgroup>
+    </Select>
   );
 }
 

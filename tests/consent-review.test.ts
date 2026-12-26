@@ -30,6 +30,10 @@ import { type Browser, runAs, signIn } from "./signed-in-request";
 // disposable database. Twilio is a function that counts what it was handed.
 const databaseUrl = process.env.TEST_DATABASE_URL;
 
+// Noon at the store. The gate is handed this moment wherever a test sends a
+// text the store starts, so quiet hours cannot fail the suite at night.
+const MIDDAY = new Date("2026-10-20T17:00:00Z");
+
 const suffix = randomUUID().replace(/-/g, "").slice(0, 10);
 const applicationName = `consent-review-${suffix}`;
 const AUTH_TOKEN = "test-auth-token-not-a-secret";
@@ -144,6 +148,7 @@ describe("a possible stop request", { skip: !databaseUrl && "TEST_DATABASE_URL i
     const outcome = await smsSend.sendCustomerText(
       { userId: ids.advisor, conversation: on, body: "Ready at 3." },
       {
+        now: MIDDAY,
         transport: async () => {
           handed += 1;
           return { sid: sid() };

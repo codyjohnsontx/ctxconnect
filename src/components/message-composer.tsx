@@ -4,7 +4,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalSt
 import { MessageCircle, SendHorizonal, StickyNote } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { addInternalNote } from "@/app/actions";
-import { LocalTimestamp } from "@/components/local-timestamp";
+import { LocalTimestamp, TextingOpensAt } from "@/components/local-timestamp";
 import { Alert } from "@/components/ui/alert";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Select, Textarea } from "@/components/ui/field";
@@ -174,6 +174,21 @@ export function MessageComposer({
   useEffect(() => {
     purgeUnusableDraft(storageKey);
   }, [storageKey]);
+
+  // The block names the minute texting opens, so a page left open must not go on
+  // refusing past it. The server's clock decides, not this one: it is asked a
+  // few seconds late, and once.
+  const opensAtMs = sendBlock?.opensAt?.getTime() ?? null;
+
+  useEffect(() => {
+    if (opensAtMs === null) {
+      return;
+    }
+
+    const timer = setTimeout(() => router.refresh(), Math.max(opensAtMs - Date.now(), 0) + 5_000);
+
+    return () => clearTimeout(timer);
+  }, [opensAtMs, router]);
 
   // Keeping the draft is what her typing does, not what rendering does, so the
   // write lives with the edit instead of in an effect watching for one. Two
@@ -382,9 +397,11 @@ export function MessageComposer({
             placeholder={
               sendBlock?.reason === "SEND_UNCONFIRMED"
                 ? "Waiting to hear whether your last text went."
-                : sendBlock
-                  ? "Texting is blocked for this customer."
-                  : "Type a customer message..."
+                : sendBlock?.reason === "QUIET_HOURS"
+                  ? "Outside texting hours for this customer."
+                  : sendBlock
+                    ? "Texting is blocked for this customer."
+                    : "Type a customer message..."
             }
             disabled={disabled || isPending}
             className={boxClass}
@@ -476,7 +493,8 @@ export function MessageComposer({
           .{" "}
           {sendBlock.opensAt ? (
             <>
-              Texting opens again <LocalTimestamp value={sendBlock.opensAt} />.{" "}
+              Texting opens again{" "}
+              <TextingOpensAt value={sendBlock.opensAt} customerTimeZone={sendBlock.recipientTimeZone} />.{" "}
             </>
           ) : null}
           {sendBlock.instruction}

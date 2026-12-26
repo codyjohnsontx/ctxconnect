@@ -35,6 +35,7 @@
  * one. Repo CI never sets `DEALERSHIP_TIME_ZONE`, so its build takes the
  * default and says nothing; the deploy is the gate that catches the typo.
  */
+import { formatterFor, offsetAt, wallClockAt } from "@/lib/time-zones";
 
 const DEFAULT_TIME_ZONE = "America/Chicago";
 
@@ -70,68 +71,9 @@ export function dealershipTimeZone() {
   return configured;
 }
 
-const formatters = new Map<string, Intl.DateTimeFormat>();
-
-function formatterFor(timeZone: string) {
-  const cached = formatters.get(timeZone);
-
-  if (cached) {
-    return cached;
-  }
-
-  const formatter = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    // h23 rather than hour12: false, which renders midnight as hour 24 on some
-    // runtimes and would push every boundary a day out.
-    hourCycle: "h23",
-  });
-
-  formatters.set(timeZone, formatter);
-
-  return formatter;
-}
-
 // Read at load rather than per request, so a misconfigured zone fails the import
 // and the build instead of every Command Center render.
 dealershipTimeZone();
-
-/** The wall clock `timeZone` is showing at `instant`. */
-function wallClockAt(instant: Date, timeZone: string) {
-  const parts = formatterFor(timeZone).formatToParts(instant);
-  const read = (type: Intl.DateTimeFormatPartTypes) =>
-    Number(parts.find((part) => part.type === type)?.value);
-
-  return {
-    year: read("year"),
-    month: read("month"),
-    day: read("day"),
-    hour: read("hour"),
-    minute: read("minute"),
-    second: read("second"),
-  };
-}
-
-/** How far ahead of UTC `timeZone` is at `instant`, in milliseconds. */
-function offsetAt(instant: Date, timeZone: string) {
-  const wall = wallClockAt(instant, timeZone);
-  const asUtc = Date.UTC(
-    wall.year,
-    wall.month - 1,
-    wall.day,
-    wall.hour,
-    wall.minute,
-    wall.second,
-    instant.getUTCMilliseconds(),
-  );
-
-  return asUtc - instant.getTime();
-}
 
 /**
  * The last instant of the dealership's day containing `now`.

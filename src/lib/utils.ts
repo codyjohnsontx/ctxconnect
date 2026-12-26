@@ -22,17 +22,18 @@ export function labelize(value: string) {
     .join(" ");
 }
 
-const timestampFormat = new Intl.DateTimeFormat("en-US", {
-  dateStyle: "medium",
-  timeStyle: "short",
-});
+const timestampStyle = { dateStyle: "medium", timeStyle: "short" } as const;
+const timestampFormat = new Intl.DateTimeFormat("en-US", timestampStyle);
 
 /**
  * A date and a time, for facts an admin has to be able to compare - such as
- * when an account lost access against when it was last seen using it.
+ * when an account lost access against when it was last seen using it. On the
+ * reader's clock, or on `timeZone`'s when it is given.
  */
-export function formatTimestamp(value: Date) {
-  return timestampFormat.format(value);
+export function formatTimestamp(value: Date, timeZone?: string) {
+  const format = timeZone ? new Intl.DateTimeFormat("en-US", { ...timestampStyle, timeZone }) : timestampFormat;
+
+  return format.format(value);
 }
 
 export function formatPhone(phone: string) {

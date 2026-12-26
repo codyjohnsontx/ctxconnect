@@ -346,6 +346,7 @@ export async function updateCustomerProfile(formData: FormData): Promise<Custome
     name: String(formData.get("name") ?? ""),
     email: String(formData.get("email") ?? ""),
     notes: String(formData.get("notes") ?? ""),
+    timeZone: String(formData.get("timeZone") ?? ""),
   });
 
   if (!checked.ok) {
@@ -356,7 +357,7 @@ export async function updateCustomerProfile(formData: FormData): Promise<Custome
 
   const previous = await prisma.customer.findUnique({
     where: { id: customerId },
-    select: { name: true, email: true, notes: true },
+    select: { name: true, email: true, notes: true, timeZone: true },
   });
 
   if (!previous) {
@@ -381,6 +382,10 @@ export async function updateCustomerProfile(formData: FormData): Promise<Custome
             : { from: previous.name, to: checked.values.name },
         emailChanged: previous.email !== checked.values.email,
         notesChanged: previous.notes !== checked.values.notes,
+        timeZone:
+          previous.timeZone === checked.values.timeZone
+            ? null
+            : { from: previous.timeZone, to: checked.values.timeZone },
       },
     },
   });

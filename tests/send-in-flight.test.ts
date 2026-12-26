@@ -29,6 +29,10 @@ import {
 // disposable database; CI's build job points it at its throwaway Postgres.
 const databaseUrl = process.env.TEST_DATABASE_URL;
 
+// Noon at the store. The gate is handed this moment wherever a test sends a
+// text the store starts, so quiet hours cannot fail the suite at night.
+const MIDDAY = new Date("2026-10-20T17:00:00Z");
+
 type Db = typeof import("../src/lib/prisma").prisma;
 type SmsSend = typeof import("../src/lib/sms-send");
 type Ledger = typeof import("../src/lib/consent-ledger");
@@ -359,6 +363,7 @@ describe("a send settled by Twilio's callback", { skip: !databaseUrl && "TEST_DA
     assert.equal(settled.twilioSid, sid);
 
     const next = await smsSend.sendCustomerText(target(conversation, "See you then."), {
+      now: MIDDAY,
       transport: async () => ({ sid: `SMnext${suffix}${count}` }),
     });
     assert.equal(next.status, 200);
@@ -416,6 +421,7 @@ describe("a send settled by Twilio's callback", { skip: !databaseUrl && "TEST_DA
     const asked: Array<{ to: string; limit: number }> = [];
 
     const block = await smsSend.previewSendBlock(thread(conversation), undefined, {
+      now: MIDDAY,
       lookup: async (query) => {
         asked.push(query);
         return [atTwilio(row, conversation.customer.phone, sid)];
@@ -506,6 +512,7 @@ describe("a send settled by Twilio's callback", { skip: !databaseUrl && "TEST_DA
     });
     assert.equal(first.status, 200);
     const second = await smsSend.sendCustomerText(target(conversation, "Yes."), {
+      now: MIDDAY,
       lookup: async () => [],
       transport: async () => {
         throw Object.assign(new Error("socket hang up"), { code: "ECONNRESET" });
