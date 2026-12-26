@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { DeliveryStatus, MessageDirection, NotificationType } from "@/generated/prisma/client";
-import { notifyManagersTx, resolveConversationNotificationsTx } from "@/lib/notifications";
+import { resolveConversationNotificationsTx } from "@/lib/notifications";
 import { prisma } from "@/lib/prisma";
-import { recordLateSentReply } from "@/lib/sms-send";
+import { raiseFailedTextAlert, recordLateSentReply } from "@/lib/sms-send";
 import { logAuthenticatedTwilioPayloadIssue, twilioStatusMap, verifyTwilioWebhook } from "@/lib/twilio";
 
 export async function POST(request: Request) {
@@ -77,10 +77,6 @@ export async function POST(request: Request) {
     message.deliveryStatus === DeliveryStatus.SENDING && mappedStatus !== DeliveryStatus.FAILED;
 
   await prisma.$transaction(async (tx) => {
-    if (settlesUnconfirmedSend) {
-      await recordLateSentReply(tx, message);
-    }
-
     await tx.message.update({
       where: { id: message.id },
       data: {
@@ -90,20 +86,23 @@ export async function POST(request: Request) {
       },
     });
 
-    if (enteredFailed) {
-      await notifyManagersTx(tx, {
-        type: NotificationType.MESSAGE_FAILED,
-        title: "Message delivery failed",
-        body: `${message.conversation.customer.name}: ${errorMessage || "Twilio reported delivery failure."}`,
-        conversationId: message.conversationId,
-        messageId: message.id,
-        department: message.conversation.department,
-        subjectPriority: message.conversation.priority,
-      });
-    } else if (enteredDelivered) {
+    if (settlesUnconfirmedSend) {
+      await recordLateSentReply(tx, message);
+    }
+
+    if (enteredDelivered) {
       await resolveConversationNotificationsTx(tx, message.conversationId, [NotificationType.MESSAGE_FAILED]);
     }
   });
+
+  if (enteredFailed) {
+    await raiseFailedTextAlert({
+      title: "Message delivery failed",
+      body: `${message.conversation.customer.name}: ${errorMessage || "Twilio reported delivery failure."}`,
+      conversationId: message.conversationId,
+      messageId: message.id,
+    });
+  }
 
   return new NextResponse("ok", { status: 200 });
 }
