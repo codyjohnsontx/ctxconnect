@@ -260,6 +260,10 @@ function sourceFiles(dir: string): string[] {
  * in it. The last one is a formatter built and read in one breath, which is a
  * render; a formatter built once at module scope and called from a named
  * helper is caught at that helper's call sites instead.
+ *
+ * `opensAt`, when a customer may be texted again, is held to more: any
+ * `format` call at all, even on a formatter the customer's zone was passed to.
+ * It has two clocks and the server knows only one of them.
  */
 const rendersAMoment = [
   /\.toLocaleDateString\s*\(/,
@@ -268,6 +272,7 @@ const rendersAMoment = [
   /(?<!function )\bformatTimestamp\s*\(/,
   /import\s*\{[^}]*(?<![\w$])(?:formatDate|lightFormat|format)(?![\w$])[^}]*\}\s*from\s*["']date-fns(?:\/[^"']*)?["']/,
   /(?:new\s+)?Intl\.DateTimeFormat\([^;]*?\)\s*\.format\s*\(/,
+  /\bformat\w*\s*\(\s*(?:\w+\s*[?!]?\.\s*)*opensAt\b/i,
 ];
 
 describe("nothing prints a moment on the server's clock", () => {

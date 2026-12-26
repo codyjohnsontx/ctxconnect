@@ -1,6 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { isTimeZone } from "@/lib/time-zones";
 import { formatTimestamp } from "@/lib/utils";
 
 function subscribe() {
@@ -25,4 +26,34 @@ export function LocalTimestamp({ value }: { value: Date }) {
   );
 
   return <time dateTime={value.toISOString()}>{formatted ?? "…"}</time>;
+}
+
+/** What follows the opening time on the reader's clock: the customer's, when this browser can read it. */
+export function customerClockSuffix(value: Date, customerTimeZone: string | null) {
+  if (!customerTimeZone || !isTimeZone(customerTimeZone)) {
+    return " your time";
+  }
+
+  const theirs = formatTimestamp(value, customerTimeZone);
+
+  return theirs === formatTimestamp(value) ? " your time and theirs" : ` your time, ${theirs} theirs`;
+}
+
+/**
+ * When a customer may be texted again, on the reader's clock and on the
+ * customer's. Said once when the two clocks agree.
+ */
+export function TextingOpensAt({ value, customerTimeZone }: { value: Date; customerTimeZone: string | null }) {
+  const suffix = useSyncExternalStore(
+    subscribe,
+    () => customerClockSuffix(value, customerTimeZone),
+    () => " your time",
+  );
+
+  return (
+    <>
+      <LocalTimestamp value={value} />
+      {suffix}
+    </>
+  );
 }

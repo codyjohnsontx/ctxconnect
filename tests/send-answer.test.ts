@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { DEMO_SEND_FAILED, UNCONFIRMED_SEND, demoSendOutcome, sendOutcome, showsSendError } from "../src/lib/send-answer";
+import { DEMO_SEND_FAILED, UNCONFIRMED_SEND, demoSendOutcome, locksDraft, maySend, sendOutcome, showsSendError, standingSendError } from "../src/lib/send-answer";
+import type { SendBlock } from "../src/lib/send-gate";
 
 describe("sendOutcome", () => {
   // The request reached the route, Twilio sent the text, and the connection
@@ -60,7 +61,7 @@ describe("sendOutcome", () => {
   });
 });
 
-describe("showsSendError", () => {
+describe("the send error beside a block", () => {
   const unknown = { message: "Twilio did not answer.", deliveryUnknown: true };
   const refused = { message: "Texting is blocked for this customer.", deliveryUnknown: false };
 
@@ -84,9 +85,23 @@ describe("showsSendError", () => {
 
   for (const { name, error, block, shown } of cases) {
     it(`${shown ? "shows" : "hides"} ${name}`, () => {
-      assert.equal(showsSendError(error, block), shown);
+      assert.equal(Boolean(standingSendError(error, block)) && showsSendError(block), shown);
     });
   }
+
+  it("does not bring a refusal back when the block that replaced it lifts", () => {
+    for (const reason of ["QUIET_HOURS", "CONSENT_REVIEW", "SEND_UNCONFIRMED"] as const) {
+      const beforeBlock = standingSendError(refused, null);
+      const duringBlock = standingSendError(beforeBlock, { reason });
+      const afterBlock = standingSendError(duringBlock, null);
+
+      assert.deepEqual([beforeBlock, duringBlock, afterBlock], [refused, null, null], reason);
+    }
+  });
+
+  it("keeps a delivery nobody could vouch for after a block lifts", () => {
+    assert.equal(standingSendError(standingSendError(unknown, { reason: "QUIET_HOURS" }), null), unknown);
+  });
 });
 
 // Nothing is ever texted from the demo, so the only thing at stake is what the
@@ -115,5 +130,47 @@ describe("demoSendOutcome", () => {
       ...retry,
       error: { message: "This reply is too long.", deliveryUnknown: false },
     });
+  });
+});
+
+describe("maySend", () => {
+  const ready = { sendBlock: null, body: "Your part came in.", unfilled: [], tooLong: false };
+
+  it("lets a finished text go when nothing blocks", () => {
+    assert.equal(maySend(ready), true);
+  });
+
+  it("holds a finished text for every block, quiet hours included", () => {
+    for (const reason of ["QUIET_HOURS", "REVOKED", "NO_CONSENT", "CONSENT_REVIEW", "SEND_UNCONFIRMED", "UNREADABLE"] as const) {
+      assert.equal(maySend({ ...ready, sendBlock: { reason } }), false, reason);
+    }
+  });
+
+  it("holds an empty box, a blank left to fill and a text too long to send", () => {
+    assert.equal(maySend({ ...ready, body: "  " }), false);
+    assert.equal(maySend({ ...ready, unfilled: ["[time]"] }), false);
+    assert.equal(maySend({ ...ready, tooLong: true }), false);
+  });
+});
+
+describe("locksDraft", () => {
+  const reasons: Record<SendBlock["reason"], boolean> = {
+    NO_CONSENT: true,
+    REVOKED: true,
+    CONSENT_REVIEW: true,
+    LAPSED: true,
+    SEND_UNCONFIRMED: true,
+    UNREADABLE: true,
+    QUIET_HOURS: false,
+  };
+
+  for (const [reason, locked] of Object.entries(reasons) as Array<[SendBlock["reason"], boolean]>) {
+    it(`${locked ? "locks the box for" : "leaves the box open in"} ${reason}`, () => {
+      assert.equal(locksDraft({ reason }), locked);
+    });
+  }
+
+  it("leaves the box open when nothing blocks", () => {
+    assert.equal(locksDraft(null), false);
   });
 });
