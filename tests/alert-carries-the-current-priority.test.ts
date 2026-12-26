@@ -9,6 +9,7 @@ import {
   DeliveryStatus,
   Department,
   MessageDirection,
+  NotificationStatus,
   NotificationType,
   Priority,
   Role,
@@ -456,6 +457,23 @@ describe("an alert carries the priority its thread has", { skip: !databaseUrl &&
 
     assert.equal(await replyStatus(refused.id), DeliveryStatus.FAILED);
     assert.equal(await replyStatus(reported.id), DeliveryStatus.FAILED);
+
+    // Twilio repeats a report it got an error for, and the repeat raises the alert.
+    assert.equal((await report(reply.id, sid, "failed")).status, 200);
+    assert.deepEqual(await failureAlerts(reported.id), twice(Priority.HIGH));
+
+    // One already dealt with is not raised again by another repeat.
+    await prisma.notification.updateMany({
+      where: { conversationId: reported.id },
+      data: { status: NotificationStatus.RESOLVED },
+    });
+    assert.equal((await report(reply.id, sid, "failed")).status, 200);
+    assert.equal(
+      await prisma.notification.count({
+        where: { conversationId: reported.id, status: { not: NotificationStatus.RESOLVED } },
+      }),
+      0,
+    );
   });
 
   it("settles a callback that lands while the send is recording the same text", async () => {
