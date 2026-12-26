@@ -261,7 +261,14 @@ function seedAiBriefsEnabled() {
  * shown the open follow-ups hands one of their titles back often enough to
  * take the button away.
  */
-const warrantySuggestedFollowUp = "Escalate GS warranty claim to service manager";
+export const warrantySuggestedFollowUp = "Escalate GS warranty claim to service manager";
+
+/**
+ * The follow-up Renee Whitlock's thread is seeded with, already overdue. Worded
+ * apart from `warrantySuggestedFollowUp` on purpose: an open follow-up with the
+ * suggested title swaps "Use as follow-up" for "See the follow-up".
+ */
+export const warrantySeededFollowUp = "Call Renee back about the warranty approval";
 
 /**
  * Insight fields the demo script asserts by value, keyed by conversation subject.
@@ -291,6 +298,15 @@ const demoScriptPinnedFields: Record<string, Partial<AiOpsBriefResult>> = {
     riskLevel: Priority.LOW,
   },
 };
+
+/**
+ * A regenerated brief with the held fields put back. The demo script quotes a
+ * few of these values verbatim and presses a button on one, so regeneration is
+ * not allowed to replace them. Everything else on the row is model output.
+ */
+export function withDemoScriptPins(subject: string | null, generated: AiOpsBriefResult): AiOpsBriefResult {
+  return { ...generated, ...(subject ? demoScriptPinnedFields[subject] ?? {} : {}) };
+}
 
 /**
  * Replaces the written fallback briefs with real model output.
@@ -379,12 +395,7 @@ async function upgradeSeededBriefsWithRealAi(prisma: PrismaClient, hasBudget: Br
         },
       });
 
-      // The demo script quotes a few of these values verbatim, so regeneration is
-      // not allowed to replace them. Everything else on the row is model output.
-      const brief: AiOpsBriefResult = {
-        ...generated,
-        ...(conversation.subject ? demoScriptPinnedFields[conversation.subject] ?? {} : {}),
-      };
+      const brief = withDemoScriptPins(conversation.subject, generated);
 
       // createdAt is deliberately left alone: the seeded timestamps are what make
       // the demo read as "the pass already ran before you got here".
@@ -680,10 +691,7 @@ export async function seedDemoData(prisma: PrismaClient, hasBudget: BriefBudget 
         [MessageDirection.OUTBOUND, "I am chasing the warranty approval today and will call you the moment it clears.", DeliveryStatus.DELIVERED],
         [MessageDirection.INBOUND, "I need a real answer or I want the bike back unrepaired. Who is your service manager?", DeliveryStatus.RECEIVED],
       ] as const,
-      // Worded apart from `warrantySuggestedFollowUp` on purpose: an open
-      // follow-up with the suggested title swaps "Use as follow-up" for "See
-      // the follow-up", and docs/demo-script.md presses the first one.
-      task: "Call Renee back about the warranty approval",
+      task: warrantySeededFollowUp,
       dueDate: hoursFromNow(-5),
     },
     {
