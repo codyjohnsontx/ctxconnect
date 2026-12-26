@@ -3,16 +3,19 @@ import { randomUUID } from "node:crypto";
 import { after, before, describe, it } from "node:test";
 import twilio from "twilio";
 import {
+  ConversationStatus,
   DeliveryStatus,
   Department,
   MessageDirection,
   NotificationStatus,
   NotificationType,
+  Priority,
   Role,
 } from "../src/generated/prisma/enums";
 import type { AppUser } from "../src/lib/data";
 import { activeNotificationsWhere } from "../src/lib/notification-facts";
 import { attendedSinceInbound, systemNote } from "../src/lib/sla";
+import { runAs, signIn } from "./signed-in-request";
 
 // "New customer message" is the alert that says a customer is waiting on an
 // answer. Opening an unread thread withdraws it, but a thread already on the
@@ -29,6 +32,7 @@ import { attendedSinceInbound, systemNote } from "../src/lib/sla";
 const databaseUrl = process.env.TEST_DATABASE_URL;
 
 type Db = typeof import("../src/lib/prisma").prisma;
+type Actions = typeof import("../src/app/actions");
 type SmsSend = typeof import("../src/lib/sms-send");
 type Inbound = typeof import("../src/lib/inbound-text");
 type Notifications = typeof import("../src/lib/notifications");
@@ -42,6 +46,7 @@ const APP_URL = "https://attend.example.test";
 
 describe("a reply answers the new-message alert", { skip: !databaseUrl && "TEST_DATABASE_URL is not set" }, () => {
   let prisma: Db;
+  let actions: Actions;
   let smsSend: SmsSend;
   let inbound: Inbound;
   let notifications: Notifications;
@@ -56,6 +61,7 @@ describe("a reply answers the new-message alert", { skip: !databaseUrl && "TEST_
     process.env.TWILIO_AUTH_TOKEN = AUTH_TOKEN;
     process.env.NEXT_PUBLIC_APP_URL = APP_URL;
     ({ prisma } = await import("../src/lib/prisma"));
+    actions = await import("../src/app/actions");
     smsSend = await import("../src/lib/sms-send");
     inbound = await import("../src/lib/inbound-text");
     notifications = await import("../src/lib/notifications");
@@ -349,6 +355,114 @@ describe("a reply answers the new-message alert", { skip: !databaseUrl && "TEST_
       }),
       1,
     );
+  });
+
+  /** A text stored on the thread, with `between` run before the staff are told of it. */
+  async function textWithGap(thread: Thread, between: () => Promise<unknown>) {
+    const stored = await prisma.$transaction((tx) =>
+      inbound.recordInboundText(tx, {
+        from: thread.customer.phone,
+        body: "Is my bike ready?",
+        twilioSid: `SMin${suffix}${randomUUID().replace(/-/g, "").slice(0, 16)}`,
+        mediaUrl: null,
+        numMedia: 0,
+      }),
+    );
+    await between();
+    await inbound.raiseInboundTextAlert(stored);
+  }
+
+  /** The thread's alerts of any type that this manager's rail still shows. */
+  const managerAlerts = async (conversationId: string) =>
+    (
+      await prisma.notification.findMany({
+        where: { conversationId, recipientUserId: manager.id, status: { not: NotificationStatus.RESOLVED } },
+      })
+    ).map(({ type }) => type);
+
+  const typedNote = (thread: Thread) =>
+    notifications.recordStaffNote({
+      conversationId: thread.id,
+      senderUserId: advisor.id,
+      body: "Called her, left a voicemail.",
+    });
+
+  const disown = (thread: Thread) =>
+    prisma.conversation.update({ where: { id: thread.id }, data: { assignedUserId: null } });
+
+  it("raises nothing when the thread was closed before the alert was written", async () => {
+    const browser = await signIn({ id: manager.id, isDemo: false });
+
+    for (const owner of [advisor.id, "unassigned"]) {
+      const thread = await heldThread();
+      if (owner === "unassigned") {
+        await disown(thread);
+      }
+      const form = new FormData();
+      form.set("conversationId", thread.id);
+      form.set("assignedUserId", owner);
+      form.set("status", ConversationStatus.CLOSED);
+      form.set("department", Department.SERVICE);
+      form.set("priority", Priority.NORMAL);
+
+      await textWithGap(thread, () => runAs(browser, () => actions.updateConversation(form)));
+
+      const { status } = await prisma.conversation.findUniqueOrThrow({ where: { id: thread.id } });
+      assert.equal(status, ConversationStatus.CLOSED);
+      assert.equal(await prisma.notification.count({ where: { conversationId: thread.id } }), 0);
+    }
+  });
+
+  it("raises nothing when a note or a sent reply answered the text before the alert was written", async () => {
+    const noted = await heldThread();
+    await textWithGap(noted, () => typedNote(noted));
+    assert.equal(await standing(noted.id, advisor), 0);
+
+    const replied = await heldThread();
+    await textWithGap(replied, async () =>
+      assert.equal((await reply(replied, sends(`SMgap${suffix}${count}`))).status, 200),
+    );
+    assert.equal(await standing(replied.id, advisor), 0);
+  });
+
+  it("still raises it when what came after the text answered nobody", async () => {
+    const failed = await heldThread();
+    await textWithGap(failed, () =>
+      reply(failed, async () => {
+        throw Object.assign(new Error("[HTTP 400] Invalid 'To' phone number"), { status: 400 });
+      }),
+    );
+    assert.equal(await standing(failed.id, advisor), 1, "a failed reply");
+
+    const unconfirmed = await heldThread();
+    await textWithGap(unconfirmed, () =>
+      reply(unconfirmed, async () => {
+        throw Object.assign(new Error("socket hang up"), { code: "ECONNRESET" });
+      }),
+    );
+    assert.equal(await standing(unconfirmed.id, advisor), 1, "a reply still on its way");
+
+    const reassigned = await heldThread();
+    await textWithGap(reassigned, () =>
+      prisma.message.create({
+        data: systemNote({ conversationId: reassigned.id, senderUserId: advisor.id, body: "Reassigned." }),
+      }),
+    );
+    assert.equal(await standing(reassigned.id, advisor), 1, "a note Attend wrote itself");
+
+    const notedBefore = await heldThread();
+    await typedNote(notedBefore);
+    await textWithGap(notedBefore, async () => {});
+    assert.equal(await standing(notedBefore.id, advisor), 1, "a note older than the text");
+  });
+
+  it("still tells the managers nobody owns the thread when a note was typed before the alert was written", async () => {
+    const thread = await heldThread();
+    await disown(thread);
+
+    await textWithGap(thread, () => typedNote(thread));
+
+    assert.deepEqual(await managerAlerts(thread.id), [NotificationType.UNASSIGNED_CONVERSATION]);
   });
 
   /** Whether the response-time rule reads the thread as attended to - the rule the alert must agree with. */

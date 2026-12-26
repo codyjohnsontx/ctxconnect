@@ -14,6 +14,7 @@ import { placeholderCustomerName } from "@/lib/customer-identity";
 import { quotedCustomerText } from "@/lib/notification-facts";
 import { logAlertNotSaved, notifyAssigneeTx, notifyManagersTx } from "@/lib/notifications";
 import { prisma } from "@/lib/prisma";
+import { attendedSinceInbound } from "@/lib/sla";
 
 export type InboundText = {
   /** E.164, already normalised. */
@@ -144,7 +145,24 @@ export async function raiseInboundTextAlert({
       await tx.$executeRaw`SELECT 1 FROM "Conversation" WHERE "id" = ${message.conversationId} FOR NO KEY UPDATE`;
       const current = await tx.conversation.findUniqueOrThrow({ where: { id: message.conversationId } });
 
+      if (current.status === ConversationStatus.CLOSED) {
+        return;
+      }
+
       if (current.assignedUserId) {
+        const answers = await tx.message.findMany({
+          where: {
+            conversationId: current.id,
+            createdAt: { gt: message.createdAt },
+            deliveryStatus: { notIn: [DeliveryStatus.SENDING, DeliveryStatus.FAILED] },
+          },
+          select: { createdAt: true, direction: true, systemGenerated: true },
+        });
+
+        if (attendedSinceInbound(message.createdAt, answers)) {
+          return;
+        }
+
         await notifyAssigneeTx(tx, {
           type: NotificationType.NEW_INBOUND_MESSAGE,
           title: "New customer message",
