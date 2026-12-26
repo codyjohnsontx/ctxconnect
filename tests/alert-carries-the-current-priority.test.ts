@@ -199,20 +199,28 @@ describe("an alert carries the priority its thread has", { skip: !databaseUrl &&
       select: { type: true, recipientUserId: true, priority: true },
     });
 
-  /** Runs `run` with every alert write refused, and returns the lines it logged. */
-  async function refusingAlerts(run: () => Promise<unknown>) {
+  /** Runs `run` and returns the lines it logged. */
+  async function logging(run: () => Promise<unknown>) {
     const lines: string[] = [];
     const logged = console.error;
     console.error = (...line: unknown[]) => void lines.push(format(...line));
-    failAlerts = true;
     try {
       await run();
     } finally {
-      failAlerts = false;
       console.error = logged;
     }
 
     return lines;
+  }
+
+  /** Runs `run` with every alert write refused, and returns the lines it logged. */
+  async function refusingAlerts(run: () => Promise<unknown>) {
+    failAlerts = true;
+    try {
+      return await logging(run);
+    } finally {
+      failAlerts = false;
+    }
   }
 
   /** One line that says which alert failed, where and why, and nothing about the customer. */
@@ -617,15 +625,47 @@ describe("an alert carries the priority its thread has", { skip: !databaseUrl &&
     }
   });
 
-  it("still fails when the text itself cannot be stored", async () => {
+  it("still fails, and logs only the code, when the text itself cannot be stored", async () => {
     const held = await thread(ids.advisor);
-    // Postgres stores no NUL in a text column.
-    const message = { ...text(held), body: "Is my bike\u0000 ready?" };
+    const message = { ...text(held), body: `My gate code is ${suffix}` };
+    // Postgres quotes the whole row when a check refuses it. This one refuses
+    // these words only, so a suite running beside this one is not in its way.
+    const constraint = `"refuses_${suffix}"`;
+    await prisma.$executeRawUnsafe(
+      `ALTER TABLE "Message" ADD CONSTRAINT ${constraint} CHECK ("body" <> '${message.body}') NOT VALID`,
+    );
+    let status = 0;
+    let lines: string[];
 
-    await assert.rejects(deliver(message));
+    try {
+      lines = await logging(async () => {
+        try {
+          status = (await deliver(message)).status;
+        } catch (error) {
+          // What Next does with an error a route lets out.
+          console.error(error);
+          status = 500;
+        }
+      });
+    } finally {
+      await prisma.$executeRawUnsafe(`ALTER TABLE "Message" DROP CONSTRAINT ${constraint}`);
+    }
 
+    assert.equal(status, 500);
     assert.equal(await prisma.message.count({ where: { twilioSid: message.twilioSid } }), 0);
     assert.deepEqual(await alerts(held.id), []);
+    assert.equal(lines.length, 1);
+    for (const personal of ["gate code", held.customer.phone, held.customer.name]) {
+      assert.ok(!lines[0].includes(personal), `${personal} is in: ${lines[0]}`);
+    }
+    assert.ok(!lines[0].includes("\n"), "one line");
+    for (const wanted of [message.twilioSid, "23514"]) {
+      assert.ok(lines[0].includes(wanted), `${wanted} is missing from: ${lines[0]}`);
+    }
+
+    // Delivered again once the database takes it, it is stored.
+    assert.equal((await deliver(message)).status, 200);
+    assert.equal(await prisma.message.count({ where: { twilioSid: message.twilioSid } }), 1);
   });
 
   it("takes only the message id's own constraint for a repeat delivery", async () => {
