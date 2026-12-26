@@ -45,8 +45,8 @@ opted out, whose conversation is in the service advisor's queue:
 ### Regenerating the screenshots
 
 The images are not produced by a script, so a UI change leaves them quietly
-stale. To recapture them the same way (last done 2026-12-21; `consent-history.png`
-was added on 2026-12-26):
+stale. To recapture them the same way (the inbox, tasks and consent-history images
+were last taken on 2026-12-26, `login.png` on 2026-12-21):
 
 1. Point both `DATABASE_URL` and `DIRECT_URL` at an empty local Postgres, run
    `pnpm prisma:migrate:deploy` and `pnpm prisma:seed` with `SEED_AI_BRIEFS=false`.
