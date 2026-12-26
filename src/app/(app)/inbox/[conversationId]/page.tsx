@@ -43,7 +43,7 @@ export default async function ConversationPage({ params, searchParams }: PagePro
     heldBackBriefPhone: heldBackBriefPhone(user, (await cookies()).get(DEMO_BRIEF_COOKIE)?.value),
   });
 
-  const stopReview = await stopReviewFor(user, conversation.customerId);
+  const { review: stopReview, latestRequest } = await stopReviewFor(user, conversation.customerId);
 
   if (!data.selectedConversation) {
     notFound();
@@ -58,6 +58,7 @@ export default async function ConversationPage({ params, searchParams }: PagePro
       currentUser={user}
       sendBlock={sendBlock}
       stopReview={stopReview}
+      latestStopRequest={latestRequest}
     />
   );
 }

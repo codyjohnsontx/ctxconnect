@@ -273,8 +273,12 @@ export async function updateConversation(formData: FormData) {
   });
 
   // A possible stop request on this customer goes to whoever holds the thread
-  // now, at the rank its age gives it.
-  if (previous.assignedUserId !== updated.assignedUserId || previous.priority !== updated.priority) {
+  // now, under the department it is in, at the rank its age gives it.
+  if (
+    previous.assignedUserId !== updated.assignedUserId ||
+    previous.department !== updated.department ||
+    previous.priority !== updated.priority
+  ) {
     await syncConsentReviewAlert(updated.customerId);
   }
 

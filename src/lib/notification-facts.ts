@@ -215,7 +215,8 @@ export function answeredAlertsWhere(answer: { conversationId: string; createdAt:
  * rail can show - the work is still there and the one person now doing it is
  * not told about it.
  *
- * The types here are the ones written to `conversation.assignedUserId`.
+ * The types here are the ones written to `conversation.assignedUserId`
+ * (`CONSENT_REVIEW` goes to the managers only while nobody holds the thread).
  * Everything else on a thread is addressed to managers, who are not the ones
  * changing, and a follow-up's alerts go to the *task's* assignee - coverage
  * moves conversations, not follow-ups, and `src/lib/task-access.ts` already

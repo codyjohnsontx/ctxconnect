@@ -199,8 +199,11 @@ PR 3:
   and the alert stay. An exact STOP or START, or a staff record made since,
   settles both.
 - Given "Record opt-out", then a `REVOKED / STAFF_RECORDED_REQUEST` event names
-  the text as its evidence. Given "Not a stop request", then no event is written
-  and an `AuditLog` row says who answered.
+  the text as its evidence. Given "Not a stop request", then an `AuditLog` row
+  says who answered. If the customer has no consent event and no other open
+  possible stop request, that text is also recorded as texting first
+  (`GRANTED / CUSTOMER_TEXTED_FIRST`, dated when they sent it), and the card says
+  so before the press. Otherwise no event is written.
 - Given the alert cannot be saved, then the text is stored, the block holds, the
   log names an error code and not the customer's words, and the next Command
   Center load raises the alert.
@@ -247,8 +250,10 @@ owner decisions 1, 1b and 6 above.
   consent event.
 - An ordinary text after STOP restores nothing (decision 4).
 - A possible stop request in other words ("stop texting me") writes no event in
-  the ledger and, in particular, does not count as texting first. It blocks
-  until somebody answers it (PR 3).
+  the ledger when it arrives, and does not count as texting first. It blocks
+  until somebody answers it (PR 3). Once a person has decided it was ordinary
+  ("Can I stop by Saturday? Text me"), it does count as texting first when the
+  customer has no consent event.
 - A possible stop request landing while an advisor presses Send: both take the
   customer's lock, so the text is either sent before the request was stored or
   refused after it.
@@ -437,15 +442,21 @@ PR 3:
   every method. A customer texting first does not, and neither does a record of
   something that happened before the text.
 - "Not a stop request" is an `AuditLog` row (`consent.review.not_a_stop`), not a
-  `ConsentEvent`: the customer did nothing, so the ledger has nothing to record.
+  `ConsentEvent`, because the answer is staff's act and not the customer's. The
+  text is the customer's act, so when their ledger is empty and no other question
+  is open, the same transaction records it as `CUSTOMER_TEXTED_FIRST` at the
+  text's own time. A STOP since then outranks it.
 - `syncConsentReviewAlert` in `src/lib/consent-review.ts` is the only thing that
   raises or withdraws the `CONSENT_REVIEW` alert. It runs after the text or the
-  answer has committed, and again for everyone on each Command Center load.
+  answer has committed, when the thread's holder, department or priority is
+  changed by hand, and again for everyone on each Command Center load.
 - `previewConsentRecord` in `src/lib/consent-record.ts` says what a record will
   do; the card shows it and the action decides again from it. A grant is refused
   if the record changed since she read it, and over an opt-out she has to tick a
   box. A stop request dated before the consent in force is refused, because it
-  would stop nothing.
+  would stop nothing. A consent dated after a STOP but before a possible stop
+  request they sent since lifts the STOP and leaves texts blocked on that
+  request, and the card says so.
 - `OptOutType` is kept as the event's `providerRef`. Attend's own keyword rule
   decides; the one thing Twilio's value adds is a STOP on a word Attend does not
   list. It never grants.
