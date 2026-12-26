@@ -5,8 +5,8 @@ import { cn } from "@/lib/utils";
  * What each tone means in Attend, so nobody decides per screen:
  * success is consent granted, a closed thread, a confirmation; warning is a
  * human note, an open follow-up, waiting on the customer, High risk; critical
- * is Urgent, a failed send, waiting on staff, overdue, opted out or no consent;
- * info is an open thread and the AI's Normal rank; accent is Attend's own, for
+ * is Urgent, a failed send, waiting on staff, overdue, opted out, no consent or
+ * a possible stop request; info is an open thread and the AI's Normal rank; accent is Attend's own, for
  * the selected or active thing and for what the brief says to do; neutral is a
  * department, a tag, or not briefed. A pill with no border: the tint is the
  * edge.

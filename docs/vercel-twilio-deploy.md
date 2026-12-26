@@ -87,9 +87,22 @@ Point Twilio at the deployed app URL:
 - Inbound webhook: `POST https://<your-stable-domain>/api/twilio/inbound`
 - Delivery status callback: `POST https://<your-stable-domain>/api/twilio/status`
 
+Set the inbound webhook to retry on server errors by adding `#rp=ct,5xx&rc=2` to the end of its URL: `https://<your-stable-domain>/api/twilio/inbound#rp=ct,5xx&rc=2`. By default Twilio retries once, and only when it cannot connect, so a customer's text that Attend answers with a `5xx` is not sent again. `rp` lists what is retried and `rc` is how many times, up to 5 ([Twilio's connection overrides](https://www.twilio.com/docs/usage/webhooks/webhooks-connection-overrides)). Twilio leaves the part after `#` out of the signature, and Attend stores a text delivered twice once.
+
 If you are using a Twilio Messaging Service, configure those values on the Messaging Service used for outbound sends.
 
 Each outbound text also names its own status callback, `<NEXT_PUBLIC_APP_URL>/api/twilio/status?messageId=<id>`, which Twilio uses instead of the Messaging Service's. That is how a text whose send answer was lost is still settled, so `NEXT_PUBLIC_APP_URL` must be the URL Twilio can reach: the signature covers the query string.
+
+## Twilio Opt-Out Replies
+
+Attend records STOP, START and HELP and never answers them. Twilio does, so its replies have to be set before Attend is used with customers. In the Twilio Console, open `Communications > Messaging > Services`, select the Messaging Service Attend sends from, and open its `Opt-out` tab:
+
+1. Under `Standard Opt-Out Keywords`, edit the `Opt-Out` confirmation message so it names the dealership and its service phone. Check that `REVOKE` and `OPTOUT` are in its keywords.
+1. Edit the `Help` message the same way.
+1. Check that `YES` is in the `Opt-In` keywords.
+1. Save each one, then select `Enable advanced opt-out`. Saved edits do nothing until it is on, and only Twilio support can turn it off again.
+
+Without it, customers get Twilio's standard replies, which do not name the dealership, and nothing tells Attend that Twilio read a text as HELP. Steps and defaults: [Twilio's Advanced Opt-Out guide](https://www.twilio.com/docs/messaging/tutorials/advanced-opt-out). US toll-free numbers keep Twilio's own STOP reply, and there only START and UNSTOP resume texting.
 
 ## Validation Checklist
 
@@ -110,4 +123,4 @@ After deployment:
 - `503` means `TWILIO_AUTH_TOKEN` is missing from the deployed environment.
 - If outbound sends work but no status callbacks arrive, check `NEXT_PUBLIC_APP_URL` first - each send names its own callback from it - then the sender or Messaging Service callback configuration in Twilio.
 - `A staff alert could not be saved.` in the function logs means the text itself is stored but the alert about it was not written. Twilio still gets `200`, so its own logs show nothing. The line carries the alert type, the conversation id and the database error code, never the customer's words.
-- `A customer's text could not be stored.` in the function logs means the text is not in Attend. Twilio gets `500`, and [by default it does not retry a `5xx`](https://www.twilio.com/docs/usage/webhooks/webhooks-connection-overrides). The line carries Twilio's message SID, which finds the text in Twilio's own logs, and the database error code, never the customer's words.
+- `A customer's text could not be stored.` in the function logs means the text is not in Attend. Twilio gets `500`, and sends the text again only if the inbound webhook is set to retry (see [Twilio Webhook Values](#twilio-webhook-values)). The line carries Twilio's message SID, which finds the text in Twilio's own logs, and the database error code, never the customer's words.

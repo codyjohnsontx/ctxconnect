@@ -85,6 +85,36 @@ Confirm:
 - An ordinary text between the two creates no `ConsentEvent` and the customer stays `Opted out`
 - Replaying either signed payload with the same `MessageSid` returns `200` and creates nothing extra
 
+### 3a. A possible stop request, and HELP
+
+Replay a stop request in other words from a customer who may be texted:
+
+```bash
+pnpm twilio:replay --url <public-url>/api/twilio/inbound \
+  --field MessageSid=SM_REVIEW \
+  --field From=+15551234567 \
+  --field Body="please stop texting me"
+```
+
+Confirm:
+
+- The message is stored and no `ConsentEvent` is created
+- One active `CONSENT_REVIEW` notification quotes the text, for the assignee, or for each manager when nobody holds the thread
+- The composer is blocked with `Possible stop request`, and stays blocked after an ordinary text from the same phone
+- `Record opt-out` on the customer card creates one `ConsentEvent` (`REVOKED`, `STAFF_RECORDED_REQUEST`) naming the message, and the notification resolves
+
+Then replay HELP as Twilio forwards it with Advanced Opt-Out on:
+
+```bash
+pnpm twilio:replay --url <public-url>/api/twilio/inbound \
+  --field MessageSid=SM_HELP \
+  --field From=+15551234567 \
+  --field Body=HELP \
+  --field OptOutType=HELP
+```
+
+Confirm the message is stored, and that no `ConsentEvent` and no outbound `Message` is created.
+
 ### 4. Signed but unusable inbound payload
 
 Replay a signed inbound request with a fresh `MessageSid` but missing `Body`:

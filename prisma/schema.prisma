@@ -148,6 +148,7 @@ enum NotificationType {
   MESSAGE_FAILED
   SLA_MISSED
   UNASSIGNED_CONVERSATION
+  CONSENT_REVIEW
 }
 
 enum NotificationStatus {
@@ -420,7 +421,7 @@ model ConsentEvent {
   // When the customer acted, which is what orders the ledger.
   occurredAt       DateTime
   createdAt        DateTime         @default(now())
-  // A Twilio message sid or OptOutType, when the provider supplied one.
+  // Twilio's OptOutType when it sent one, else its message sid or error code.
   providerRef      String?
 
   customer   Customer  @relation("CustomerConsentEvents", fields: [customerId], references: [id], onDelete: Restrict)

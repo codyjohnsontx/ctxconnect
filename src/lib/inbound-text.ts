@@ -8,8 +8,9 @@ import {
   PreferredContactMethod,
   type Prisma,
 } from "@/generated/prisma/client";
-import { inboundConsentEffect } from "@/lib/consent";
+import { type OptOutType, classifyConsentReply, inboundConsentEffect } from "@/lib/consent";
 import { lockedConsentStatus, recordConsentEvent } from "@/lib/consent-ledger";
+import { syncConsentReviewAlert } from "@/lib/consent-review";
 import { placeholderCustomerName } from "@/lib/customer-identity";
 import { quotedCustomerText } from "@/lib/notification-facts";
 import { logAlertNotSaved, notifyAssigneeTx, notifyManagersTx } from "@/lib/notifications";
@@ -23,6 +24,8 @@ export type InboundText = {
   twilioSid: string;
   mediaUrl: string | null;
   numMedia: number;
+  /** Twilio's own reading of the text, which it sends only with Advanced Opt-Out on. */
+  optOutType?: OptOutType | null;
 };
 
 /** Exists only for the race test in tests/consent-cache.test.ts; the webhook never passes it. */
@@ -100,7 +103,7 @@ export async function recordInboundText(tx: Prisma.TransactionClient, input: Inb
   // before it, and written in the transaction that stores the text so the
   // evidence and the event commit together. Attend replies to none of it:
   // Twilio's own STOP reply is the one confirmation the FCC allows.
-  const consentEffect = inboundConsentEffect(consentBefore, input.body);
+  const consentEffect = inboundConsentEffect(consentBefore, input.body, input.optOutType);
 
   if (consentEffect) {
     await recordConsentEvent(tx, {
@@ -108,7 +111,7 @@ export async function recordInboundText(tx: Prisma.TransactionClient, input: Inb
       ...consentEffect,
       messageId: message.id,
       occurredAt: message.createdAt,
-      providerRef: input.twilioSid,
+      providerRef: input.optOutType ?? input.twilioSid,
     });
   }
 
@@ -191,7 +194,19 @@ export async function raiseInboundTextAlert({
   }
 }
 
-/** One text from a customer: stored, then the staff told. Throws only when it could not be stored. */
+/**
+ * One text from a customer: stored, then the staff told. Throws only when it
+ * could not be stored.
+ *
+ * A text that may be a stop request asks staff a question, and one that writes
+ * a consent event may answer it. Neither changes what is blocked: the gate
+ * reads the stored text and the ledger, never the alert.
+ */
 export async function receiveInboundText(input: InboundText) {
-  await raiseInboundTextAlert(await prisma.$transaction((tx) => recordInboundText(tx, input)));
+  const received = await prisma.$transaction((tx) => recordInboundText(tx, input));
+  await raiseInboundTextAlert(received);
+
+  if (received.consentEffect || classifyConsentReply(input.body) === "REVIEW") {
+    await syncConsentReviewAlert(received.customer.id);
+  }
 }

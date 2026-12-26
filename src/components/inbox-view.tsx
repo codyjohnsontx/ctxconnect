@@ -16,6 +16,7 @@ import { markConversationUnread, updateTaskStatus } from "@/app/actions";
 import { AiOpsBrief } from "@/components/ai-ops-brief";
 import { ConsentBadge } from "@/components/consent-badge";
 import { ConversationControls } from "@/components/conversation-controls";
+import { CustomerConsent } from "@/components/customer-consent";
 import { CustomerProfile } from "@/components/customer-profile";
 import { FirstVisitTour } from "@/components/first-visit-tour";
 import { InboxFiltersPopover } from "@/components/inbox-filters-popover";
@@ -38,6 +39,7 @@ import { ConversationStatus, Department, MessageDirection, TaskStatus } from "@/
 import { accountInitials } from "@/lib/account-identity";
 import { hasCurrentBrief } from "@/lib/ai/ambient-pass";
 import { cachedConsentState, describeConsent } from "@/lib/consent";
+import type { LatestStopRequest, StopReview } from "@/lib/consent-review";
 import { handOffReasons } from "@/lib/conversation-controls-state";
 import { isUnnamedCustomer } from "@/lib/customer-identity";
 import type { AppUser, getInboxData } from "@/lib/data";
@@ -95,6 +97,10 @@ type InboxViewProps = InboxData & {
   currentUser: AppUser & { name?: string | null };
   /** The send gate's answer for the open thread, from `previewSendBlock`. */
   sendBlock?: SendBlock | null;
+  /** The customer's open possible stop request, from `stopReviewFor`. */
+  stopReview?: StopReview | null;
+  /** Their newest unanswered one, open or behind an opt-out, from the same read. */
+  latestStopRequest?: LatestStopRequest | null;
 };
 
 // Origins that a conversation can be opened from, with the label/href for the
@@ -143,6 +149,8 @@ export function InboxView({
   demoVisit,
   currentUser,
   sendBlock = null,
+  stopReview = null,
+  latestStopRequest = null,
 }: InboxViewProps) {
   const selectedVehicle = selectedConversation?.customer.vehicles[0];
   // null rather than a stand-in word: a template that names the bike should ask
@@ -162,6 +170,9 @@ export function InboxView({
     selectedConversation && !isUnnamedCustomer(selectedConversation.customer.name, selectedConversation.customer.phone)
       ? selectedConversation.customer.name
       : null;
+  const consent = selectedConversation
+    ? describeConsent(cachedConsentState(selectedConversation.customer), stopReview)
+    : null;
   const selectedBriefIsCurrent = selectedConversation ? hasCurrentBrief(selectedConversation) : true;
   const selectedInsight = selectedConversation?.aiInsights[0] ?? null;
   const backTarget = searchParams.from ? BACK_TARGETS[searchParams.from] ?? null : null;
@@ -568,7 +579,7 @@ export function InboxView({
                   <div className="min-w-0 grow">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                       <h2 className="min-w-0 break-words text-600 font-semibold tracking-tight">{selectedConversation.customer.name}</h2>
-                      <ConsentBadge consent={describeConsent(cachedConsentState(selectedConversation.customer))} />
+                      {consent ? <ConsentBadge consent={consent} /> : null}
                     </div>
                     {unit || selectedConversation.subject ? (
                       <p className="text-text-muted [contain:inline-size]">
@@ -772,7 +783,16 @@ export function InboxView({
                   notes: selectedConversation.customer.notes,
                   preferredContactMethod: selectedConversation.customer.preferredContactMethod,
                 }}
-                consent={describeConsent(cachedConsentState(selectedConversation.customer))}
+                consent={describeConsent(cachedConsentState(selectedConversation.customer), stopReview)}
+              />
+              <CustomerConsent
+                key={`customer-consent-${selectedConversation.customer.id}`}
+                customerId={selectedConversation.customer.id}
+                status={selectedConversation.customer.smsConsent}
+                since={selectedConversation.customer.smsConsentEvent?.occurredAt ?? null}
+                eventId={selectedConversation.customer.smsConsentEventId}
+                review={stopReview}
+                latestRequest={latestStopRequest}
               />
               {selectedConversation.customer.vehicles.map((vehicle) => (
                 <div key={vehicle.id} className="flex items-center gap-3 rounded-lg border border-border bg-surface-raised p-2.5">
