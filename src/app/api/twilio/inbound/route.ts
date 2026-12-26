@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { parseOptOutType } from "@/lib/consent";
 import { isUniqueViolation } from "@/lib/database-error";
 import { receiveInboundText } from "@/lib/inbound-text";
 import { normalizePhone } from "@/lib/phone";
@@ -17,6 +18,7 @@ export async function POST(request: Request) {
   const twilioSid = webhook.get("MessageSid");
   const mediaUrl = webhook.get("MediaUrl0");
   const numMedia = Number(webhook.get("NumMedia") || 0);
+  const optOutType = parseOptOutType(webhook.get("OptOutType"));
 
   if (!twilioSid) {
     logAuthenticatedTwilioPayloadIssue("inbound", "missing-message-sid", {
@@ -47,7 +49,7 @@ export async function POST(request: Request) {
   }
 
   try {
-    await receiveInboundText({ from, body, twilioSid, mediaUrl: mediaUrl || null, numMedia });
+    await receiveInboundText({ from, body, twilioSid, mediaUrl: mediaUrl || null, numMedia, optOutType });
   } catch (error) {
     // Another delivery of this same text got there first and has stored it.
     if (isUniqueViolation(error, "twilioSid")) {

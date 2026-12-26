@@ -102,6 +102,12 @@ type MethodRule = {
   kinds: readonly ConsentEventKind[];
   /** A person recorded it, so it must name them and say what the customer said or signed. */
   staffRecorded: boolean;
+  /**
+   * Whether an event of this method answers a possible stop request the
+   * customer texted before it. A customer texting first never does: an
+   * ordinary text does not lift the block (`openStopReview`).
+   */
+  answersReview: boolean;
   /** How the badge and card finish "Texting allowed since ..." or "Opted out since ...". */
   reason: string;
 };
@@ -117,29 +123,67 @@ const EITHER = [ConsentEventKind.GRANTED, ConsentEventKind.REVOKED] as const;
  * as CHECK constraints, so the database refuses what this refuses.
  */
 export const consentMethodRules: Record<ConsentMethod, MethodRule> = {
-  [ConsentMethod.CUSTOMER_TEXTED_FIRST]: { kinds: GRANTED_ONLY, staffRecorded: false, reason: "they texted first" },
-  [ConsentMethod.KEYWORD_START]: { kinds: GRANTED_ONLY, staffRecorded: false, reason: "they replied START" },
-  [ConsentMethod.KEYWORD_STOP]: { kinds: REVOKED_ONLY, staffRecorded: false, reason: "they replied STOP" },
+  [ConsentMethod.CUSTOMER_TEXTED_FIRST]: {
+    kinds: GRANTED_ONLY,
+    staffRecorded: false,
+    answersReview: false,
+    reason: "they texted first",
+  },
+  [ConsentMethod.KEYWORD_START]: {
+    kinds: GRANTED_ONLY,
+    staffRecorded: false,
+    answersReview: true,
+    reason: "they replied START",
+  },
+  [ConsentMethod.KEYWORD_STOP]: {
+    kinds: REVOKED_ONLY,
+    staffRecorded: false,
+    answersReview: true,
+    reason: "they replied STOP",
+  },
   [ConsentMethod.STAFF_RECORDED_REQUEST]: {
     kinds: REVOKED_ONLY,
     staffRecorded: true,
+    answersReview: true,
     reason: "they asked staff to stop texting",
   },
-  [ConsentMethod.VERBAL_AT_COUNTER]: { kinds: GRANTED_ONLY, staffRecorded: true, reason: "they agreed at the counter" },
-  [ConsentMethod.WRITTEN_FORM]: { kinds: GRANTED_ONLY, staffRecorded: true, reason: "they signed a written form" },
+  [ConsentMethod.VERBAL_AT_COUNTER]: {
+    kinds: GRANTED_ONLY,
+    staffRecorded: true,
+    answersReview: true,
+    reason: "they agreed at the counter",
+  },
+  [ConsentMethod.WRITTEN_FORM]: {
+    kinds: GRANTED_ONLY,
+    staffRecorded: true,
+    answersReview: true,
+    reason: "they signed a written form",
+  },
   [ConsentMethod.PROVIDER_BLOCK]: {
     kinds: REVOKED_ONLY,
     staffRecorded: false,
+    answersReview: true,
     reason: "their carrier holds a STOP",
   },
-  [ConsentMethod.STAFF_CORRECTION]: { kinds: EITHER, staffRecorded: true, reason: "corrected by staff" },
-  [ConsentMethod.BACKFILL_FIRST_INBOUND]: { kinds: GRANTED_ONLY, staffRecorded: false, reason: "they texted first" },
+  [ConsentMethod.STAFF_CORRECTION]: {
+    kinds: EITHER,
+    staffRecorded: true,
+    answersReview: true,
+    reason: "corrected by staff",
+  },
+  [ConsentMethod.BACKFILL_FIRST_INBOUND]: {
+    kinds: GRANTED_ONLY,
+    staffRecorded: false,
+    answersReview: false,
+    reason: "they texted first",
+  },
   [ConsentMethod.BACKFILL_LEGACY_FLAG]: {
     kinds: REVOKED_ONLY,
     staffRecorded: false,
+    answersReview: true,
     reason: "they opted out before the consent record existed",
   },
-  [ConsentMethod.SEED]: { kinds: EITHER, staffRecorded: false, reason: "demo data" },
+  [ConsentMethod.SEED]: { kinds: EITHER, staffRecorded: false, answersReview: false, reason: "demo data" },
 };
 
 export type ConsentTone = "success" | "critical";
@@ -160,9 +204,25 @@ export type ConsentDescription = {
  * header and the profile card cannot disagree. The date is returned rather
  * than written into the sentence: a moment printed on the server is printed in
  * UTC (see `src/lib/dealership-day.ts`).
+ *
+ * `review` is the open question from `openStopReview`, or null. Texting is
+ * blocked while it stands, so "Texting allowed" would be untrue.
  */
-export function describeConsent(state: Pick<ConsentState, "status" | "event">): ConsentDescription {
+export function describeConsent(
+  state: Pick<ConsentState, "status" | "event">,
+  review: { askedAt: Date | null } | null = null,
+): ConsentDescription {
   const event = state.event;
+
+  if (review && state.status !== SmsConsentStatus.REVOKED) {
+    return {
+      status: state.status,
+      tone: "critical",
+      label: "Possible stop request",
+      reason: "texts are blocked until somebody answers it",
+      since: review.askedAt,
+    };
+  }
 
   if (state.status === SmsConsentStatus.GRANTED) {
     return {
@@ -347,6 +407,81 @@ export function classifyConsentReply(body: string): ConsentKeyword {
   return "NONE";
 }
 
+/** A text that may be a stop request, as much of one as deciding whether it is still open reads. */
+export type InboundTextFacts = { id: string; body: string; createdAt: Date };
+
+/**
+ * The customer's possible stop requests that nobody has answered, newest
+ * first. While one stands the send gate refuses every text to the customer, on
+ * every thread, because consent belongs to the number (owner decision 3).
+ *
+ * What answers one:
+ * - a STOP or a START, or a record a person made, for something the customer
+ *   did after the text (`answersReview`). A consent they gave before it says
+ *   nothing about what they asked since, so it leaves the question open;
+ * - a record made from that very text;
+ * - a person marking that text as not a stop request (`dismissed`), which
+ *   answers that text and no other.
+ *
+ * An ordinary text answers nothing. A customer who has opted out has no open
+ * question: the opt-out already blocks them.
+ */
+export function openStopReview<Text extends InboundTextFacts>(
+  events: ReadonlyArray<ConsentEventFacts & { messageId: string | null }>,
+  texts: readonly Text[],
+  dismissed: ReadonlySet<string>,
+): Text[] {
+  if (consentState(events).status === SmsConsentStatus.REVOKED) {
+    return [];
+  }
+
+  const answers = events.filter(
+    (event) => event.channel === ConsentChannel.SMS && consentMethodRules[event.method].answersReview,
+  );
+
+  return texts
+    .filter(
+      (text) =>
+        classifyConsentReply(text.body) === "REVIEW" &&
+        !dismissed.has(text.id) &&
+        !answers.some((event) => event.messageId === text.id || event.occurredAt > text.createdAt),
+    )
+    .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || (a.id < b.id ? 1 : -1));
+}
+
+/** The methods whose events answer a review, for the query that looks for open ones across every customer. */
+export const reviewAnsweringMethods: ConsentMethod[] = Object.values(ConsentMethod).filter(
+  (method) => consentMethodRules[method].answersReview,
+);
+
+/**
+ * One plain word from every review word and phrase. A text in plain ASCII that
+ * reads as REVIEW contains at least one of them, so a query can leave out most
+ * texts cheaply and let `classifyConsentReply` decide the rest.
+ */
+export const REVIEW_HINTS: readonly string[] = [
+  ...new Set(
+    [...REVIEW_WORDS, ...REVIEW_PHRASES, ...EVERYDAY_STOP_PHRASES].map((phrase) =>
+      phrase
+        .split(" ")
+        .filter((word) => /^[A-Z]+$/.test(word))
+        .reduce((longest, word) => (word.length > longest.length ? word : longest), ""),
+    ),
+  ),
+];
+
+/** Twilio's reading of a text, sent only while Advanced Opt-Out is on. */
+export type OptOutType = "STOP" | "START" | "HELP";
+
+export function parseOptOutType(value: string): OptOutType | null {
+  const type = value.trim().toUpperCase();
+
+  return type === "STOP" || type === "START" || type === "HELP" ? type : null;
+}
+
+/** Asks who is texting. Twilio answers these with the reply set in its console; Attend sends none. */
+export const HELP_KEYWORDS: readonly string[] = ["HELP", "INFO"];
+
 export type InboundConsentEffect = {
   kind: ConsentEventKind;
   method:
@@ -366,17 +501,32 @@ export type InboundConsentEffect = {
  * - An ordinary text after a STOP does not restore anything: only START,
  *   UNSTOP, YES or a person recording consent does.
  * - A possible stop request in other words writes nothing here, and in
- *   particular does not count as texting first.
+ *   particular does not count as texting first. The gate blocks on the text
+ *   itself (`openStopReview`).
+ * - HELP and INFO ask who is texting and write nothing.
+ *
+ * Attend's own reading decides, because Twilio sends `optOutType` only with
+ * Advanced Opt-Out on. The one thing it adds is a STOP Attend's list does not
+ * have, such as a keyword added in the console: Twilio has already blocked the
+ * number and told the customer so. A START Attend does not read never grants.
  */
-export function inboundConsentEffect(current: SmsConsentStatus, body: string): InboundConsentEffect | null {
+export function inboundConsentEffect(
+  current: SmsConsentStatus,
+  body: string,
+  optOutType: OptOutType | null = null,
+): InboundConsentEffect | null {
   const keyword = classifyConsentReply(body);
 
-  if (keyword === "REVOKE") {
+  if (keyword === "REVOKE" || optOutType === "STOP") {
     return { kind: ConsentEventKind.REVOKED, method: ConsentMethod.KEYWORD_STOP };
   }
 
   if (keyword === "GRANT" || (keyword === "YES" && current === SmsConsentStatus.REVOKED)) {
     return { kind: ConsentEventKind.GRANTED, method: ConsentMethod.KEYWORD_START };
+  }
+
+  if (optOutType === "HELP" || HELP_KEYWORDS.includes(normalizeConsentReply(body))) {
+    return null;
   }
 
   if (keyword !== "REVIEW" && current === SmsConsentStatus.NONE) {

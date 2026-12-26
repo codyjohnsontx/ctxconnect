@@ -25,6 +25,7 @@ import {
   notificationFactCountQuery,
   notificationPriority,
   notificationSubjectColumns,
+  outlivesConversationTypes,
   quotedCustomerText,
   sameFactNotificationsWhere,
   supersededNotificationCopies,
@@ -203,7 +204,7 @@ async function resolveConversationNotificationsWithClient(
     where: {
       conversationId: Array.isArray(conversationId) ? { in: conversationId } : conversationId,
       status: { not: NotificationStatus.RESOLVED },
-      ...(types ? { type: { in: types } } : {}),
+      type: types ? { in: types } : { notIn: outlivesConversationTypes },
     },
     data: {
       status: NotificationStatus.RESOLVED,
@@ -450,7 +451,7 @@ export async function recordStaffNote(note: { conversationId: string; senderUser
  * for it changed.
  *
  * Takes only the thread's new holder, never the old one. Every row of these
- * three types belongs to whoever was holding the conversation - they are
+ * types belongs to whoever was holding the conversation - they are
  * written by `notifyAssignee` to `Conversation.assignedUserId` and nowhere else,
  * and the alerts addressed to managers (`SLA_MISSED`, `MESSAGE_FAILED`,
  * `UNASSIGNED_CONVERSATION`) are other types that `assigneeAddressedTypes`

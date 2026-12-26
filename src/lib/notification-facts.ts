@@ -78,7 +78,7 @@ export const perMessageTypes = [NotificationType.MESSAGE_FAILED] as const;
  * still waiting. The rank is not, so it is decided here, once, for every writer.
  *
  * Two kinds of alert. Most describe a thread or a follow-up and inherit its
- * rank, so an escalated thread's alert escalates with it. The three below carry
+ * rank, so an escalated thread's alert escalates with it. The four below carry
  * a floor of their own because the event is the severity: a missed response
  * clock is the dealership's worst kind of failure whatever the thread was
  * ranked at, and a text that never reached the customer is urgent work on a
@@ -102,6 +102,7 @@ const notificationRankFloors: Partial<Record<NotificationType, Priority>> = {
   [NotificationType.SLA_MISSED]: Priority.URGENT,
   [NotificationType.MESSAGE_FAILED]: Priority.HIGH,
   [NotificationType.FOLLOW_UP_OVERDUE]: Priority.HIGH,
+  [NotificationType.CONSENT_REVIEW]: Priority.HIGH,
 };
 
 // Lowest first, as prisma/schema.prisma declares the enum: the order Postgres
@@ -124,10 +125,30 @@ export function notificationPriority(
     : subjectPriority;
 }
 
+/** How long a possible stop request may wait before its alert ranks URGENT. */
+export const REVIEW_ESCALATES_AFTER_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * How the question behind a CONSENT_REVIEW alert is ranked: as its thread is,
+ * until nobody has answered it for a day. An unanswered stop request gets worse
+ * with time and nothing else about the thread shows it, so the alert climbs.
+ */
+export function reviewSubjectPriority(threadPriority: Priority, askedAt: Date, now: Date): Priority {
+  return now.getTime() - askedAt.getTime() >= REVIEW_ESCALATES_AFTER_MS ? Priority.URGENT : threadPriority;
+}
+
 /** The alerts with no floor, which rank exactly where the thread or follow-up they are about ranks. */
 export const subjectRankedNotificationTypes: NotificationType[] = Object.values(
   NotificationType,
 ).filter((type) => !(type in notificationRankFloors));
+
+/**
+ * The alerts that closing a conversation leaves standing. Closing says the
+ * thread is done; it does not say what a customer who may have asked the store
+ * to stop texting meant. Only the answer withdraws that one
+ * (`syncConsentReviewAlert` in `src/lib/consent-review.ts`).
+ */
+export const outlivesConversationTypes: NotificationType[] = [NotificationType.CONSENT_REVIEW];
 
 /**
  * The alerts that opening a conversation withdraws.
@@ -194,7 +215,7 @@ export function answeredAlertsWhere(answer: { conversationId: string; createdAt:
  * rail can show - the work is still there and the one person now doing it is
  * not told about it.
  *
- * The three types here are the ones written to `conversation.assignedUserId`.
+ * The types here are the ones written to `conversation.assignedUserId`.
  * Everything else on a thread is addressed to managers, who are not the ones
  * changing, and a follow-up's alerts go to the *task's* assignee - coverage
  * moves conversations, not follow-ups, and `src/lib/task-access.ts` already
@@ -204,6 +225,7 @@ export const assigneeAddressedTypes: NotificationType[] = [
   NotificationType.NEW_INBOUND_MESSAGE,
   NotificationType.CONVERSATION_ASSIGNED,
   NotificationType.CONVERSATION_REASSIGNED,
+  NotificationType.CONSENT_REVIEW,
 ];
 
 // The two lists are fixed tuples so the shapes a writer may build can be

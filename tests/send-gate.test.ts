@@ -69,11 +69,13 @@ const NINE_AM = new Date("2026-10-21T14:00:00Z");
 // A text handed to Twilio a moment ago, and one handed over long before the
 // reconciler would ask about it; the gate refuses on both.
 const justSent = { since: new Date(NOW.getTime() - 1_000) };
+const asked = { askedAt: new Date("2026-10-19T12:00:00Z") };
 const longUnconfirmed = { since: new Date(NOW.getTime() - 60 * 60 * 1000) };
 
 function input(overrides: Partial<SendGateInput> & { consent: ConsentState }): SendGateInput {
   return {
     customerId: "customer-1",
+    openReview: null,
     lastCustomerTextAt: null,
     outbound: "INITIATED",
     sendInFlight: null,
@@ -150,6 +152,19 @@ describe("decideSend", () => {
       "a text unconfirmed for an hour, which is the reconciler's to settle, not the gate's",
       input({ consent: granted(), outbound: "REPLY", sendInFlight: longUnconfirmed }),
       "SEND_UNCONFIRMED",
+    ],
+    ["a possible stop request from a customer with consent", input({ consent: granted(), openReview: asked }), "CONSENT_REVIEW"],
+    [
+      "a possible stop request, even as a reply",
+      input({ consent: granted(), openReview: asked, outbound: "REPLY" }),
+      "CONSENT_REVIEW",
+    ],
+    ["a possible stop request from a customer with no consent", input({ consent: none, openReview: asked }), "CONSENT_REVIEW"],
+    ["a STOP, with a possible stop request too", input({ consent: revoked, openReview: asked }), "REVOKED"],
+    [
+      "a possible stop request while a text is unconfirmed",
+      input({ consent: granted(), openReview: asked, sendInFlight: justSent }),
+      "CONSENT_REVIEW",
     ],
     [
       "a STOP while a text is unconfirmed",
@@ -271,7 +286,7 @@ describe("describeRefusal", () => {
   it("dates a STOP and says how texting resumes", () => {
     const block = describeRefusal(
       { reason: "REVOKED", opensAt: null },
-      { event: { method: ConsentMethod.KEYWORD_STOP, occurredAt: stopAt }, awaitingReview: false },
+      { event: { method: ConsentMethod.KEYWORD_STOP, occurredAt: stopAt }, openReview: null },
     );
 
     assert.equal(block.headline, "They replied STOP");
@@ -283,7 +298,7 @@ describe("describeRefusal", () => {
   it("names the carrier when Twilio holds the STOP", () => {
     const block = describeRefusal(
       { reason: "REVOKED", opensAt: null },
-      { event: { method: ConsentMethod.PROVIDER_BLOCK, occurredAt: stopAt }, awaitingReview: false },
+      { event: { method: ConsentMethod.PROVIDER_BLOCK, occurredAt: stopAt }, openReview: null },
     );
 
     assert.match(block.headline, /carrier record shows a STOP/);
@@ -293,38 +308,32 @@ describe("describeRefusal", () => {
   it("dates any other opt-out without calling it a STOP reply", () => {
     const block = describeRefusal(
       { reason: "REVOKED", opensAt: null },
-      { event: { method: ConsentMethod.BACKFILL_LEGACY_FLAG, occurredAt: stopAt }, awaitingReview: false },
+      { event: { method: ConsentMethod.BACKFILL_LEGACY_FLAG, occurredAt: stopAt }, openReview: null },
     );
 
     assert.equal(block.headline, "They opted out");
     assert.equal(block.at, stopAt);
   });
 
-  it("says a customer whose text may be a stop request is waiting on review, not that they never texted", () => {
-    const waiting = refusalSentence(
-      describeRefusal({ reason: "NO_CONSENT", opensAt: null }, { event: null, awaitingReview: true }),
-    );
-    const never = refusalSentence(
-      describeRefusal({ reason: "NO_CONSENT", opensAt: null }, { event: null, awaitingReview: false }),
-    );
+  it("names a possible stop request, dates it, and says where to answer it", () => {
+    const block = describeRefusal({ reason: "CONSENT_REVIEW", opensAt: null }, { event: null, openReview: asked });
 
-    assert.match(waiting, /may be a stop request/);
-    assert.match(waiting, /review/);
-    assert.doesNotMatch(waiting, /starts the conversation/);
-    assert.match(never, /No consent on record/);
+    assert.equal(block.headline, "Possible stop request");
+    assert.equal(block.at, asked.askedAt);
+    assert.match(block.instruction, /customer card/);
   });
 
   it("explains a lapsed relationship and quiet hours", () => {
     assert.match(
-      refusalSentence(describeRefusal({ reason: "LAPSED", opensAt: null }, { event: null, awaitingReview: false })),
+      refusalSentence(describeRefusal({ reason: "LAPSED", opensAt: null }, { event: null, openReview: null })),
       /18 months/,
     );
-    const quiet = describeRefusal({ reason: "QUIET_HOURS", opensAt: NINE_AM }, { event: null, awaitingReview: false });
+    const quiet = describeRefusal({ reason: "QUIET_HOURS", opensAt: NINE_AM }, { event: null, openReview: null });
     assert.equal(quiet.opensAt, NINE_AM);
   });
 
   it("says a text still being confirmed holds the next one, in the composer's sentence", () => {
-    const block = describeRefusal({ reason: "SEND_UNCONFIRMED", opensAt: null }, { event: null, awaitingReview: false });
+    const block = describeRefusal({ reason: "SEND_UNCONFIRMED", opensAt: null }, { event: null, openReview: null });
 
     assert.equal(
       refusalSentence(block),
@@ -334,10 +343,17 @@ describe("describeRefusal", () => {
   });
 
   it("has words for every refusal", () => {
-    const reasons: SendRefusal[] = ["NO_CONSENT", "REVOKED", "LAPSED", "QUIET_HOURS", "SEND_UNCONFIRMED"];
+    const reasons: SendRefusal[] = [
+      "NO_CONSENT",
+      "REVOKED",
+      "CONSENT_REVIEW",
+      "LAPSED",
+      "QUIET_HOURS",
+      "SEND_UNCONFIRMED",
+    ];
 
     for (const reason of reasons) {
-      const block = describeRefusal({ reason, opensAt: null }, { event: null, awaitingReview: false });
+      const block = describeRefusal({ reason, opensAt: null }, { event: null, openReview: null });
       assert.equal(block.reason, reason);
       assert.ok(block.headline && block.instruction, reason);
     }

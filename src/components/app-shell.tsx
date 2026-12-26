@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { AlertTriangle, ArrowRightLeft, Clock3, Inbox } from "lucide-react";
+import { AlertTriangle, ArrowRightLeft, Clock3, Inbox, ShieldAlert } from "lucide-react";
 import { AccountLinks, AccountMenu } from "@/components/account-menu";
 import { NavLinks } from "@/components/nav-links";
 import { SignOutButton } from "@/components/sign-out-button";
@@ -24,6 +24,7 @@ const alertIcons: Record<NotificationType, { icon: typeof Inbox; tone: string }>
   MESSAGE_FAILED: { icon: AlertTriangle, tone: "text-critical" },
   SLA_MISSED: { icon: AlertTriangle, tone: "text-critical" },
   UNASSIGNED_CONVERSATION: { icon: Inbox, tone: "text-warning" },
+  CONSENT_REVIEW: { icon: ShieldAlert, tone: "text-critical" },
 };
 
 type AppShellProps = {
