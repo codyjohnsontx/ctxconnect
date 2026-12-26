@@ -1,0 +1,345 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { after, before, describe, it } from "node:test";
+import { PrismaPg } from "@prisma/adapter-pg";
+import twilio from "twilio";
+import { PrismaClient } from "../src/generated/prisma/client";
+import {
+  ConversationStatus,
+  Department,
+  MessageDirection,
+  NotificationType,
+  Priority,
+  Role,
+} from "../src/generated/prisma/enums";
+import { type Browser, runAs, signIn } from "./signed-in-request";
+
+// An alert about a thread ranks where the thread ranks, and two writers read
+// that rank before they wrote the alert: assigning a thread, and a customer's
+// text landing on it. A priority change committing in between left the alert at
+// the old rank, and nothing raises either alert again to correct it. Each race
+// here is two real transactions, held at the moment they cross by row locks.
+//
+// It writes, so it runs only when TEST_DATABASE_URL names a migrated,
+// disposable database; CI's build job points it at its throwaway Postgres.
+const databaseUrl = process.env.TEST_DATABASE_URL;
+
+type Actions = typeof import("../src/app/actions");
+type Inbound = typeof import("../src/lib/inbound-text");
+type InboundRoute = typeof import("../src/app/api/twilio/inbound/route");
+
+const suffix = randomUUID().replace(/-/g, "").slice(0, 10);
+const applicationName = `alert-priority-${suffix}`;
+const AUTH_TOKEN = "test-auth-token-not-a-secret";
+const WEBHOOK_URL = "https://attend.example.test/api/twilio/inbound";
+
+describe("an alert carries the priority its thread has", { skip: !databaseUrl && "TEST_DATABASE_URL is not set" }, () => {
+  let prisma: PrismaClient;
+  let actions: Actions;
+  let inbound: Inbound;
+  let inboundRoute: InboundRoute;
+  let assigner: Browser;
+  let editor: Browser;
+  let failAlerts = false;
+  let count = 0;
+  const ids = { assigner: "", editor: "", advisor: "", cover: "" };
+
+  before(async () => {
+    process.env.DATABASE_URL = databaseUrl;
+    process.env.TWILIO_AUTH_TOKEN = AUTH_TOKEN;
+    process.env.NEXT_PUBLIC_APP_URL = "https://attend.example.test";
+
+    // src/lib/prisma.ts uses the client already on globalThis, so this has to be
+    // there before anything in src is imported. The name is how `waiting` tells
+    // this suite's connections from those of a suite running beside it.
+    prisma = new PrismaClient({
+      adapter: new PrismaPg({ connectionString: databaseUrl, application_name: applicationName }),
+    }).$extends({
+      query: {
+        notification: {
+          async createMany({ args, query }) {
+            if (failAlerts) {
+              throw new Error("The alert could not be written.");
+            }
+
+            return query(args);
+          },
+        },
+      },
+    }) as unknown as PrismaClient;
+    (globalThis as unknown as { prisma?: PrismaClient }).prisma = prisma;
+    actions = await import("../src/app/actions");
+    inbound = await import("../src/lib/inbound-text");
+    inboundRoute = await import("../src/app/api/twilio/inbound/route");
+
+    const user = async (name: string, role: Role) =>
+      (
+        await prisma.user.create({
+          data: {
+            name: `${name} ${suffix}`,
+            email: `${name}-${suffix}@alert-priority.test`,
+            passwordHash: "unused",
+            role,
+            department: Department.SERVICE,
+            // Seen just now, so a request does not write to the account the
+            // first race holds and stall before it reaches the thread.
+            lastSeenAt: new Date(),
+          },
+        })
+      ).id;
+
+    ids.assigner = await user("assigner", Role.MANAGER);
+    ids.editor = await user("editor", Role.MANAGER);
+    ids.advisor = await user("advisor", Role.SERVICE);
+    ids.cover = await user("cover", Role.SERVICE);
+    assigner = await signIn({ id: ids.assigner, isDemo: false });
+    editor = await signIn({ id: ids.editor, isDemo: false });
+  });
+
+  after(async () => {
+    // Out of the way of the operational sweep another suite may run here.
+    await prisma?.conversation.updateMany({
+      where: { customer: { name: { startsWith: `Alert priority ${suffix}` } } },
+      data: { status: ConversationStatus.CLOSED },
+    });
+    await prisma?.$disconnect();
+  });
+
+  async function thread(assignedUserId: string | null) {
+    count += 1;
+    const customer = await prisma.customer.create({
+      data: { name: `Alert priority ${suffix} ${count}`, phone: `+1777${parseInt(suffix.slice(0, 5), 16) % 10000}${1000 + count}` },
+    });
+
+    return prisma.conversation.create({
+      data: { customerId: customer.id, department: Department.SERVICE, assignedUserId, priority: Priority.NORMAL },
+      include: { customer: true },
+    });
+  }
+
+  type Thread = Awaited<ReturnType<typeof thread>>;
+
+  /** The thread's controls panel, saved. It posts every field, changed or not. */
+  const save = (browser: Browser, conversationId: string, assignedUserId: string, priority: Priority) => {
+    const form = new FormData();
+    form.set("conversationId", conversationId);
+    form.set("assignedUserId", assignedUserId);
+    form.set("status", ConversationStatus.OPEN);
+    form.set("department", Department.SERVICE);
+    form.set("priority", priority);
+
+    return runAs(browser, () => actions.updateConversation(form));
+  };
+
+  const text = (on: Thread) => ({
+    from: on.customer.phone,
+    body: "Is my bike ready?",
+    twilioSid: `SM${suffix}${randomUUID().replace(/-/g, "").slice(0, 16)}`,
+    mediaUrl: null,
+    numMedia: 0,
+  });
+
+  /** Runs `write` in a transaction that stays open until `commit` is called. */
+  async function heldOpen(write: (tx: Parameters<Inbound["recordInboundText"]>[0]) => Promise<unknown>) {
+    let commit!: () => void;
+    const committing = new Promise<void>((resolve) => (commit = resolve));
+    let written!: () => void;
+    const reached = new Promise<void>((resolve) => (written = resolve));
+    const done = prisma.$transaction(
+      async (tx) => {
+        await write(tx);
+        written();
+        await committing;
+      },
+      { timeout: 20_000 },
+    );
+
+    await Promise.race([reached, done]);
+
+    return { commit, done };
+  }
+
+  /** Until this many of the suite's statements are waiting on a row lock, or `finished` is. */
+  async function waiting(statements: number, finished?: Promise<unknown>) {
+    let over = false;
+    finished?.then(
+      () => (over = true),
+      () => (over = true),
+    );
+
+    for (let attempt = 0; attempt < 200 && !over; attempt += 1) {
+      const [{ blocked }] = await prisma.$queryRaw<[{ blocked: bigint }]>`
+        SELECT count(*) AS blocked FROM pg_stat_activity
+        WHERE application_name = ${applicationName} AND wait_event_type = 'Lock'
+      `;
+
+      if (Number(blocked) >= statements) {
+        return;
+      }
+
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+
+    assert.ok(over, `${statements} statement(s) never came to wait on a lock`);
+  }
+
+  const alerts = (conversationId: string) =>
+    prisma.notification.findMany({
+      where: { conversationId },
+      select: { type: true, recipientUserId: true, priority: true },
+    });
+
+  /** Twilio's inbound webhook, signed the way Twilio signs it. */
+  function deliver(message: ReturnType<typeof text>) {
+    const fields = { From: message.from, Body: message.body, MessageSid: message.twilioSid, NumMedia: "0" };
+
+    return inboundRoute.POST(
+      new Request(WEBHOOK_URL, {
+        method: "POST",
+        headers: {
+          "content-type": "application/x-www-form-urlencoded",
+          "x-twilio-signature": twilio.getExpectedTwilioSignature(AUTH_TOKEN, WEBHOOK_URL, fields),
+        },
+        body: new URLSearchParams(fields).toString(),
+      }),
+    );
+  }
+
+  it("when the priority changes while the thread is being assigned", async () => {
+    const unowned = await thread(null);
+    // The audit row names who assigned it, so holding that account stops the
+    // assignment after it has updated the thread and before it writes the alert.
+    const hold = await heldOpen((tx) => tx.$queryRaw`SELECT 1 FROM "User" WHERE "id" = ${ids.assigner} FOR UPDATE`);
+    const assigning = save(assigner, unowned.id, ids.advisor, Priority.NORMAL);
+    await waiting(1);
+
+    const raising = save(editor, unowned.id, ids.advisor, Priority.URGENT);
+    await waiting(2, raising);
+    hold.commit();
+    await Promise.all([hold.done, assigning, raising]);
+
+    assert.deepEqual(await alerts(unowned.id), [
+      { type: NotificationType.CONVERSATION_ASSIGNED, recipientUserId: ids.advisor, priority: Priority.URGENT },
+    ]);
+    // The second save found the thread already hers, so it assigned nothing.
+    assert.equal(await prisma.message.count({ where: { conversationId: unowned.id } }), 1);
+  });
+
+  it("when a text lands while the priority is changing", async () => {
+    const held = await thread(ids.advisor);
+    const edit = await heldOpen((tx) =>
+      tx.conversation.update({ where: { id: held.id }, data: { priority: Priority.URGENT } }),
+    );
+    const landing = prisma.$transaction((tx) => inbound.recordInboundText(tx, text(held)));
+    await waiting(1);
+    edit.commit();
+    await Promise.all([edit.done, landing]);
+
+    assert.deepEqual(await alerts(held.id), [
+      { type: NotificationType.NEW_INBOUND_MESSAGE, recipientUserId: ids.advisor, priority: Priority.URGENT },
+    ]);
+  });
+
+  it("when a text lands while the thread is changing hands", async () => {
+    const held = await thread(ids.advisor);
+    const edit = await heldOpen((tx) =>
+      tx.conversation.update({ where: { id: held.id }, data: { assignedUserId: ids.cover } }),
+    );
+    const landing = prisma.$transaction((tx) => inbound.recordInboundText(tx, text(held)));
+    await waiting(1);
+    edit.commit();
+    await Promise.all([edit.done, landing]);
+
+    assert.deepEqual(await alerts(held.id), [
+      { type: NotificationType.NEW_INBOUND_MESSAGE, recipientUserId: ids.cover, priority: Priority.NORMAL },
+    ]);
+  });
+
+  it("when the priority changes while a text is landing", async () => {
+    const held = await thread(ids.advisor);
+    const landing = await heldOpen((tx) => inbound.recordInboundText(tx, text(held)));
+    const raising = save(editor, held.id, ids.advisor, Priority.URGENT);
+    await waiting(1);
+    landing.commit();
+    await Promise.all([landing.done, raising]);
+
+    assert.deepEqual(await alerts(held.id), [
+      { type: NotificationType.NEW_INBOUND_MESSAGE, recipientUserId: ids.advisor, priority: Priority.URGENT },
+    ]);
+  });
+
+  it("without touching the rank of a follow-up on the thread, or an alert's own floor", async () => {
+    const held = await thread(ids.advisor);
+    const task = await prisma.task.create({
+      data: {
+        title: "Call back",
+        customerId: held.customerId,
+        conversationId: held.id,
+        department: Department.SERVICE,
+        dueDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+      },
+    });
+    const row = { title: "Standing", recipientUserId: ids.advisor, conversationId: held.id };
+    await prisma.notification.createMany({
+      data: [
+        { ...row, type: NotificationType.FOLLOW_UP_DUE, taskId: task.id, priority: Priority.NORMAL },
+        { ...row, type: NotificationType.MESSAGE_FAILED, priority: Priority.URGENT },
+        { ...row, type: NotificationType.NEW_INBOUND_MESSAGE, priority: Priority.URGENT },
+      ],
+    });
+
+    await save(editor, held.id, ids.advisor, Priority.LOW);
+
+    const ranks = Object.fromEntries((await alerts(held.id)).map(({ type, priority }) => [type, priority]));
+    assert.deepEqual(ranks, {
+      [NotificationType.FOLLOW_UP_DUE]: Priority.NORMAL,
+      [NotificationType.MESSAGE_FAILED]: Priority.HIGH,
+      [NotificationType.NEW_INBOUND_MESSAGE]: Priority.LOW,
+    });
+  });
+
+  it("when an alert already read is put back after the priority changed", async () => {
+    const held = await thread(ids.advisor);
+    await prisma.$transaction((tx) => inbound.recordInboundText(tx, text(held)));
+    await runAs(editor, () => actions.markConversationRead(held.id));
+    await save(editor, held.id, ids.advisor, Priority.URGENT);
+
+    const form = new FormData();
+    form.set("conversationId", held.id);
+    await runAs(editor, () => actions.markConversationUnread(form));
+
+    assert.deepEqual(await alerts(held.id), [
+      { type: NotificationType.NEW_INBOUND_MESSAGE, recipientUserId: ids.advisor, priority: Priority.URGENT },
+    ]);
+  });
+
+  it("stores a text once however often Twilio delivers it", async () => {
+    const held = await thread(ids.advisor);
+    const message = text(held);
+
+    await Promise.allSettled([deliver(message), deliver(message)]);
+    assert.equal((await deliver(message)).status, 200);
+
+    assert.equal(await prisma.message.count({ where: { twilioSid: message.twilioSid } }), 1);
+    assert.equal((await alerts(held.id)).length, 1);
+  });
+
+  it("reports a text whose alert failed as undelivered, so delivering it again stores both", async () => {
+    const held = await thread(ids.advisor);
+    const message = text(held);
+
+    failAlerts = true;
+    try {
+      await assert.rejects(deliver(message), /The alert could not be written/);
+    } finally {
+      failAlerts = false;
+    }
+
+    assert.equal((await deliver(message)).status, 200);
+    assert.equal(
+      await prisma.message.count({ where: { conversationId: held.id, direction: MessageDirection.INBOUND } }),
+      1,
+    );
+    assert.equal((await alerts(held.id)).length, 1);
+  });
+});

@@ -25,11 +25,13 @@ import {
 } from "@/generated/prisma/client";
 import {
   notifyAssignee,
+  notifyAssigneeTx,
   notifyManagers,
   readdressAssigneeNotificationsTx,
   recordStaffNote,
   reopenConversationNotifications,
   reopenTaskNotifications,
+  rerankConversationNotificationsTx,
   resolveConversationNotifications,
   resolveConversationNotificationsTx,
   resolveTaskNotifications,
@@ -179,76 +181,86 @@ export async function updateConversation(formData: FormData) {
   const priority = String(formData.get("priority") ?? "");
   const nextAssignedUserId = assignedUserId === "unassigned" ? null : assignedUserId;
 
-  const previous = await prisma.conversation.findFirst({
-    where: { id: (await requireConversationAccess(user, conversationId)).id },
-    include: {
-      customer: true,
-      assignedUser: true,
-    },
-  });
+  await requireConversationAccess(user, conversationId);
 
-  if (!previous) {
-    throw new Error("Conversation not found.");
-  }
+  // One transaction, holding the thread's row from before it is read until the
+  // alert about it is written. A priority change or a customer's text landing on
+  // the same thread waits for this one, then sees what it wrote; otherwise an
+  // alert ranked from this read could be written after a newer rank committed.
+  const { previous, updated } = await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT 1 FROM "Conversation" WHERE "id" = ${conversationId} FOR NO KEY UPDATE`;
 
-  const updated = await prisma.conversation.update({
-    where: { id: conversationId },
-    data: {
-      assignedUserId: nextAssignedUserId,
-      status: status as ConversationStatus,
-      department: department as Department,
-      priority: priority as Priority,
-      unread: false,
-    },
-    include: {
-      assignedUser: true,
-      customer: true,
-    },
-  });
+    const previous = await tx.conversation.findUnique({ where: { id: conversationId } });
 
-  await prisma.auditLog.create({
-    data: {
-      userId: user.id,
-      action: "conversation.update",
-      entity: "Conversation",
-      entityId: conversationId,
-      metadata: { status, department, priority, assignedUserId },
-    },
-  });
-
-  if (previous.assignedUserId !== nextAssignedUserId) {
-    const assignmentType = previous.assignedUserId
-      ? NotificationType.CONVERSATION_REASSIGNED
-      : NotificationType.CONVERSATION_ASSIGNED;
-    const assignedName = updated.assignedUser?.name ?? "Unassigned";
-
-    await prisma.message.create({
-      data: systemNote({
-        conversationId,
-        senderUserId: user.id,
-        body: `System: ${user.name ?? "Staff"} assigned this conversation to ${assignedName}.`,
-      }),
-    });
-
-    if (nextAssignedUserId) {
-      await notifyAssignee({
-        type: assignmentType,
-        title: previous.assignedUserId ? "Conversation reassigned to you" : "Conversation assigned to you",
-        body: `${updated.customer.name} needs follow-up.`,
-        recipientUserId: nextAssignedUserId,
-        actorUserId: user.id,
-        conversationId,
-        department: updated.department,
-        subjectPriority: updated.priority,
-      });
+    if (!previous) {
+      throw new Error("Conversation not found.");
     }
 
-    await resolveConversationNotifications(conversationId, [NotificationType.UNASSIGNED_CONVERSATION]);
-  }
+    const updated = await tx.conversation.update({
+      where: { id: conversationId },
+      data: {
+        assignedUserId: nextAssignedUserId,
+        status: status as ConversationStatus,
+        department: department as Department,
+        priority: priority as Priority,
+        unread: false,
+      },
+      include: {
+        assignedUser: true,
+        customer: true,
+      },
+    });
 
-  if (status === ConversationStatus.CLOSED) {
-    await resolveConversationNotifications(conversationId);
-  }
+    await tx.auditLog.create({
+      data: {
+        userId: user.id,
+        action: "conversation.update",
+        entity: "Conversation",
+        entityId: conversationId,
+        metadata: { status, department, priority, assignedUserId },
+      },
+    });
+
+    if (previous.priority !== updated.priority) {
+      await rerankConversationNotificationsTx(tx, conversationId, updated.priority);
+    }
+
+    if (previous.assignedUserId !== nextAssignedUserId) {
+      const assignmentType = previous.assignedUserId
+        ? NotificationType.CONVERSATION_REASSIGNED
+        : NotificationType.CONVERSATION_ASSIGNED;
+      const assignedName = updated.assignedUser?.name ?? "Unassigned";
+
+      await tx.message.create({
+        data: systemNote({
+          conversationId,
+          senderUserId: user.id,
+          body: `System: ${user.name ?? "Staff"} assigned this conversation to ${assignedName}.`,
+        }),
+      });
+
+      if (nextAssignedUserId) {
+        await notifyAssigneeTx(tx, {
+          type: assignmentType,
+          title: previous.assignedUserId ? "Conversation reassigned to you" : "Conversation assigned to you",
+          body: `${updated.customer.name} needs follow-up.`,
+          recipientUserId: nextAssignedUserId,
+          actorUserId: user.id,
+          conversationId,
+          department: updated.department,
+          subjectPriority: updated.priority,
+        });
+      }
+
+      await resolveConversationNotificationsTx(tx, conversationId, [NotificationType.UNASSIGNED_CONVERSATION]);
+    }
+
+    if (status === ConversationStatus.CLOSED) {
+      await resolveConversationNotificationsTx(tx, conversationId);
+    }
+
+    return { previous, updated };
+  });
 
   revalidatePath("/inbox");
   revalidatePath("/command-center");

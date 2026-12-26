@@ -186,7 +186,11 @@ nothing.
   lowered, or stay HIGH on a thread later raised to URGENT, until a delivered
   status callback or closing the thread resolves it. Putting the re-rank where a
   thread's priority is edited would close it and is a write path this change
-  deliberately does not add.
+  deliberately does not add. **Closed on 2026-12-25:** `updateConversation` now
+  re-ranks every alert about the thread, resolved ones included, in the
+  transaction that changes the priority (`rerankConversationNotificationsTx`).
+  Without it, a priority change that committed just after an assignment or a
+  customer's text left that alert at the old rank.
 - **The guard against a new writer is textual.** A scan over the alert writers
   fails on a rank handed in as a constant. It matches the code as written today
   and a sufficiently indirect writer would slip past, the same best-effort bar
