@@ -257,8 +257,9 @@ export function describeConsent(
  * - `YES`: a re-subscribe only from an opted-out state (Twilio treats YES as
  *   START on long codes); anywhere else it is an ordinary "yes".
  * - `REVIEW`: a fixed phrase that may be a stop request in other words. It
- *   changes nothing on its own: a person decides, because "please don't stop
- *   working on the carb" must not end a relationship.
+ *   changes no consent, but blocks texts until a person decides
+ *   (`openStopReview`), because "please don't stop working on the carb" must
+ *   not end a relationship.
  * - `NONE`: an ordinary text.
  *
  * Matching is on the whole message in `canonicalConsentText`'s form, with every
@@ -287,8 +288,8 @@ export const GRANT_KEYWORDS: readonly string[] = ["START", "UNSTOP"];
  * Words that raise a review when they appear anywhere in a longer text. CANCEL,
  * END and QUIT are deliberately absent: they revoke as a whole message, but in
  * a service inbox "cancel my appointment" and "end of the day" are the
- * ordinary business of the day, and a review blocks the thread until somebody
- * answers it.
+ * ordinary business of the day, and a review blocks every text to the customer
+ * until somebody answers it.
  */
 export const REVIEW_WORDS: readonly string[] = ["STOP", "STOPALL", "UNSUBSCRIBE", "REVOKE", "OPTOUT", "OPT OUT"];
 

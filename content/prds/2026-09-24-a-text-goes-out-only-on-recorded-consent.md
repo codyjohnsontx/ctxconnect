@@ -412,7 +412,8 @@ PR 3:
   text's own time. A STOP since then outranks it.
 - `syncConsentReviewAlert` in `src/lib/consent-review.ts` is the only thing that
   raises or withdraws the `CONSENT_REVIEW` alert. It runs after the text or the
-  answer has committed, and again for everyone on each Command Center load.
+  answer has committed, when the thread's holder, department or priority is
+  changed by hand, and again for everyone on each Command Center load.
 - `previewConsentRecord` in `src/lib/consent-record.ts` says what a record will
   do; the card shows it and the action decides again from it. A grant is refused
   if the record changed since she read it, and over an opt-out she has to tick a

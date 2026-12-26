@@ -44,7 +44,7 @@ list is the comment on `Badge` in `src/components/ui/badge.tsx`; in short:
 | Tone | Means |
 | --- | --- |
 | accent (teal) | Attend itself: the primary action, the selected or active thing, what the brief says to do, a text that was sent |
-| critical | Urgent, a failed send, waiting on staff, overdue, no consent |
+| critical | Urgent, a failed send, waiting on staff, overdue, no consent, a possible stop request |
 | warning | High, an internal note, an open follow-up, waiting on the customer |
 | info | an open thread, the AI's Normal rank |
 | success | consent granted, closed, a confirmation |
