@@ -79,8 +79,10 @@ was added on 2026-12-26):
    seeded password: Lena Ortiz's conversation is a general enquiry held by the
    manager, so the service advisor cannot open it. Open her conversation, scroll
    the right-hand panel until `Customer` is at its top, and capture. Take it from
-   a freshly seeded database: a reseed never rewrites a customer's consent
-   history, so one that was changed by hand stays changed.
+   a freshly seeded database: a reseed leaves a customer's consent history alone,
+   so its dates stay those of the first seed and one changed by hand stays
+   changed, but it deletes the texts the history quotes, so her words are gone
+   from the card.
 
 Keep the filenames, so the links above keep working.
 

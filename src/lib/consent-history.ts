@@ -49,9 +49,6 @@ export type ConsentHistoryEntry = {
   evidenceWithheld: boolean;
 };
 
-/** How many events the card lists before it offers the rest. */
-export const CONSENT_HISTORY_SHORT = 3;
-
 function evidenceOf(event: ConsentHistoryEvent) {
   if (event.evidence?.trim()) {
     return event.evidence.trim();

@@ -801,10 +801,7 @@ export function InboxView({
                 review={stopReview}
                 latestRequest={latestStopRequest}
               />
-              <ConsentHistory
-                key={`consent-history-${selectedConversation.customer.id}`}
-                entries={consentHistory}
-              />
+              <ConsentHistory entries={consentHistory} />
               {selectedConversation.customer.vehicles.map((vehicle) => (
                 <div key={vehicle.id} className="flex items-center gap-3 rounded-lg border border-border bg-surface-raised p-2.5">
                   <span

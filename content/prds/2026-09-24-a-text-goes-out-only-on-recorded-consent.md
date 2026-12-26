@@ -250,8 +250,8 @@ PR 5:
 
 - Given Lena Ortiz's card in the seeded data, then `Consent history` shows
   "Texting allowed", "they texted first" and "Opted out", "they replied STOP",
-  each with its date and her own words, and the message box says why it will not
-  send.
+  each with its date, and the message box says why it will not send. Her own
+  words show under each event only on a freshly seeded database (see Risks).
 - Given any customer, then the history lists every event of the ledger, oldest
   first, ends on the event the badge rests on, and says each one in the badge's
   words (`tests/consent-history.test.ts`).
@@ -259,8 +259,9 @@ PR 5:
   beside when the customer acted.
 - Given an event recorded from a text on a conversation the reader cannot open,
   then the event is listed and its words are not sent to her browser.
-- Given more than three events, then the card shows the latest three and a
-  button for the earlier ones that works from the keyboard.
+- Given a long history, about 12 events on a 360 pixel wide screen, then every
+  event is on the card with nothing to press, nothing cut off and no sideways
+  scroll.
 - Given Settings opened by a manager or an admin, then `Blocked texts` shows
   how many sends were refused in the last 7 days, by reason, or "No texts were
   blocked in the last 7 days." Other roles do not see it.
@@ -362,6 +363,12 @@ the DMS import, and review alerts older than one business day.
   standard replies, which do not name the dealership, while Attend stays silent;
   and if YES is not an opt-in keyword there, a YES after a STOP shows texting
   allowed in Attend while Twilio refuses the text.
+- Known limit (PR 5): a demo reseed, which the demo deployment runs nightly,
+  leaves a seeded customer's consent history alone but deletes the texts its
+  events quote. After the first one the events are listed without the
+  customer's words, and their dates stay those of the first seed while the
+  thread's texts carry newer ones. Presenting the words needs a freshly seeded
+  database.
 - Clock and zone bugs are invisible locally (PR 4), so every test names its instant and
   its zone, and the suite is run on machines set to UTC and to Pacific time.
 

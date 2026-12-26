@@ -1,11 +1,20 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
-import { ConsentChannel, ConsentMethod } from "../src/generated/prisma/enums";
+import { randomUUID } from "node:crypto";
+import { after, before, describe, it } from "node:test";
+import { inspect } from "node:util";
+import { PrismaPg } from "@prisma/adapter-pg";
+import { PrismaClient } from "../src/generated/prisma/client";
+import {
+  ConsentChannel,
+  ConsentEventKind,
+  ConsentMethod,
+  Department,
+  MessageDirection,
+  Role,
+  SmsConsentStatus,
+} from "../src/generated/prisma/enums";
 import { consentMethodRules, consentState, describeConsent } from "../src/lib/consent";
-import { CONSENT_HISTORY_SHORT, type ConsentHistoryEvent, consentHistory } from "../src/lib/consent-history";
+import { type ConsentHistoryEvent, consentHistory } from "../src/lib/consent-history";
 import { canAccessConversation } from "../src/lib/conversation-access";
 import { summarizeBlockedSends } from "../src/lib/send-gate";
 
@@ -15,7 +24,6 @@ import { summarizeBlockedSends } from "../src/lib/send-gate";
 // reaches only a reader who can open the conversation it came from, and the
 // count reads a reason and never a message.
 
-const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 const service = { id: "u-service", role: "SERVICE", department: "SERVICE" };
 const manager = { id: "u-manager", role: "MANAGER", department: "GENERAL" };
 const serviceThread = { assignedUserId: null, department: "SERVICE" };
@@ -110,14 +118,17 @@ describe("the consent history on the customer card", () => {
   });
 
   it("lists every event, and leaves another channel's out", () => {
-    const events = Array.from({ length: CONSENT_HISTORY_SHORT + 4 }, (_, index) =>
+    const events = Array.from({ length: 12 }, (_, index) =>
       event(index % 2 ? ConsentMethod.KEYWORD_STOP : ConsentMethod.KEYWORD_START, `2026-10-${10 + index}T12:00:00Z`),
     );
     const voice = event(ConsentMethod.VERBAL_AT_COUNTER, "2026-10-30T12:00:00Z", {
       channel: "VOICE" as ConsentChannel,
     });
 
-    assert.equal(historyFor(service, [...events, voice]).length, events.length);
+    assert.deepEqual(
+      historyFor(service, [...events, voice]).map((entry) => entry.id),
+      events.map((listed) => listed.id),
+    );
   });
 
   it("keeps a text on a thread the reader cannot open, and still lists the event", () => {
@@ -162,17 +173,6 @@ describe("the consent history on the customer card", () => {
     assert.equal(history[1].evidence, null);
     assert.equal(history[1].evidenceWithheld, false);
   });
-
-  it("is read from the ledger and logged without the evidence", () => {
-    const data = readFileSync(join(repoRoot, "src", "lib", "data.ts"), "utf8");
-    const reader = data.slice(data.indexOf("export async function getConsentHistory"), data.indexOf("async function getBlockedSends"));
-
-    assert.match(reader, /consentEvents:/, "the history no longer reads the ConsentEvent rows");
-    assert.doesNotMatch(reader, /smsConsent\b|smsConsentEvent\b/, "the history reads the cached status");
-    // The error object can quote a row; only its code is safe to print.
-    assert.match(reader, /databaseErrorCode\(error\)/);
-    assert.doesNotMatch(reader, /[{,]\s*error\s*[,})]/, "the history's log line prints the error itself");
-  });
 });
 
 describe("the blocked texts count in Settings", () => {
@@ -211,18 +211,181 @@ describe("the blocked texts count in Settings", () => {
       [["OTHER", 4]],
     );
   });
+});
 
-  it("is counted from rows that hold no message text", () => {
-    const send = readFileSync(join(repoRoot, "src", "lib", "sms-send.ts"), "utf8");
-    const audit = send.slice(send.indexOf("async function auditBlocked"), send.indexOf("function refused("));
+// The reads themselves. They write, so they run only when TEST_DATABASE_URL
+// names a migrated, disposable database; CI's build job points it at its
+// throwaway Postgres. A customer with consent events cannot be deleted, so rows
+// are suffixed rather than cleaned up. Other suites refuse sends on the same
+// database at the same time, so the count is narrowed to this suite's account
+// on top of whatever the app asks for.
+const databaseUrl = process.env.TEST_DATABASE_URL;
 
-    assert.match(audit, /bodyLength: target\.body\.length/);
-    assert.doesNotMatch(audit, /\bbody: |\bbody,/, "a refused send's audit row carries the text");
+describe("the consent audit reads", { skip: !databaseUrl && "TEST_DATABASE_URL is not set" }, () => {
+  const suffix = randomUUID().replace(/-/g, "").slice(0, 10);
+  const firstText = `Is the lower seat in stock? ${suffix}`;
+  let prisma: PrismaClient;
+  let data: typeof import("../src/lib/data");
+  let smsSend: typeof import("../src/lib/sms-send");
+  let ledger: typeof import("../src/lib/consent-ledger");
+  let advisorId = "";
+  let count = 0;
+  let readFailure: Error | null = null;
 
-    const data = readFileSync(join(repoRoot, "src", "lib", "data.ts"), "utf8");
-    const count = data.slice(data.indexOf("async function getBlockedSends"), data.indexOf("export async function getSettingsData"));
+  before(async () => {
+    process.env.DATABASE_URL = databaseUrl;
+    prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });
+    // src/lib/prisma.ts takes the client already standing here.
+    (globalThis as { prisma?: unknown }).prisma = prisma.$extends({
+      query: {
+        customer: {
+          async findUnique({ args, query }) {
+            if (readFailure) {
+              throw readFailure;
+            }
 
-    assert.match(count, /action: SEND_BLOCKED_ACTION/);
-    assert.match(count, /select: \{ metadata: true \}/);
+            return query(args);
+          },
+        },
+        auditLog: {
+          async findMany({ args, query }) {
+            return query({ ...args, where: { AND: [args.where ?? {}, { userId: advisorId }] } });
+          },
+        },
+      },
+    });
+    data = await import("../src/lib/data");
+    smsSend = await import("../src/lib/sms-send");
+    ledger = await import("../src/lib/consent-ledger");
+
+    const advisor = await prisma.user.create({
+      data: {
+        name: `Consent history ${suffix}`,
+        email: `consent-history-${suffix}@example.test`,
+        passwordHash: "x",
+        role: Role.SERVICE,
+        department: Department.SERVICE,
+      },
+    });
+    advisorId = advisor.id;
+  });
+
+  after(async () => {
+    await prisma?.$disconnect();
+  });
+
+  /** A customer who texted first and then replied STOP. */
+  async function optedOutCustomer() {
+    count += 1;
+    const customer = await prisma.customer.create({
+      data: { name: `Consent history ${suffix} ${count}`, phone: `+1555${suffix}${count}` },
+    });
+    const conversation = await prisma.conversation.create({
+      data: { customerId: customer.id, department: Department.SERVICE, assignedUserId: advisorId },
+      include: { customer: true },
+    });
+    const steps = [
+      { body: firstText, kind: ConsentEventKind.GRANTED, method: ConsentMethod.CUSTOMER_TEXTED_FIRST, minutesAgo: 10 },
+      { body: "STOP", kind: ConsentEventKind.REVOKED, method: ConsentMethod.KEYWORD_STOP, minutesAgo: 5 },
+    ];
+
+    for (const { body, kind, method, minutesAgo } of steps) {
+      const occurredAt = new Date(Date.now() - minutesAgo * 60_000);
+      const message = await prisma.message.create({
+        data: {
+          conversationId: conversation.id,
+          direction: MessageDirection.INBOUND,
+          body,
+          deliveryStatus: "RECEIVED",
+          createdAt: occurredAt,
+        },
+      });
+      await prisma.$transaction((tx) =>
+        ledger.recordConsentEvent(tx, { customerId: customer.id, kind, method, messageId: message.id, occurredAt }),
+      );
+    }
+
+    return { customer, conversation };
+  }
+
+  const reader = () => ({ id: advisorId, role: Role.SERVICE, department: Department.SERVICE });
+
+  it("lists the ledger's events when the status cached on the customer is stale", async () => {
+    const { customer } = await optedOutCustomer();
+    await prisma.customer.update({
+      where: { id: customer.id },
+      data: { smsConsent: SmsConsentStatus.GRANTED, smsConsentEventId: null },
+    });
+
+    const history = await data.getConsentHistory(reader(), customer.id);
+
+    assert.deepEqual(
+      history?.map((entry) => [entry.label, entry.reason, entry.evidence]),
+      [
+        ["Texting allowed", "they texted first", `\u201c${firstText}\u201d`],
+        ["Opted out", "they replied STOP", "\u201cSTOP\u201d"],
+      ],
+    );
+  });
+
+  it("comes back null when it cannot be read, and logs none of the customer's words", async (t) => {
+    const { customer } = await optedOutCustomer();
+    const logged = t.mock.method(console, "error", () => {});
+    readFailure = new Error(`Could not convert the row: ${firstText}`);
+
+    try {
+      assert.equal(await data.getConsentHistory(reader(), customer.id), null);
+    } finally {
+      readFailure = null;
+    }
+
+    const output = logged.mock.calls.map((call) => inspect(call.arguments, { depth: null })).join("\n");
+    assert.ok(output.includes(customer.id), "the failure was not logged");
+    assert.ok(!output.includes(firstText), "the log quotes the customer");
+  });
+
+  it("counts a refused send for 7 days, from a row that does not hold the text", async () => {
+    const { conversation } = await optedOutCustomer();
+    const body = `Your clutch cable is on the shelf ${suffix}`;
+
+    const outcome = await smsSend.sendCustomerText(
+      { userId: advisorId, conversation, body },
+      {
+        transport: async () => {
+          throw new Error("Twilio was called for a send the gate should have refused.");
+        },
+      },
+    );
+    assert.equal(outcome.status, 403);
+
+    const rows = await prisma.auditLog.findMany({ where: { entityId: conversation.id } });
+    assert.equal(rows.length, 1);
+    assert.ok(!JSON.stringify(rows).includes(body), "the audit row holds the text");
+
+    const day = 24 * 60 * 60 * 1000;
+    const refusedDaysAgo = (days: number, reason: string) =>
+      prisma.auditLog.create({
+        data: {
+          userId: advisorId,
+          action: rows[0].action,
+          entity: "Conversation",
+          entityId: conversation.id,
+          metadata: { reason },
+          createdAt: new Date(Date.now() - days * day),
+        },
+      });
+    await refusedDaysAgo(6, "QUIET_HOURS");
+    await refusedDaysAgo(8, "NO_CONSENT");
+
+    const { blockedSends } = await data.getSettingsData();
+
+    assert.equal(blockedSends.total, 2);
+    assert.deepEqual(
+      blockedSends.byReason.map((line) => [line.key, line.count]),
+      [
+        ["REVOKED", 1],
+        ["QUIET_HOURS", 1],
+      ],
+    );
   });
 });

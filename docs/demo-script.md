@@ -134,17 +134,25 @@ manager, so `View demo` cannot open it. Sign out, sign in as the general manager
 (`gm@ctxchat.local`, with the seeded password) and open **Lena Ortiz** from the queue
 or from Customers.
 
+Her own words show under each event only on a freshly seeded database. The nightly
+reseed leaves her consent history alone but deletes the texts it quotes, so after one
+the two events are listed without her words, and their dates stay those of the first
+seed while the thread shows newer ones. Seed an empty database before presenting if you
+want to point at her words.
+
 Point at two things, in this order:
 
 1. **The message box.** It is locked, and the line under it says why: *"They replied STOP
    on* [the date]*. A START from their phone resumes texting; until then, call or email."*
 2. **Consent history**, on the customer card in the right-hand panel. Two lines, oldest
-   first: **Texting allowed**, *they texted first*, with her first text and its date; then
-   **Opted out**, *they replied STOP*, with the STOP and its date.
+   first: **Texting allowed**, *they texted first*, with its date; then **Opted out**,
+   *they replied STOP*, with its date.
 
 > "Nobody had to remember that Lena opted out. She texted first, she replied STOP, and
-> both are on her card with the date and her own words. The box will not send, and that
-> is plain code reading that record - the AI has no say in it."
+> both are on her card with the date. The box will not send, and that is plain code
+> reading that record - the AI has no say in it."
+
+On a freshly seeded database only, add: *"And those are her own words under each one."*
 
 Do not try to prove it by sending. There is nothing to press, which is the point. Sign
 back in with `View demo` before you carry on.
