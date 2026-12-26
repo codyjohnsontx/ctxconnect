@@ -265,7 +265,7 @@ export function describeRefusal(
       return {
         ...blank,
         headline: "It is outside texting hours for this customer",
-        instruction: "A draft stays in this box, and Attend does not send it for you.",
+        instruction: "Your draft is kept, and Attend does not send it for you.",
         opensAt: refusal.opensAt,
         recipientTimeZone: context.recipientTimeZone,
       };

@@ -12,7 +12,7 @@ import { SHOW_NOTE_EVENT } from "@/lib/brief-forms";
 import { addDemoReply, demoRepliesKey } from "@/lib/demo-replies";
 import { type Draft, draftStorageKey, parseDraft, serializeDraft } from "@/lib/drafts";
 import { CUSTOMER_CONSENT_ID } from "@/lib/consent-record";
-import { type SendOutcome, demoSendOutcome, sendOutcome, showsSendError } from "@/lib/send-answer";
+import { type SendOutcome, demoSendOutcome, locksDraft, sendOutcome, showsSendError } from "@/lib/send-answer";
 import type { SendBlock } from "@/lib/send-gate";
 import { smsTooLong } from "@/lib/sms-length";
 import { fillTemplate, listBlanks, remainingBlanks } from "@/lib/templates";
@@ -119,7 +119,8 @@ export function MessageComposer({
   demoVisit = null,
   unsentBody,
 }: MessageComposerProps) {
-  const disabled = Boolean(sendBlock);
+  // The box and Send are held apart: outside texting hours she can still write.
+  const locked = locksDraft(sendBlock);
   const router = useRouter();
   // What she has typed here in this visit, or null while the box is still
   // showing whatever she left behind last time.
@@ -164,7 +165,7 @@ export function MessageComposer({
   // The unsent reply is only worth offering back while the box is empty. Once
   // she has started typing, replacing what she wrote would cost more than the
   // retyping it saves.
-  const canRestoreUnsent = Boolean(unsentBody) && !body.trim() && !disabled && !isPending;
+  const canRestoreUnsent = Boolean(unsentBody) && !body.trim() && !locked && !isPending;
 
   // A draft too old to put back is cleared rather than left behind: the read
   // above already refused it, and a shared front-desk browser must not still be
@@ -238,7 +239,7 @@ export function MessageComposer({
     function takeReply(event: Event) {
       const { conversationId: forConversation, reply } = (event as CustomEvent<UseReplyDetail>).detail;
 
-      if (forConversation !== conversationId || disabled || isPending) {
+      if (forConversation !== conversationId || locked || isPending) {
         return;
       }
 
@@ -275,7 +276,7 @@ export function MessageComposer({
   }, []);
 
   async function sendMessage() {
-    if (!body.trim() || unfilled.length > 0 || tooLong) {
+    if (sendBlock || !body.trim() || unfilled.length > 0 || tooLong) {
       return;
     }
 
@@ -397,13 +398,11 @@ export function MessageComposer({
             placeholder={
               sendBlock?.reason === "SEND_UNCONFIRMED"
                 ? "Waiting to hear whether your last text went."
-                : sendBlock?.reason === "QUIET_HOURS"
-                  ? "Outside texting hours for this customer."
-                  : sendBlock
-                    ? "Texting is blocked for this customer."
-                    : "Type a customer message..."
+                : locked
+                  ? "Texting is blocked for this customer."
+                  : "Type a customer message..."
             }
-            disabled={disabled || isPending}
+            disabled={locked || isPending}
             className={boxClass}
           />
           <div className="flex items-center justify-between gap-2 border-t border-border px-2 py-2 text-200 text-text-faint">
@@ -428,7 +427,7 @@ export function MessageComposer({
             </span>
             <Button
               onClick={sendMessage}
-              disabled={disabled || isPending || !body.trim() || unfilled.length > 0 || Boolean(tooLong)}
+              disabled={Boolean(sendBlock) || isPending || !body.trim() || unfilled.length > 0 || Boolean(tooLong)}
               title="Send message"
               className="shrink-0"
             >

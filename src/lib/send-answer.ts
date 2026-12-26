@@ -77,6 +77,16 @@ export function demoSendOutcome(
 }
 
 /**
+ * Whether a block closes the message box as well as Send. Quiet hours do not:
+ * the text may go in the morning, so she can write it tonight, and only the
+ * press has to wait. Every other block is about the customer or their last
+ * text, and no hour on the clock lifts it.
+ */
+export function locksDraft(sendBlock: Pick<SendBlock, "reason"> | null | undefined): boolean {
+  return Boolean(sendBlock) && sendBlock?.reason !== "QUIET_HOURS";
+}
+
+/**
  * Whether the composer still shows the route's error once the refreshed thread
  * carries a block. A refusal says the same thing as the block, with the date.
  * A delivery the route could not vouch for is not a refusal, so it stays -

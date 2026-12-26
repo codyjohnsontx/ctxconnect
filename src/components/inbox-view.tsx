@@ -55,6 +55,7 @@ import {
   undeliveredDetail,
 } from "@/lib/message-delivery";
 import { type PreviewAuthor, previewAttribution } from "@/lib/message-preview";
+import { locksDraft } from "@/lib/send-answer";
 import type { SendBlock } from "@/lib/send-gate";
 import { CONVERSATION_PANEL_ATTRIBUTE } from "@/lib/thread-scroll";
 import { cn, labelize } from "@/lib/utils";
@@ -746,7 +747,7 @@ export function InboxView({
                 openFollowUps={openFollowUps}
                 briefIsCurrent={selectedBriefIsCurrent}
                 aiConfigured={aiConfigured}
-                canReply={!sendBlock}
+                canReply={!locksDraft(sendBlock)}
               />
             </section>
 

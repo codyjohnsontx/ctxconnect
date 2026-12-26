@@ -145,8 +145,8 @@ Five PRs, in order:
    texted. The advisor records it on the customer card with what was said, and
    reads what the record will do before saving it.
 7. An advisor starts a text at 10pm. Attend refuses it and says when texting opens,
-   on their clock and on the customer's. The draft stays in the box, and nothing
-   sends it for them.
+   on their clock and on the customer's. They can go on writing: the draft is kept, Send
+   is held until texting opens, and nothing sends it for them.
 
 ## Requirements
 
@@ -223,6 +223,11 @@ PR 4:
 - Given a text the store starts at 22:00, then the answer is 403 `QUIET_HOURS` with
   the opening time, no message is saved, and the composer says when texting opens on
   the advisor's clock and on the customer's.
+- Given quiet hours, then the message box still takes a draft and only Send is held.
+  Given a STOP, no consent or an open possible stop request, then the box stays locked.
+- Given a thread open when texting opens, then Send becomes usable and the draft is
+  still there. The server decides again when it is pressed.
+- Given the demo account outside the hours, then its composer holds Send the same way.
 - Given a customer text from the last 24 hours nobody has answered, then a reply goes
   at any hour.
 - Given a STOP or an open possible stop request at 22:00, then that is the reason
@@ -319,10 +324,6 @@ review alerts older than one business day.
 - How long a possible stop request waits before its alert ranks URGENT. Built as
   24 hours by the clock (`REVIEW_ESCALATES_AFTER_MS`), not business hours.
 
-- Whether the message box should take a new draft during quiet hours. Built locked, like
-  every other block; a draft already in it stays.
-- Whether the demo should be held to quiet hours. Built as the same rule: in the evening
-  the demo's already-answered threads show the block.
 
 ## Tickets
 

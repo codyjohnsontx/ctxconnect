@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { DEMO_SEND_FAILED, UNCONFIRMED_SEND, demoSendOutcome, sendOutcome, showsSendError } from "../src/lib/send-answer";
+import { DEMO_SEND_FAILED, UNCONFIRMED_SEND, demoSendOutcome, locksDraft, sendOutcome, showsSendError } from "../src/lib/send-answer";
+import type { SendBlock } from "../src/lib/send-gate";
 
 describe("sendOutcome", () => {
   // The request reached the route, Twilio sent the text, and the connection
@@ -115,5 +116,28 @@ describe("demoSendOutcome", () => {
       ...retry,
       error: { message: "This reply is too long.", deliveryUnknown: false },
     });
+  });
+});
+
+describe("locksDraft", () => {
+  const reasons: Record<SendBlock["reason"], boolean> = {
+    NO_CONSENT: true,
+    REVOKED: true,
+    CONSENT_REVIEW: true,
+    LAPSED: true,
+    TIME_ZONE_UNREADABLE: true,
+    SEND_UNCONFIRMED: true,
+    UNREADABLE: true,
+    QUIET_HOURS: false,
+  };
+
+  for (const [reason, locked] of Object.entries(reasons) as Array<[SendBlock["reason"], boolean]>) {
+    it(`${locked ? "locks the box for" : "leaves the box open in"} ${reason}`, () => {
+      assert.equal(locksDraft({ reason }), locked);
+    });
+  }
+
+  it("leaves the box open when nothing blocks", () => {
+    assert.equal(locksDraft(null), false);
   });
 });
