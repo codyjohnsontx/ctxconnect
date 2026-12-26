@@ -216,11 +216,27 @@ describe("the sample data behind the demo script's third click", () => {
 
   it("seeds Renee Whitlock a follow-up her brief's suggestion does not repeat", () => {
     const [, seededTitle] = seed.match(/name: "Renee Whitlock",[\s\S]*?\n      task: "([^"]+)"/) ?? [];
-    const [, suggestedTitle] =
-      seed.match(/conversationId: warrantyService\.id,[\s\S]*?suggestedTaskTitle: "([^"]+)"/) ?? [];
+    const [, suggestedTitle] = seed.match(/const warrantySuggestedFollowUp = "([^"]+)"/) ?? [];
 
     assert.ok(seededTitle, "her seeded follow-up is found");
     assert.ok(suggestedTitle, "her brief's suggested follow-up is found");
     assert.equal(findMatchingFollowUp(suggestedTitle, [{ title: seededTitle }]), null);
+  });
+
+  // With a key the seed replaces the written briefs with real model output, and
+  // a model shown the open follow-ups hands one of their titles back often
+  // enough to take the button away. So the written brief and the regenerated
+  // one both carry the same held title.
+  it("holds that suggestion across regeneration", () => {
+    assert.match(
+      seed,
+      /"RO 48257 warranty claim": \{[^}]*suggestedTaskTitle: warrantySuggestedFollowUp,/,
+      "the regenerated brief keeps the title",
+    );
+    assert.match(
+      seed,
+      /conversationId: warrantyService\.id,[\s\S]*?suggestedTaskTitle: warrantySuggestedFollowUp,/,
+      "the written brief carries it",
+    );
   });
 });

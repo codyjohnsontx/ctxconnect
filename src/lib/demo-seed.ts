@@ -254,11 +254,22 @@ function seedAiBriefsEnabled() {
 }
 
 /**
+ * The follow-up Renee Whitlock's brief suggests. docs/demo-script.md presses
+ * "Use as follow-up" on it, and the brief offers that button only while no open
+ * follow-up on the thread carries the same title. So her seeded follow-up is
+ * worded apart from this, and regeneration may not replace it: a model that is
+ * shown the open follow-ups hands one of their titles back often enough to
+ * take the button away.
+ */
+const warrantySuggestedFollowUp = "Escalate GS warranty claim to service manager";
+
+/**
  * Insight fields the demo script asserts by value, keyed by conversation subject.
  *
  * docs/demo-script.md reads Renee Whitlock's suggested next action out loud word
  * for word, names her risk and escalation, leans on her sitting at the top of the
- * ranked queue, and calls Kelsey Nakamura's thread low risk to make the contrast.
+ * ranked queue, presses "Use as follow-up" on her suggested follow-up, and calls
+ * Kelsey Nakamura's thread low risk to make the contrast.
  * Regeneration applies real model output to every other field, but these are held
  * so a reseed cannot leave the script describing a screen that says something else.
  *
@@ -274,6 +285,7 @@ const demoScriptPinnedFields: Record<string, Partial<AiOpsBriefResult>> = {
       "The claim is stalled with the regional rep, which is above what the advisor can resolve alone.",
     suggestedNextAction:
       "Get the service manager on the warranty claim today and give the customer a dated commitment.",
+    suggestedTaskTitle: warrantySuggestedFollowUp,
   },
   "First service scheduling": {
     riskLevel: Priority.LOW,
@@ -668,7 +680,7 @@ export async function seedDemoData(prisma: PrismaClient, hasBudget: BriefBudget 
         [MessageDirection.OUTBOUND, "I am chasing the warranty approval today and will call you the moment it clears.", DeliveryStatus.DELIVERED],
         [MessageDirection.INBOUND, "I need a real answer or I want the bike back unrepaired. Who is your service manager?", DeliveryStatus.RECEIVED],
       ] as const,
-      // Worded apart from the follow-up her brief suggests, on purpose: an open
+      // Worded apart from `warrantySuggestedFollowUp` on purpose: an open
       // follow-up with the suggested title swaps "Use as follow-up" for "See
       // the follow-up", and docs/demo-script.md presses the first one.
       task: "Call Renee back about the warranty approval",
@@ -1312,7 +1324,7 @@ export async function seedDemoData(prisma: PrismaClient, hasBudget: BriefBudget 
       suggestedDepartment: Department.SERVICE,
       suggestedNextAction: "Get the service manager on the warranty claim today and give the customer a dated commitment.",
       suggestedReply: "Renee, I have escalated your warranty claim to our service manager this morning. I will call you before 4pm today with a firm answer either way.",
-      suggestedTaskTitle: "Escalate GS warranty claim to service manager",
+      suggestedTaskTitle: warrantySuggestedFollowUp,
       confidence: 91,
       events: [
         {

@@ -227,9 +227,9 @@ why the demo cannot break on a provider outage. Each regenerated brief is a paid
 call; set `SEED_AI_BRIEFS=false` to skip that step and keep the written text.
 
 One exception, stated because it is a real one: a short list of fields that
-[docs/demo-script.md](docs/demo-script.md) quotes word for word is held across
-regeneration, so a reseed cannot leave the script describing a screen that says
-something else. Those specific values are written rather than inferred even when a
+[docs/demo-script.md](docs/demo-script.md) quotes word for word, or presses a
+button on, is held across regeneration, so a reseed cannot leave the script
+describing a screen that says something else. Those specific values are written rather than inferred even when a
 key is present. They are listed in `demoScriptPinnedFields` in `src/lib/demo-seed.ts`
 and cover two conversations; every other field on every brief is model output.
 
