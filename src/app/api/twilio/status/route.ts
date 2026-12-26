@@ -63,17 +63,7 @@ export async function POST(request: Request) {
     message.deliveryStatus === mappedStatus &&
     (message.errorMessage ?? null) === normalizedErrorMessage;
 
-  // The mark commits before the alert, so a repeat of a report whose alert could
-  // not be written finds nothing to change and an alert still owed.
-  const owesFailureAlert =
-    isUnchanged &&
-    mappedStatus === DeliveryStatus.FAILED &&
-    !(await prisma.notification.findFirst({
-      where: { messageId: message.id, type: NotificationType.MESSAGE_FAILED },
-      select: { id: true },
-    }));
-
-  if (isUnchanged && !owesFailureAlert) {
+  if (isUnchanged) {
     return new NextResponse("ok", { status: 200 });
   }
 
@@ -105,7 +95,7 @@ export async function POST(request: Request) {
     }
   });
 
-  if (enteredFailed || owesFailureAlert) {
+  if (enteredFailed) {
     await raiseFailedTextAlert({
       title: "Message delivery failed",
       body: `${message.conversation.customer.name}: ${errorMessage || "Twilio reported delivery failure."}`,
