@@ -12,10 +12,11 @@ import { SHOW_NOTE_EVENT } from "@/lib/brief-forms";
 import { addDemoReply, demoRepliesKey } from "@/lib/demo-replies";
 import { type Draft, draftStorageKey, parseDraft, serializeDraft } from "@/lib/drafts";
 import { CUSTOMER_CONSENT_ID } from "@/lib/consent-record";
-import { type SendOutcome, demoSendOutcome, locksDraft, sendOutcome, showsSendError } from "@/lib/send-answer";
+import { type SendOutcome, demoSendOutcome, locksDraft, maySend, sendOutcome, showsSendError } from "@/lib/send-answer";
 import type { SendBlock } from "@/lib/send-gate";
 import { smsTooLong } from "@/lib/sms-length";
 import { fillTemplate, listBlanks, remainingBlanks } from "@/lib/templates";
+import { askOnceTextingOpens } from "@/lib/texting-opens";
 import { USE_REPLY_EVENT, type UseReplyDetail, draftWithReply, withDealershipBlank } from "@/lib/use-reply";
 import { cn } from "@/lib/utils";
 import type { Department } from "@/generated/prisma/client";
@@ -161,6 +162,7 @@ export function MessageComposer({
   // Read from the body on every render, because where the line is depends on
   // what is in the box: one pasted emoji moves it from 1600 characters to 700.
   const tooLong = smsTooLong(body);
+  const sendable = maySend({ sendBlock, body, unfilled, tooLong: Boolean(tooLong) });
 
   // The unsent reply is only worth offering back while the box is empty. Once
   // she has started typing, replacing what she wrote would cost more than the
@@ -178,7 +180,7 @@ export function MessageComposer({
 
   // The block names the minute texting opens, so a page left open must not go on
   // refusing past it. The server's clock decides, not this one: it is asked a
-  // few seconds late, and once.
+  // few seconds late, and again while it still answers with quiet hours.
   const opensAtMs = sendBlock?.opensAt?.getTime() ?? null;
 
   useEffect(() => {
@@ -186,9 +188,10 @@ export function MessageComposer({
       return;
     }
 
-    const timer = setTimeout(() => router.refresh(), Math.max(opensAtMs - Date.now(), 0) + 5_000);
-
-    return () => clearTimeout(timer);
+    return askOnceTextingOpens(opensAtMs, {
+      reach: () => fetch("/favicon.ico", { method: "HEAD", cache: "no-store", signal: AbortSignal.timeout(10_000) }),
+      refresh: () => router.refresh(),
+    });
   }, [opensAtMs, router]);
 
   // Keeping the draft is what her typing does, not what rendering does, so the
@@ -276,7 +279,7 @@ export function MessageComposer({
   }, []);
 
   async function sendMessage() {
-    if (sendBlock || !body.trim() || unfilled.length > 0 || tooLong) {
+    if (!sendable) {
       return;
     }
 
@@ -427,7 +430,7 @@ export function MessageComposer({
             </span>
             <Button
               onClick={sendMessage}
-              disabled={Boolean(sendBlock) || isPending || !body.trim() || unfilled.length > 0 || Boolean(tooLong)}
+              disabled={!sendable || isPending}
               title="Send message"
               className="shrink-0"
             >

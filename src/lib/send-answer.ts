@@ -86,6 +86,21 @@ export function locksDraft(sendBlock: Pick<SendBlock, "reason"> | null | undefin
   return Boolean(sendBlock) && sendBlock?.reason !== "QUIET_HOURS";
 }
 
+/** Whether pressing Send may ask the route at all: nothing blocks, and the box holds a finished text. */
+export function maySend({
+  sendBlock,
+  body,
+  unfilled,
+  tooLong,
+}: {
+  sendBlock: Pick<SendBlock, "reason"> | null | undefined;
+  body: string;
+  unfilled: readonly string[];
+  tooLong: boolean;
+}): boolean {
+  return !sendBlock && body.trim() !== "" && unfilled.length === 0 && !tooLong;
+}
+
 /**
  * Whether the composer still shows the route's error once the refreshed thread
  * carries a block. A refusal says the same thing as the block, with the date.

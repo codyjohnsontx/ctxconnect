@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { DEMO_SEND_FAILED, UNCONFIRMED_SEND, demoSendOutcome, locksDraft, sendOutcome, showsSendError } from "../src/lib/send-answer";
+import { DEMO_SEND_FAILED, UNCONFIRMED_SEND, demoSendOutcome, locksDraft, maySend, sendOutcome, showsSendError } from "../src/lib/send-answer";
 import type { SendBlock } from "../src/lib/send-gate";
 
 describe("sendOutcome", () => {
@@ -119,13 +119,32 @@ describe("demoSendOutcome", () => {
   });
 });
 
+describe("maySend", () => {
+  const ready = { sendBlock: null, body: "Your part came in.", unfilled: [], tooLong: false };
+
+  it("lets a finished text go when nothing blocks", () => {
+    assert.equal(maySend(ready), true);
+  });
+
+  it("holds a finished text for every block, quiet hours included", () => {
+    for (const reason of ["QUIET_HOURS", "REVOKED", "NO_CONSENT", "CONSENT_REVIEW", "SEND_UNCONFIRMED", "UNREADABLE"] as const) {
+      assert.equal(maySend({ ...ready, sendBlock: { reason } }), false, reason);
+    }
+  });
+
+  it("holds an empty box, a blank left to fill and a text too long to send", () => {
+    assert.equal(maySend({ ...ready, body: "  " }), false);
+    assert.equal(maySend({ ...ready, unfilled: ["[time]"] }), false);
+    assert.equal(maySend({ ...ready, tooLong: true }), false);
+  });
+});
+
 describe("locksDraft", () => {
   const reasons: Record<SendBlock["reason"], boolean> = {
     NO_CONSENT: true,
     REVOKED: true,
     CONSENT_REVIEW: true,
     LAPSED: true,
-    TIME_ZONE_UNREADABLE: true,
     SEND_UNCONFIRMED: true,
     UNREADABLE: true,
     QUIET_HOURS: false,

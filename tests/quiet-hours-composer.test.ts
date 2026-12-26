@@ -1,11 +1,9 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { before, describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
+import { afterEach, before, describe, it, mock } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describeRefusal, type SendRefusal } from "../src/lib/send-gate";
+import { askOnceTextingOpens } from "../src/lib/texting-opens";
 
 // Outside texting hours staff can still write: the box takes the draft and only
 // Send is held. Every other block keeps the box shut. The composer is rendered
@@ -14,11 +12,15 @@ import { describeRefusal, type SendRefusal } from "../src/lib/send-gate";
 const OPENS_AT = new Date("2026-10-21T13:00:00Z");
 
 let render: (reason: SendRefusal | null, demoVisit: string | null) => string;
+let suffix: (value: Date, customerTimeZone: string | null) => string;
 
 before(async () => {
   // The composer's note form imports the server actions, which want a URL to
   // build a client with. Nothing here connects.
   process.env.DATABASE_URL ??= "postgresql://unused:unused@127.0.0.1:1/unused";
+  // The reader's clock is Central, whatever this machine is set to.
+  process.env.TZ = "America/Chicago";
+  ({ customerClockSuffix: suffix } = await import("../src/components/local-timestamp"));
   const { MessageComposer } = await import("../src/components/message-composer");
   const { AppRouterContext } = await import("next/dist/shared/lib/app-router-context.shared-runtime");
 
@@ -82,32 +84,80 @@ for (const [who, demoVisit] of [
   });
 }
 
-describe("where the composer's block comes from", () => {
-  const read = (...path: string[]) =>
-    readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", ...path), "utf8");
-
-  it("asks the gate for every reader of a thread, the demo included", () => {
-    const page = read("src", "app", "(app)", "inbox", "[conversationId]", "page.tsx");
-
-    assert.match(page, /const sendBlock = await previewSendBlock\(/);
-    assert.match(page, /sendBlock=\{sendBlock\}/);
+describe("the opening time on two clocks", () => {
+  it("prints the customer's clock beside the reader's, and once when they agree", () => {
+    assert.match(suffix(OPENS_AT, "America/Denver"), /^ your time, Oct 21, 2026, 7:00\sAM theirs$/);
+    assert.equal(suffix(OPENS_AT, "America/Chicago"), " your time and theirs");
   });
 
-  it("holds Send for every block, whatever is in the box", () => {
-    // Read from the source: a server render has no draft, and an empty box
-    // holds Send by itself.
-    const composer = read("src", "components", "message-composer.tsx");
+  it("claims only the reader's clock when this browser does not know the customer's zone", () => {
+    assert.equal(suffix(OPENS_AT, "America/Phonix"), " your time");
+    assert.equal(suffix(OPENS_AT, null), " your time");
+  });
+});
 
-    assert.match(composer, /onClick=\{sendMessage\}\s*disabled=\{Boolean\(sendBlock\) \|\|/);
-    assert.match(composer, /async function sendMessage\(\) \{\s*if \(sendBlock \|\|/);
+describe("a thread left open until texting opens", () => {
+  const opensAtMs = OPENS_AT.getTime();
+  let stop = () => {};
+
+  function open({ startsAt, reach = async () => {} }: { startsAt: number; reach?: () => Promise<void> }) {
+    mock.timers.enable({ apis: ["setTimeout", "Date"], now: startsAt });
+    const refresh = mock.fn();
+    stop = askOnceTextingOpens(opensAtMs, { reach, refresh });
+
+    return refresh;
+  }
+
+  async function pass(seconds: number) {
+    for (let second = 0; second < seconds; second += 1) {
+      mock.timers.tick(1_000);
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  }
+
+  afterEach(() => {
+    stop();
+    mock.timers.reset();
   });
 
-  it("asks again when texting opens, without touching the draft", () => {
-    const composer = read("src", "components", "message-composer.tsx");
-    const [effect] = composer.match(/useEffect\(\(\) => \{\s*if \(opensAtMs === null\)[\s\S]*?\[opensAtMs, router\]\);/) ?? [];
+  it("asks nothing before the opening, and asks within seconds of it", async () => {
+    const refresh = open({ startsAt: opensAtMs - 10 * 60_000 });
 
-    assert.ok(effect);
-    assert.match(effect, /router\.refresh\(\)/);
-    assert.doesNotMatch(effect, /commitDraft|setEdited/);
+    await pass(10 * 60);
+    assert.equal(refresh.mock.callCount(), 0);
+    await pass(10);
+    assert.equal(refresh.mock.callCount(), 1);
+  });
+
+  it("asks again while the answer is still quiet hours, never quickly, until it is stopped", async () => {
+    const refresh = open({ startsAt: opensAtMs });
+
+    await pass(10);
+    assert.equal(refresh.mock.callCount(), 1);
+    await pass(20);
+    assert.equal(refresh.mock.callCount(), 1);
+    await pass(60);
+    assert.equal(refresh.mock.callCount(), 3);
+    stop();
+    await pass(120);
+    assert.equal(refresh.mock.callCount(), 3);
+  });
+
+  it("leaves the page alone while the server cannot be reached, then recovers", async () => {
+    let online = false;
+    const refresh = open({
+      startsAt: opensAtMs,
+      reach: async () => {
+        if (!online) {
+          throw new TypeError("Failed to fetch");
+        }
+      },
+    });
+
+    await pass(90);
+    assert.equal(refresh.mock.callCount(), 0);
+    online = true;
+    await pass(30);
+    assert.equal(refresh.mock.callCount(), 1);
   });
 });

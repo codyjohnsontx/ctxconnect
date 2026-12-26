@@ -11,6 +11,7 @@ import {
   REPLY_WINDOW_MS,
   type SendGateInput,
   type SendRefusal,
+  answeredAlready,
   classifyOutbound,
   decideSend,
   describeRefusal,
@@ -153,11 +154,6 @@ describe("decideSend", () => {
       "a text unconfirmed for an hour, which is the reconciler's to settle, not the gate's",
       input({ consent: granted(), outbound: "REPLY", sendInFlight: longUnconfirmed }),
       "SEND_UNCONFIRMED",
-    ],
-    [
-      "a zone nobody can read, starting a conversation",
-      input({ consent: granted(), recipientTimeZone: "America/Phonix", policy: CONTACT_WINDOW }),
-      "TIME_ZONE_UNREADABLE",
     ],
     [
       "a zone nobody can read, as a reply, which no clock holds",
@@ -312,6 +308,53 @@ describe("classifyOutbound", () => {
   });
 });
 
+describe("a second text at night", () => {
+  // The customer texts at 21:30 Central and the store answers at 21:31.
+  const textAt = new Date("2026-10-21T02:30:00Z");
+  const answerAt = new Date("2026-10-21T02:31:00Z");
+  const secondAt = new Date("2026-10-21T02:32:00Z");
+  const words = (thread: Parameters<typeof answeredAlready>[0]) => {
+    const decision = decideSend(
+      input({ consent: granted(), now: thread.now, outbound: classifyOutbound(thread), policy: CONTACT_WINDOW }),
+    );
+    assert.ok(!decision.allowed);
+    assert.equal(decision.reason, "QUIET_HOURS");
+
+    return refusalSentence(
+      describeRefusal(decision, {
+        event: null,
+        openReview: null,
+        recipientTimeZone: "America/Chicago",
+        answeredAlready: answeredAlready(thread),
+      }),
+    );
+  };
+
+  it("says the customer's last text was already answered, so this one waits", () => {
+    const sentence = words({ latestCustomerTextAt: textAt, latestReplyAt: answerAt, now: secondAt });
+
+    assert.match(sentence, /last text was already answered/);
+    assert.match(sentence, /counts as a new text/);
+    assert.match(sentence, /wait until texting opens/);
+    assert.match(sentence, /does not send it for you/);
+  });
+
+  it("keeps the ordinary words when there is no text from the last day", () => {
+    const ordinary =
+      "It is outside texting hours for this customer. Your draft is kept, and Attend does not send it for you.";
+    const twoDaysAgo = new Date("2026-10-19T02:30:00Z");
+
+    assert.equal(words({ latestCustomerTextAt: null, latestReplyAt: null, now: secondAt }), ordinary);
+    assert.equal(words({ latestCustomerTextAt: null, latestReplyAt: answerAt, now: secondAt }), ordinary);
+    assert.equal(words({ latestCustomerTextAt: twoDaysAgo, latestReplyAt: answerAt, now: secondAt }), ordinary);
+    assert.equal(words({ latestCustomerTextAt: twoDaysAgo, latestReplyAt: null, now: secondAt }), ordinary);
+  });
+
+  it("does not call an unanswered text answered", () => {
+    assert.equal(answeredAlready({ latestCustomerTextAt: textAt, latestReplyAt: null, now: secondAt }), false);
+  });
+});
+
 describe("monthsBefore", () => {
   it("counts calendar months in UTC and lands on the month's last day when the date does not exist", () => {
     assert.equal(monthsBefore(new Date("2026-10-20T15:00:00Z"), 18).toISOString(), "2025-04-20T15:00:00.000Z");
@@ -395,7 +438,6 @@ describe("describeRefusal", () => {
       "REVOKED",
       "CONSENT_REVIEW",
       "LAPSED",
-      "TIME_ZONE_UNREADABLE",
       "QUIET_HOURS",
       "SEND_UNCONFIRMED",
     ];
@@ -1003,6 +1045,25 @@ describe("the send path", { skip: !databaseUrl && "TEST_DATABASE_URL is not set"
       assert.equal((await send(conversation, TEN_AT_NIGHT, accepted)).status, 200);
     });
 
+    it("says a second text at 21:32 waits because the 21:30 one was answered at 21:31", async () => {
+      const { customer, conversation, text } = await answeredThread();
+      const [answer] = await outboundRows(conversation.id);
+      await prisma.message.update({ where: { id: text.id }, data: { createdAt: new Date("2026-10-21T02:30:00Z") } });
+      await prisma.message.update({ where: { id: answer.id }, data: { createdAt: new Date("2026-10-21T02:31:00Z") } });
+      const now = new Date("2026-10-21T02:32:00Z");
+
+      const outcome = await send(conversation, now);
+      const block = await smsSend.previewSendBlock(
+        { customerId: customer.id, conversationId: conversation.id },
+        undefined,
+        { now },
+      );
+
+      assert.equal(outcome.payload.reason, "QUIET_HOURS");
+      assert.match(String(outcome.payload.error), /last text was already answered/);
+      assert.match(block?.headline ?? "", /last text was already answered/);
+    });
+
     it("reads the clock of the zone on the customer's card, and the store's when it is blank", async () => {
       const mountain = await answeredThread("America/Denver");
       const refused = await send(mountain.conversation, TEN_AT_NIGHT);
@@ -1025,10 +1086,9 @@ describe("the send path", { skip: !databaseUrl && "TEST_DATABASE_URL is not set"
 
       const outcome = await send(conversation, MIDDAY);
 
-      assert.equal(outcome.status, 403);
-      assert.equal(outcome.payload.reason, "TIME_ZONE_UNREADABLE");
-      assert.match(String(outcome.payload.error), /customer card/);
-      assert.equal((await outboundRows(conversation.id)).length, 1);
+      // `mustNotSend` answers a call to Twilio with an outcome of its own, 500.
+      assert.equal(outcome.status, 503);
+      assert.equal((await outboundRows(conversation.id)).length, 1, "only the reply that was already there");
     });
   });
 

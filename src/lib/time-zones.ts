@@ -93,6 +93,13 @@ export const COMMON_TIME_ZONES: ReadonlyArray<{ id: string; label: string }> = [
   { id: "Pacific/Honolulu", label: "Hawaii" },
 ];
 
+/** Every other zone this runtime can list; none on a browser too old to list them. */
+export function otherTimeZones(): string[] {
+  const all = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : [];
+
+  return all.filter((zone) => !COMMON_TIME_ZONES.some(({ id }) => id === zone));
+}
+
 export function timeZoneLabel(timeZone: string) {
   return COMMON_TIME_ZONES.find(({ id }) => id === timeZone)?.label ?? timeZone.replaceAll("_", " ");
 }

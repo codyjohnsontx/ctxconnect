@@ -18,7 +18,7 @@ import {
   isUnnamedCustomer,
   preferredContactLabel,
 } from "@/lib/customer-identity";
-import { COMMON_TIME_ZONES, timeZoneLabel } from "@/lib/time-zones";
+import { COMMON_TIME_ZONES, otherTimeZones, timeZoneLabel } from "@/lib/time-zones";
 import { formatPhone } from "@/lib/utils";
 
 type CustomerProfileCustomer = {
@@ -253,7 +253,7 @@ let otherZones: readonly string[] | null = null;
 
 /** Every other zone this browser knows, read once so the list is one stable value. */
 function readOtherZones() {
-  otherZones ??= Intl.supportedValuesOf("timeZone").filter((zone) => !COMMON_TIME_ZONES.some(({ id }) => id === zone));
+  otherZones ??= otherTimeZones();
 
   return otherZones;
 }

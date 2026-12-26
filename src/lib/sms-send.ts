@@ -61,6 +61,7 @@ import {
   type SendDecision,
   type SendPermit,
   type SendRefusal,
+  answeredAlready,
   classifyOutbound,
   decideSend,
   describeRefusal,
@@ -151,6 +152,7 @@ type GateRead = {
   consent: ConsentState;
   openReview: { askedAt: Date } | null;
   recipientTimeZone: string;
+  answeredAlready: boolean;
 };
 
 /** Everything the gate reads for one send, from the ledger and the thread. */
@@ -195,30 +197,32 @@ async function readGate(
   });
   const recipientTimeZone = customer.timeZone?.trim() || dealershipTimeZone();
 
+  const thread = {
+    latestCustomerTextAt: threadText?.createdAt ?? null,
+    latestReplyAt: threadReply?.createdAt ?? null,
+    now,
+  };
+
   const decision = decideSend({
     customerId: target.customerId,
     consent,
     openReview,
     lastCustomerTextAt: lastCustomerText?.createdAt ?? null,
-    outbound: classifyOutbound({
-      latestCustomerTextAt: threadText?.createdAt ?? null,
-      latestReplyAt: threadReply?.createdAt ?? null,
-      now,
-    }),
+    outbound: classifyOutbound(thread),
     sendInFlight: inFlight ? { since: inFlight.createdAt } : null,
     now,
     recipientTimeZone,
     policy: CONTACT_WINDOW,
   });
 
-  return { decision, consent, openReview, recipientTimeZone };
+  return { decision, consent, openReview, recipientTimeZone, answeredAlready: answeredAlready(thread) };
 }
 
 function blockFor(
   refusal: { reason: SendRefusal; opensAt: Date | null },
-  { consent, openReview, recipientTimeZone }: Omit<GateRead, "decision">,
+  { consent, ...read }: Omit<GateRead, "decision">,
 ): SendBlock {
-  return describeRefusal(refusal, { event: consent.event, openReview, recipientTimeZone });
+  return describeRefusal(refusal, { event: consent.event, ...read });
 }
 
 /** What the composer shows when the preview could not read the gate's inputs. */

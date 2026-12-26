@@ -229,15 +229,17 @@ PR 4:
 - Given quiet hours, then the message box still takes a draft and only Send is held.
   Given a STOP, no consent or an open possible stop request, then the box stays locked.
 - Given a thread open when texting opens, then Send becomes usable and the draft is
-  still there. The server decides again when it is pressed.
+  still there. The server decides again when it is pressed. Given the server still
+  answers with quiet hours, or cannot be reached, then the page asks again.
 - Given the demo account outside the hours, then its composer holds Send the same way.
 - Given a customer text from the last 24 hours nobody has answered, then a reply goes
   at any hour.
+- Given a customer text at 21:30 the store answered at 21:31, then a second text at
+  21:32 is refused, and the reason says the customer's last text was already
+  answered, so this one counts as a new text and waits until texting opens.
 - Given a STOP or an open possible stop request at 22:00, then that is the reason
   shown, not quiet hours.
 - Given a time zone Attend does not know, then the customer card refuses to save it.
-  Given one stored some other way, then a text the store starts is refused with
-  `TIME_ZONE_UNREADABLE` until somebody chooses a zone on the card.
 
 PRs 2 and 5 carry the acceptance checks in the plan's section 11, amended by
 owner decisions 1, 1b and 6 above.
@@ -275,7 +277,10 @@ owner decisions 1, 1b and 6 above.
   event id.
 
 - A thread left open overnight asks the server again a few seconds after texting
-  opens, so the composer does not go on refusing.
+  opens, and every half minute while it is still refused, so the composer does not go
+  on refusing.
+- A browser that does not know the customer's zone prints the opening time on the
+  advisor's clock alone.
 - A thread left open past 9pm still shows an open composer; the send is refused and
   the draft stays.
 
