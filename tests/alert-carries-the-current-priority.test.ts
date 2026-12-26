@@ -116,7 +116,7 @@ describe("an alert carries the priority its thread has", { skip: !databaseUrl &&
   async function thread(assignedUserId: string | null) {
     count += 1;
     const customer = await prisma.customer.create({
-      data: { name: `Alert priority ${suffix} ${count}`, phone: `+1777${parseInt(suffix.slice(0, 5), 16) % 10000}${1000 + count}` },
+      data: { name: `Alert priority ${suffix} ${count}`, phone: `+1777${String(parseInt(suffix.slice(0, 5), 16) % 10000).padStart(4, "0")}${1000 + count}` },
     });
 
     return prisma.conversation.create({
