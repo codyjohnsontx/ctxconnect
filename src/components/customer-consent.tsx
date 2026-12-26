@@ -169,8 +169,10 @@ export function CustomerConsent({ customerId, status, since, eventId, review }: 
                 </p>
                 <p className="whitespace-pre-wrap break-words text-text">&ldquo;{review.quote}&rdquo;</p>
                 <p>
-                  Record opt-out blocks every text to them until they text START or somebody records a new consent. Not
-                  a stop request changes no consent and stops this text from blocking.
+                  <strong className="font-semibold">Record opt-out</strong> blocks every text to them until they text
+                  START or somebody records a new consent.{" "}
+                  <strong className="font-semibold">Not a stop request</strong> leaves their consent as it was, and
+                  this text no longer blocks.
                 </p>
                 <div className="flex flex-wrap gap-2">
                   <Button
@@ -241,6 +243,7 @@ export function CustomerConsent({ customerId, status, since, eventId, review }: 
               value={draft.evidence}
               maxLength={CONSENT_EVIDENCE_MAX_LENGTH}
               aria-required="true"
+              aria-invalid={Boolean(error) && !draft.evidence.trim()}
               aria-describedby={error ? "consent-evidence-hint consent-error" : "consent-evidence-hint"}
               onChange={(event) => change({ evidence: event.target.value })}
             />
@@ -332,7 +335,7 @@ export function CustomerConsent({ customerId, status, since, eventId, review }: 
           {errorText}
         </div>
       )}
-      <p role="status" className="flex items-center gap-1 text-200 text-success empty:hidden">
+      <p role="status" className="flex items-center gap-1 text-200 text-success">
         {saved ? (
           <>
             <Check className="h-3 w-3 shrink-0" aria-hidden="true" />
