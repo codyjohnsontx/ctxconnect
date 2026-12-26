@@ -12,7 +12,7 @@ import { SHOW_NOTE_EVENT } from "@/lib/brief-forms";
 import { addDemoReply, demoRepliesKey } from "@/lib/demo-replies";
 import { type Draft, draftStorageKey, parseDraft, serializeDraft } from "@/lib/drafts";
 import { CUSTOMER_CONSENT_ID } from "@/lib/consent-record";
-import { type SendOutcome, demoSendOutcome, locksDraft, maySend, sendOutcome, showsSendError } from "@/lib/send-answer";
+import { type SendOutcome, demoSendOutcome, locksDraft, maySend, sendOutcome, showsSendError, standingSendError } from "@/lib/send-answer";
 import type { SendBlock } from "@/lib/send-gate";
 import { smsTooLong } from "@/lib/sms-length";
 import { fillTemplate, listBlanks, remainingBlanks } from "@/lib/templates";
@@ -127,6 +127,12 @@ export function MessageComposer({
   // showing whatever she left behind last time.
   const [edited, setEdited] = useState<Draft | null>(null);
   const [error, setError] = useState<{ message: string; deliveryUnknown: boolean } | null>(null);
+  const standingError = standingSendError(error, sendBlock);
+
+  if (standingError !== error) {
+    setError(standingError);
+  }
+
   const [isPending, startTransition] = useTransition();
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   const noteRef = useRef<HTMLTextAreaElement>(null);
@@ -502,7 +508,7 @@ export function MessageComposer({
           {sendBlock.instruction}
         </Alert>
       ) : null}
-      {error && showsSendError(error, sendBlock) ? (
+      {error && showsSendError(sendBlock) ? (
         <Alert variant="critical" inline>
           {error.message}
         </Alert>

@@ -232,11 +232,10 @@ PR 4:
   still there. The server decides again when it is pressed. Given the server still
   answers with quiet hours, or cannot be reached, then the page asks again.
 - Given the demo account outside the hours, then its composer holds Send the same way.
-- Given a customer text from the last 24 hours nobody has answered, then a reply goes
-  at any hour.
-- Given a customer text at 21:30 the store answered at 21:31, then a second text at
-  21:32 is refused, and the reason says the customer's last text was already
-  answered, so this one counts as a new text and waits until texting opens.
+- Given a customer text from the last 24 hours, then any text on that thread goes at
+  any hour, also when the store has already replied: the customer texts at 21:30, the
+  store replies at 21:31, and a second text at 21:32 goes. A text more than 24 hours
+  after the customer's newest one is held to the window.
 - Given a STOP or an open possible stop request at 22:00, then that is the reason
   shown, not quiet hours.
 - Given a time zone Attend does not know, then the customer card refuses to save it.
@@ -410,9 +409,8 @@ PR 2:
   (decision 6) or `QUIET_HOURS`. The permit's brand is a symbol the module
   never exports. `describeRefusal` is the composer's copy and replaces PR 1's
   `consentBlockMessage`.
-- A reply answers the customer's newest text on the thread while it is newer
-  than the store's newest reply that did not fail and no more than 24 hours
-  old. A failed reply never reached them, so they are still owed one.
+- A text is a `REPLY` while the customer's newest text on the thread is no more than
+  24 hours old, whether or not the store has already replied to it.
 - Decision 6 is checked only for `INITIATED` texts: the grant or the
   customer's newest text on any thread must be within 18 calendar months
   (UTC, clamped to the month's end). A reply always rests on a text from the

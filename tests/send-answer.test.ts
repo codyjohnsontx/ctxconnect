@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { DEMO_SEND_FAILED, UNCONFIRMED_SEND, demoSendOutcome, locksDraft, maySend, sendOutcome, showsSendError } from "../src/lib/send-answer";
+import { DEMO_SEND_FAILED, UNCONFIRMED_SEND, demoSendOutcome, locksDraft, maySend, sendOutcome, showsSendError, standingSendError } from "../src/lib/send-answer";
 import type { SendBlock } from "../src/lib/send-gate";
 
 describe("sendOutcome", () => {
@@ -61,7 +61,7 @@ describe("sendOutcome", () => {
   });
 });
 
-describe("showsSendError", () => {
+describe("the send error beside a block", () => {
   const unknown = { message: "Twilio did not answer.", deliveryUnknown: true };
   const refused = { message: "Texting is blocked for this customer.", deliveryUnknown: false };
 
@@ -85,9 +85,23 @@ describe("showsSendError", () => {
 
   for (const { name, error, block, shown } of cases) {
     it(`${shown ? "shows" : "hides"} ${name}`, () => {
-      assert.equal(showsSendError(error, block), shown);
+      assert.equal(Boolean(standingSendError(error, block)) && showsSendError(block), shown);
     });
   }
+
+  it("does not bring a refusal back when the block that replaced it lifts", () => {
+    for (const reason of ["QUIET_HOURS", "CONSENT_REVIEW", "SEND_UNCONFIRMED"] as const) {
+      const beforeBlock = standingSendError(refused, null);
+      const duringBlock = standingSendError(beforeBlock, { reason });
+      const afterBlock = standingSendError(duringBlock, null);
+
+      assert.deepEqual([beforeBlock, duringBlock, afterBlock], [refused, null, null], reason);
+    }
+  });
+
+  it("keeps a delivery nobody could vouch for after a block lifts", () => {
+    assert.equal(standingSendError(standingSendError(unknown, { reason: "QUIET_HOURS" }), null), unknown);
+  });
 });
 
 // Nothing is ever texted from the demo, so the only thing at stake is what the

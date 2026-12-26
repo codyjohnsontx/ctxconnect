@@ -102,23 +102,23 @@ export function maySend({
 }
 
 /**
- * Whether the composer still shows the route's error once the refreshed thread
- * carries a block. A refusal says the same thing as the block, with the date.
- * A delivery the route could not vouch for is not a refusal, so it stays -
- * unless the block is SEND_UNCONFIRMED, which is that same unconfirmed send
- * said accurately, and red beside it overstates an outcome nobody knows yet.
+ * The route's error the composer goes on holding once the refreshed thread
+ * carries a block. A refusal says the same thing as the block, with the date,
+ * so the block replaces it for good and it cannot come back when the block
+ * lifts. A delivery the route could not vouch for is not a refusal, so it stays.
  */
-export function showsSendError(
+export function standingSendError(
   error: SendOutcome["error"],
   sendBlock: Pick<SendBlock, "reason"> | null | undefined,
-): boolean {
-  if (!error) {
-    return false;
-  }
+): SendOutcome["error"] {
+  return sendBlock && !error?.deliveryUnknown ? null : error;
+}
 
-  if (!sendBlock) {
-    return true;
-  }
-
-  return error.deliveryUnknown && sendBlock.reason !== "SEND_UNCONFIRMED";
+/**
+ * Whether the composer shows the error it is holding. Not beside
+ * SEND_UNCONFIRMED, which is that same unconfirmed send said accurately, and
+ * red beside it overstates an outcome nobody knows yet.
+ */
+export function showsSendError(sendBlock: Pick<SendBlock, "reason"> | null | undefined): boolean {
+  return sendBlock?.reason !== "SEND_UNCONFIRMED";
 }

@@ -61,7 +61,6 @@ import {
   type SendDecision,
   type SendPermit,
   type SendRefusal,
-  answeredAlready,
   classifyOutbound,
   decideSend,
   describeRefusal,
@@ -152,7 +151,6 @@ type GateRead = {
   consent: ConsentState;
   openReview: { askedAt: Date } | null;
   recipientTimeZone: string;
-  answeredAlready: boolean;
 };
 
 /** Everything the gate reads for one send, from the ledger and the thread. */
@@ -181,15 +179,6 @@ async function readGate(
     },
     select: { createdAt: true },
   });
-  const threadReply = await db.message.findFirst({
-    where: {
-      conversationId: target.conversationId,
-      direction: MessageDirection.OUTBOUND,
-      deliveryStatus: { not: DeliveryStatus.FAILED },
-    },
-    orderBy: { createdAt: "desc" },
-    select: { createdAt: true },
-  });
 
   const customer = await db.customer.findUniqueOrThrow({
     where: { id: target.customerId },
@@ -197,32 +186,26 @@ async function readGate(
   });
   const recipientTimeZone = customer.timeZone?.trim() || dealershipTimeZone();
 
-  const thread = {
-    latestCustomerTextAt: threadText?.createdAt ?? null,
-    latestReplyAt: threadReply?.createdAt ?? null,
-    now,
-  };
-
   const decision = decideSend({
     customerId: target.customerId,
     consent,
     openReview,
     lastCustomerTextAt: lastCustomerText?.createdAt ?? null,
-    outbound: classifyOutbound(thread),
+    outbound: classifyOutbound({ latestCustomerTextAt: threadText?.createdAt ?? null, now }),
     sendInFlight: inFlight ? { since: inFlight.createdAt } : null,
     now,
     recipientTimeZone,
     policy: CONTACT_WINDOW,
   });
 
-  return { decision, consent, openReview, recipientTimeZone, answeredAlready: answeredAlready(thread) };
+  return { decision, consent, openReview, recipientTimeZone };
 }
 
 function blockFor(
   refusal: { reason: SendRefusal; opensAt: Date | null },
-  { consent, ...read }: Omit<GateRead, "decision">,
+  { consent, openReview, recipientTimeZone }: Omit<GateRead, "decision">,
 ): SendBlock {
-  return describeRefusal(refusal, { event: consent.event, ...read });
+  return describeRefusal(refusal, { event: consent.event, openReview, recipientTimeZone });
 }
 
 /** What the composer shows when the preview could not read the gate's inputs. */
