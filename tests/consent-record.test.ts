@@ -129,6 +129,15 @@ describe("previewConsentRecord", () => {
       ],
     ),
     ["consent dated before a possible stop request and the consent in force", record("VERBAL_CONSENT", GRANTED, { happenedAt: at(1), reviewAskedAt: at(3), since: at(5) }), /stay blocked until somebody answers/, "saves"],
+    ...(["VERBAL_CONSENT", "WRITTEN_CONSENT", "CORRECTION_ALLOW"] as const).map(
+      (option): Case => [
+        `${option} dated after a STOP and before a possible stop request`,
+        record(option, REVOKED, { happenedAt: at(4), reviewAskedAt: at(5) }),
+        /stay blocked until somebody answers/,
+        "asks",
+      ],
+    ),
+    ["consent given just now over a STOP and a later possible stop request", record("VERBAL_CONSENT", REVOKED, { reviewAskedAt: at(5) }), /allows texts to them again/, "asks"],
     ["consent dated before the consent in force, with no question open", record("VERBAL_CONSENT", GRANTED, { happenedAt: at(2) }), /kept as history only/, "saves"],
     ["consent already on record", record("VERBAL_CONSENT", GRANTED), /already allowed/, "saves"],
   ];

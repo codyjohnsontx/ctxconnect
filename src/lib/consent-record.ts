@@ -106,16 +106,17 @@ export type ConsentRecordPreview = {
   sentence: string;
   /** Set when the record would do nothing she could mean by it; it is not saved. */
   refusal: string | null;
-  /** Set when it would allow texts to somebody who opted out, which she has to tick. */
+  /** Set when it would lift an opt-out, which she has to tick. */
   acknowledge: { label: string; missing: string } | null;
 };
 
 /**
  * The ledger is ordered by when the customer acted, so a record dated before
  * the event that decides today does not change the status. A consent dated
- * before a STOP is kept as history. One dated after an open possible stop
- * request still answers it, whatever has decided the status since. A stop request that would not stop anything is
- * refused instead: she would believe the texts had ended.
+ * before a STOP is kept as history. One dated after a possible stop request
+ * answers it, whatever has decided the status since; one dated before it leaves
+ * texts blocked, even where it lifts an earlier STOP. A stop request that would
+ * not stop anything is refused instead: she would believe the texts had ended.
  */
 export function previewConsentRecord(input: {
   option: ConsentRecordOption;
@@ -124,7 +125,7 @@ export function previewConsentRecord(input: {
   status: SmsConsentStatus;
   /** When the event the status rests on happened. */
   since: Date | null;
-  /** The newest open possible stop request, if there is one. */
+  /** The newest possible stop request nobody has answered, whether or not they have opted out. */
   reviewAskedAt: Date | null;
 }): ConsentRecordPreview {
   const { happenedAt, status, since, reviewAskedAt } = input;
@@ -151,25 +152,33 @@ export function previewConsentRecord(input: {
     return plain("They opted out after that date, so this is kept as history only. Texts stay blocked.");
   }
 
+  const acknowledge =
+    status === SmsConsentStatus.REVOKED
+      ? {
+          label: "They opted out, and have since agreed to texts",
+          missing: "They opted out. Tick the box to confirm they have since agreed to texts, or choose something else.",
+        }
+      : null;
+
   if (reviewAskedAt && happenedAt && happenedAt <= reviewAskedAt) {
-    return plain(
-      "They sent a possible stop request after that date. This is saved, but texts stay blocked until somebody answers that text.",
-    );
+    return {
+      sentence:
+        "They sent a possible stop request after that date. This is saved, but texts stay blocked until somebody answers that text.",
+      refusal: null,
+      acknowledge,
+    };
   }
 
   if (!decides && !reviewAskedAt) {
     return plain("Something newer already decides whether they may be texted, so this is kept as history only.");
   }
 
-  if (status === SmsConsentStatus.REVOKED) {
+  if (acknowledge) {
     return {
       sentence:
         "They opted out. This overrides that and allows texts to them again. If they texted STOP, their carrier may still refuse texts until they text START from their own phone.",
       refusal: null,
-      acknowledge: {
-        label: "They opted out, and have since agreed to texts",
-        missing: "They opted out. Tick the box to confirm they have since agreed to texts, or choose something else.",
-      },
+      acknowledge,
     };
   }
 

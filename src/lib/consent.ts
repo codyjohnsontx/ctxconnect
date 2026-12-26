@@ -424,17 +424,26 @@ export type InboundTextFacts = { id: string; body: string; createdAt: Date };
  *   answers that text and no other.
  *
  * An ordinary text answers nothing. A customer who has opted out has no open
- * question: the opt-out already blocks them.
+ * question: the opt-out already blocks them. What they asked after it is still
+ * unanswered (`unansweredStopRequests`), and opens if the opt-out is lifted by
+ * a consent dated before it.
  */
 export function openStopReview<Text extends InboundTextFacts>(
   events: ReadonlyArray<ConsentEventFacts & { messageId: string | null }>,
   texts: readonly Text[],
   dismissed: ReadonlySet<string>,
 ): Text[] {
-  if (consentState(events).status === SmsConsentStatus.REVOKED) {
-    return [];
-  }
+  return consentState(events).status === SmsConsentStatus.REVOKED
+    ? []
+    : unansweredStopRequests(events, texts, dismissed);
+}
 
+/** The same texts whether or not the customer has opted out, for saying what a record would leave blocked. */
+export function unansweredStopRequests<Text extends InboundTextFacts>(
+  events: ReadonlyArray<ConsentEventFacts & { messageId: string | null }>,
+  texts: readonly Text[],
+  dismissed: ReadonlySet<string>,
+): Text[] {
   const answers = events.filter(
     (event) => event.channel === ConsentChannel.SMS && consentMethodRules[event.method].answersReview,
   );

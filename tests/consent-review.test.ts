@@ -17,7 +17,7 @@ import {
   Role,
   SmsConsentStatus,
 } from "../src/generated/prisma/enums";
-import type { ConsentRecordOption } from "../src/lib/consent-record";
+import { type ConsentRecordOption, previewConsentRecord } from "../src/lib/consent-record";
 import { consentReplyCases } from "./consent-reply-cases";
 import { type Browser, runAs, signIn } from "./signed-in-request";
 
@@ -135,6 +135,10 @@ describe("a possible stop request", { skip: !databaseUrl && "TEST_DATABASE_URL i
 
   type Thread = Awaited<ReturnType<typeof customer>>;
 
+  /** What the customer card is handed about their possible stop requests. */
+  const card = (on: Thread) =>
+    review.stopReviewFor({ id: ids.manager, role: Role.MANAGER, department: Department.SERVICE } as never, on.customerId);
+
   const receive = (from: string, body: string) =>
     inbound.receiveInboundText({ from, body, twilioSid: sid(), mediaUrl: null, numMedia: 0 });
 
@@ -188,14 +192,14 @@ describe("a possible stop request", { skip: !databaseUrl && "TEST_DATABASE_URL i
   /** The card's form, holding what the card would be showing now unless told otherwise. */
   async function record(browser: Browser, on: Thread, option: ConsentRecordOption, fields: Record<string, string> = {}) {
     const row = await prisma.customer.findUniqueOrThrow({ where: { id: on.customerId } });
-    const { open } = await review.readConsentRecord(prisma, on.customerId);
+    const { asked } = await review.readConsentRecord(prisma, on.customerId);
     const form = new FormData();
     const values = {
       customerId: on.customerId,
       option,
       evidence: "Told me at the counter",
       seenEventId: row.smsConsentEventId ?? "",
-      seenReviewId: open.at(0)?.id ?? "",
+      seenReviewId: asked.at(0)?.id ?? "",
       ...fields,
     };
     for (const [name, value] of Object.entries(values)) {
@@ -624,15 +628,12 @@ describe("a possible stop request", { skip: !databaseUrl && "TEST_DATABASE_URL i
     });
 
     const ORDINARY = "Can I stop by Saturday? Text me";
-    const card = (on: Thread) =>
-      review.stopReviewFor({ id: ids.manager, role: Role.MANAGER, department: Department.SERVICE } as never, on.customerId);
-
     it("Not a stop request on a new customer's only text records them texting first, and a reply may go", async () => {
       const on = await customer({ consent: false });
       await receive(on.customer.phone, ORDINARY);
       const text = await newestText(on);
       assert.equal((await send(on)).handed, 0);
-      assert.equal((await card(on))?.countsAsTextingFirst, true);
+      assert.equal((await card(on)).review?.countsAsTextingFirst, true);
       assert.deepEqual(await answer(advisor, on, "NOT_A_STOP"), { ok: true });
 
       const written = await events(on);
@@ -662,7 +663,7 @@ describe("a possible stop request", { skip: !databaseUrl && "TEST_DATABASE_URL i
       const on = await customer({ consent: false });
       await receive(on.customer.phone, ORDINARY);
       await receive(on.customer.phone, STOP_TEXT);
-      assert.equal((await card(on))?.countsAsTextingFirst, false);
+      assert.equal((await card(on)).review?.countsAsTextingFirst, false);
       assert.deepEqual(await answer(advisor, on, "NOT_A_STOP"), { ok: true });
 
       assert.deepEqual(await events(on), []);
@@ -773,6 +774,67 @@ describe("a possible stop request", { skip: !databaseUrl && "TEST_DATABASE_URL i
       assert.deepEqual(await alerts(on), []);
     });
 
+    /** A STOP, then a possible stop request, and a moment between the two. */
+    async function askedAgainAfterStop() {
+      const on = await customer();
+      await receive(on.customer.phone, "STOP");
+      const between = new Date((await newestText(on)).createdAt.getTime() + 1);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      await receive(on.customer.phone, "I said stop texting me");
+
+      return { on, between };
+    }
+
+    async function cardSays(on: Thread, option: ConsentRecordOption, happenedAt: Date | null) {
+      const { smsConsent, smsConsentEvent } = await prisma.customer.findUniqueOrThrow({
+        where: { id: on.customerId },
+        include: { smsConsentEvent: true },
+      });
+      const { latestRequest } = await card(on);
+
+      return previewConsentRecord({
+        option,
+        happenedAt,
+        status: smsConsent,
+        since: smsConsentEvent?.occurredAt ?? null,
+        reviewAskedAt: latestRequest?.askedAt ?? null,
+      }).sentence;
+    }
+
+    it("says texts stay blocked when a consent over a STOP is older than what they asked since, and they do", async () => {
+      for (const option of ["VERBAL_CONSENT", "WRITTEN_CONSENT", "CORRECTION_ALLOW"] as const) {
+        const { on, between } = await askedAgainAfterStop();
+        assert.equal((await card(on)).review, null);
+        assert.deepEqual(await alerts(on), []);
+        assert.equal((await review.customersWithOpenReview()).has(on.customerId), false);
+
+        assert.match(await cardSays(on, option, between), /texts stay blocked/);
+        const fields = { happenedAt: between.toISOString(), acknowledged: "true" };
+        assert.deepEqual(await record(advisor, on, option, fields), { ok: true });
+
+        assert.equal(await status(on), SmsConsentStatus.GRANTED);
+        assert.deepEqual(await send(on), { handed: 0, status: 403 });
+        assert.equal((await alerts(on)).length, 1);
+      }
+    });
+
+    it("says a consent given just now allows texts over both, and it does", async () => {
+      const { on } = await askedAgainAfterStop();
+      assert.match(await cardSays(on, "VERBAL_CONSENT", null), /allows texts to them again/);
+      assert.deepEqual(await record(advisor, on, "VERBAL_CONSENT", { acknowledged: "true" }), { ok: true });
+
+      assert.equal((await send(on)).handed, 1);
+      assert.deepEqual(await alerts(on), []);
+    });
+
+    it("refuses a consent over a STOP when they have asked again since she read the card", async () => {
+      const { on } = await askedAgainAfterStop();
+      const before = await events(on);
+
+      assert.equal((await record(advisor, on, "VERBAL_CONSENT", { seenReviewId: "", acknowledged: "true" })).ok, false);
+      assert.deepEqual(await events(on), before);
+    });
+
     it("corrects a mistake in either direction", async () => {
       const on = await customer();
       assert.deepEqual(await record(manager, on, "CORRECTION_BLOCK"), { ok: true });
@@ -803,7 +865,7 @@ describe("a possible stop request", { skip: !databaseUrl && "TEST_DATABASE_URL i
       });
 
       await assert.rejects(answer(parts, on, "NOT_A_STOP"));
-      const seen = await review.stopReviewFor({ id: ids.parts, role: Role.PARTS, department: Department.PARTS } as never, on.customerId);
+      const { review: seen } = await review.stopReviewFor({ id: ids.parts, role: Role.PARTS, department: Department.PARTS } as never, on.customerId);
       assert.equal(seen?.quote, null);
       assert.equal(seen?.department, Department.SERVICE);
     });

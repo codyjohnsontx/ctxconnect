@@ -417,7 +417,9 @@ PR 3:
   do; the card shows it and the action decides again from it. A grant is refused
   if the record changed since she read it, and over an opt-out she has to tick a
   box. A stop request dated before the consent in force is refused, because it
-  would stop nothing.
+  would stop nothing. A consent dated after a STOP but before a possible stop
+  request they sent since lifts the STOP and leaves texts blocked on that
+  request, and the card says so.
 - `OptOutType` is kept as the event's `providerRef`. Attend's own keyword rule
   decides; the one thing Twilio's value adds is a STOP on a word Attend does not
   list. It never grants.

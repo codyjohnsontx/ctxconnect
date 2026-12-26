@@ -39,7 +39,7 @@ import { ConversationStatus, Department, MessageDirection, TaskStatus } from "@/
 import { accountInitials } from "@/lib/account-identity";
 import { hasCurrentBrief } from "@/lib/ai/ambient-pass";
 import { cachedConsentState, describeConsent } from "@/lib/consent";
-import type { StopReview } from "@/lib/consent-review";
+import type { LatestStopRequest, StopReview } from "@/lib/consent-review";
 import { handOffReasons } from "@/lib/conversation-controls-state";
 import { isUnnamedCustomer } from "@/lib/customer-identity";
 import type { AppUser, getInboxData } from "@/lib/data";
@@ -99,6 +99,8 @@ type InboxViewProps = InboxData & {
   sendBlock?: SendBlock | null;
   /** The customer's open possible stop request, from `stopReviewFor`. */
   stopReview?: StopReview | null;
+  /** Their newest unanswered one, open or behind an opt-out, from the same read. */
+  latestStopRequest?: LatestStopRequest | null;
 };
 
 // Origins that a conversation can be opened from, with the label/href for the
@@ -148,6 +150,7 @@ export function InboxView({
   currentUser,
   sendBlock = null,
   stopReview = null,
+  latestStopRequest = null,
 }: InboxViewProps) {
   const selectedVehicle = selectedConversation?.customer.vehicles[0];
   // null rather than a stand-in word: a template that names the bike should ask
@@ -789,6 +792,7 @@ export function InboxView({
                 since={selectedConversation.customer.smsConsentEvent?.occurredAt ?? null}
                 eventId={selectedConversation.customer.smsConsentEventId}
                 review={stopReview}
+                latestRequest={latestStopRequest}
               />
               {selectedConversation.customer.vehicles.map((vehicle) => (
                 <div key={vehicle.id} className="flex items-center gap-3 rounded-lg border border-border bg-surface-raised p-2.5">

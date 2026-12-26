@@ -20,7 +20,7 @@ import {
   isConsentRecordOption,
   previewConsentRecord,
 } from "@/lib/consent-record";
-import type { StopReview } from "@/lib/consent-review";
+import type { LatestStopRequest, StopReview } from "@/lib/consent-review";
 import { instantFromDateTimeLocal } from "@/lib/follow-ups";
 import { labelize } from "@/lib/utils";
 
@@ -34,6 +34,8 @@ type CustomerConsentProps = {
   since: Date | null;
   eventId: string | null;
   review: StopReview | null;
+  /** The newest possible stop request nobody has answered, which an opted-out customer can have with no `review`. */
+  latestRequest: LatestStopRequest | null;
 };
 
 /**
@@ -44,7 +46,7 @@ type CustomerConsentProps = {
  * shown before she saves. The action works it out again, and refuses a grant if
  * the record has changed since she read it.
  */
-export function CustomerConsent({ customerId, status, since, eventId, review }: CustomerConsentProps) {
+export function CustomerConsent({ customerId, status, since, eventId, review, latestRequest }: CustomerConsentProps) {
   const block = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(noDraft);
@@ -61,7 +63,7 @@ export function CustomerConsent({ customerId, status, since, eventId, review }: 
         happenedAt,
         status,
         since,
-        reviewAskedAt: review?.askedAt ?? null,
+        reviewAskedAt: latestRequest?.askedAt ?? null,
       })
     : null;
   const acknowledged = eventId !== null && acknowledgedEventId === eventId;
@@ -134,7 +136,7 @@ export function CustomerConsent({ customerId, status, since, eventId, review }: 
     payload.set("evidence", draft.evidence);
     payload.set("happenedAt", happenedAt?.toISOString() ?? "");
     payload.set("seenEventId", eventId ?? "");
-    payload.set("seenReviewId", review?.messageId ?? "");
+    payload.set("seenReviewId", latestRequest?.messageId ?? "");
     payload.set("acknowledged", String(acknowledged));
     submit(() => recordCustomerConsent(payload), "Consent record saved.");
   }
