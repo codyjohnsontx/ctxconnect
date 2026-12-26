@@ -91,6 +91,17 @@ If you are using a Twilio Messaging Service, configure those values on the Messa
 
 Each outbound text also names its own status callback, `<NEXT_PUBLIC_APP_URL>/api/twilio/status?messageId=<id>`, which Twilio uses instead of the Messaging Service's. That is how a text whose send answer was lost is still settled, so `NEXT_PUBLIC_APP_URL` must be the URL Twilio can reach: the signature covers the query string.
 
+## Twilio Opt-Out Replies
+
+Attend records STOP, START and HELP and never answers them. Twilio does, so its replies have to be set before Attend is used with customers. In the Twilio Console, open `Communications > Messaging > Services`, select the Messaging Service Attend sends from, and open its `Opt-out` tab:
+
+1. Under `Standard Opt-Out Keywords`, edit the `Opt-Out` confirmation message so it names the dealership and its service phone. Check that `REVOKE` and `OPTOUT` are in its keywords.
+1. Edit the `Help` message the same way.
+1. Check that `YES` is in the `Opt-In` keywords.
+1. Save each one, then select `Enable advanced opt-out`. Saved edits do nothing until it is on, and only Twilio support can turn it off again.
+
+Without it, customers get Twilio's standard replies, which do not name the dealership, and nothing tells Attend that Twilio read a text as HELP. Steps and defaults: [Twilio's Advanced Opt-Out guide](https://www.twilio.com/docs/messaging/tutorials/advanced-opt-out). US toll-free numbers keep Twilio's own STOP reply, and there only START and UNSTOP resume texting.
+
 ## Validation Checklist
 
 After deployment:
