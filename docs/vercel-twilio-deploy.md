@@ -109,3 +109,4 @@ After deployment:
 - `403` usually means the Twilio callback URL does not exactly match the deployed URL receiving the request, or the signature is otherwise invalid.
 - `503` means `TWILIO_AUTH_TOKEN` is missing from the deployed environment.
 - If outbound sends work but no status callbacks arrive, check `NEXT_PUBLIC_APP_URL` first - each send names its own callback from it - then the sender or Messaging Service callback configuration in Twilio.
+- `A staff alert could not be saved.` in the function logs means the text itself is stored but the alert about it was not written. Twilio still gets `200`, so its own logs show nothing. The line carries the alert type, the conversation id and the database error code, never the customer's words.
