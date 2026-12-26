@@ -191,7 +191,11 @@ nothing.
   resolved ones included, in the transaction that changes the priority
   (`rerankConversationNotificationsTx`), and an assignment, a customer's text and
   a failed text each raise their alert from the priority read under the thread's
-  row lock. So new alerts and priority edits keep the rank right from here on.
+  row lock. So new alerts and priority edits keep the rank right from here on,
+  with one exception. A Command Center load that began before a priority edit can
+  put the thread's unassigned and failed-message alerts back to the old rank
+  until the next load, which corrects a failed text's alert only while that text
+  is still among the newest 25.
   Nothing corrects the rows already stored: an alert stored earlier with an old
   rank keeps it until its conversation's priority is changed or it is cleared.
 - **The guard against a new writer is textual.** A scan over the alert writers

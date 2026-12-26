@@ -86,8 +86,9 @@ subject rank: none ranks below its subject.
   limitation recorded under "The re-rank reaches a fact only when a writer raises
   it again" in [an alert ranks where its subject ranks](./2026-09-12-an-alert-ranks-where-its-subject-ranks.md),
   narrowed on 2026-12-25: new alerts and priority edits now keep the rank right,
-  and an alert stored earlier with an old rank keeps it until its conversation's
-  priority is changed or it is cleared.
+  apart from the Command Center load exception recorded there, and an alert
+  stored earlier with an old rank keeps it until its conversation's priority is
+  changed or it is cleared.
 - **The demo rail changes where a subject is URGENT.** The seed ranks its own
   rows through `notificationPriority`, and its hand-written rows with a floor are
   unchanged: the overdue follow-up and the failed text sit on HIGH and NORMAL
