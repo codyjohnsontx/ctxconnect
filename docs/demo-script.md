@@ -43,6 +43,12 @@ customer's clock, so a live demo belongs in the day. In the evening a thread wit
 customer text in the last 24 hours shows the texting-hours notice, and Send is off
 until morning.
 
+If someone has already run the demo since the nightly reseed, clear the follow-up they
+saved at click 3 first. It is a real open follow-up on the shared demo account, and while
+it is open every `View demo` visit shows `See the follow-up` on Renee Whitlock's brief
+where `Use as follow-up` should be. Press `Mark done` on it under **Follow-ups** on her
+thread, or set it to Done on the Tasks page and press `Update`, or reseed.
+
 ---
 
 ### Click 1 - `View demo` on the login page (0:00 - 0:30)
@@ -114,6 +120,7 @@ If you have a phone in the room, open the same screen on it. The brief works at
 
 It is under **More**, beside the suggested follow-up. The recommendation drops into the
 follow-up form, already titled. Save it.
+Before you present again, mark that saved follow-up done, or reseed.
 
 > "This is the part I care about most. The recommendation is not a paragraph she has
 > to re-type. One click turns it into a tracked follow-up assigned to a person with a
@@ -152,8 +159,7 @@ Point at two things, in this order:
 
 On a freshly seeded database only, add: *"And those are her own words under each one."*
 
-Do not try to prove it by sending. There is nothing to press, which is the point. Sign
-back in with `View demo` before you carry on.
+Do not try to prove it by sending. There is nothing to press, which is the point.
 
 ## What not to volunteer
 
