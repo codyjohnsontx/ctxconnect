@@ -84,7 +84,8 @@ subject rank: none ranks below its subject.
   resolved rows. It does not cover a thread whose priority is edited afterwards -
   a failed text's alert outside those 25 keeps the rank it had, the known
   limitation recorded under "The re-rank reaches a fact only when a writer raises
-  it again" in [an alert ranks where its subject ranks](./2026-09-12-an-alert-ranks-where-its-subject-ranks.md).
+  it again" in [an alert ranks where its subject ranks](./2026-09-12-an-alert-ranks-where-its-subject-ranks.md),
+  closed on 2026-12-25.
 - **The demo rail changes where a subject is URGENT.** The seed ranks its own
   rows through `notificationPriority`, and its hand-written rows with a floor are
   unchanged: the overdue follow-up and the failed text sit on HIGH and NORMAL
