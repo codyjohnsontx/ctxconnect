@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { before, describe, it } from "node:test";
 import {
   defaultFollowUpDueDate,
   findMatchingFollowUp,
@@ -204,5 +204,68 @@ describe("instantFromZonedIso", () => {
   it("refuses nothing, and refuses rubbish", () => {
     assert.equal(instantFromZonedIso(""), null);
     assert.equal(instantFromZonedIso("next Thursday"), null);
+  });
+});
+
+// docs/demo-script.md presses "Use as follow-up" on Renee Whitlock's thread. The
+// brief offers that button only while `findMatchingFollowUp` finds no open
+// follow-up with the suggested title, and the sample data once seeded exactly
+// such a follow-up, which left "See the follow-up" where the button should be.
+describe("the sample data behind the demo script's third click", () => {
+  let seed: typeof import("../src/lib/demo-seed");
+
+  before(async () => {
+    // The seed's imports want a URL to build a client with. Nothing connects.
+    process.env.DATABASE_URL ??= "postgresql://unused:unused@127.0.0.1:1/unused";
+    seed = await import("../src/lib/demo-seed");
+  });
+
+  it("seeds Renee Whitlock a follow-up her brief's suggestion does not repeat", () => {
+    assert.equal(
+      findMatchingFollowUp(seed.warrantySuggestedFollowUp, [{ title: seed.warrantySeededFollowUp }]),
+      null,
+    );
+  });
+
+  // With a key the seed replaces the written briefs with real model output, and
+  // a model shown the open follow-ups hands one of their titles back often
+  // enough to take the button away again.
+  it("still offers the button when a regenerated brief hands her open follow-up's title back", () => {
+    const regenerated = seed.withDemoScriptPins("RO 48257 warranty claim", {
+      summary: "Summary.",
+      customerNeed: "Need.",
+      riskLevel: "HIGH",
+      riskReasons: [],
+      escalationRecommended: false,
+      escalationReason: null,
+      suggestedDepartment: null,
+      suggestedNextAction: "Next.",
+      suggestedReply: null,
+      suggestedTaskTitle: seed.warrantySeededFollowUp,
+      confidence: 80,
+    });
+
+    assert.equal(findMatchingFollowUp(regenerated.suggestedTaskTitle, [{ title: seed.warrantySeededFollowUp }]), null);
+    assert.equal(regenerated.suggestedTaskTitle, seed.warrantySuggestedFollowUp);
+    assert.equal(regenerated.summary, "Summary.", "what the script does not depend on stays the model's");
+  });
+
+  it("leaves a thread the script does not depend on as the model wrote it", () => {
+    const generated = {
+      summary: "Summary.",
+      customerNeed: "Need.",
+      riskLevel: "NORMAL" as const,
+      riskReasons: [],
+      escalationRecommended: false,
+      escalationReason: null,
+      suggestedDepartment: null,
+      suggestedNextAction: "Next.",
+      suggestedReply: null,
+      suggestedTaskTitle: "Call the customer",
+      confidence: 80,
+    };
+
+    assert.deepEqual(seed.withDemoScriptPins("Accessory availability", generated), generated);
+    assert.deepEqual(seed.withDemoScriptPins(null, generated), generated);
   });
 });
