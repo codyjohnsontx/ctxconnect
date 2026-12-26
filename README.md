@@ -35,10 +35,18 @@ the choice lives on Settings under Appearance, remembered per browser.
 | --- | --- | --- |
 | ![Attend login screen, with the pitch beside a small inbox preview re-ranking itself](public/screenshots/login.png) | ![Attend inbox ranked by AI risk, with a conversation open and its AI ops brief](public/screenshots/inbox.png) | ![Attend follow-up task queue](public/screenshots/tasks.png) |
 
+The customer card lists the consent history. This one is the seeded customer who
+opted out, signed in as the general manager, whose conversation it is:
+
+| Consent history |
+| --- |
+| ![A customer card with its consent history: texting allowed when she texted first, opted out when she replied STOP, and a locked message box that says why](public/screenshots/consent-history.png) |
+
 ### Regenerating the screenshots
 
 The images are not produced by a script, so a UI change leaves them quietly
-stale. To recapture them the same way (last done 2026-12-21):
+stale. To recapture them the same way (last done 2026-12-21; `consent-history.png`
+was added on 2026-12-26):
 
 1. Point both `DATABASE_URL` and `DIRECT_URL` at an empty local Postgres, run
    `pnpm prisma:migrate:deploy` and `pnpm prisma:seed` with `SEED_AI_BRIEFS=false`.
@@ -67,6 +75,12 @@ stale. To recapture them the same way (last done 2026-12-21):
 4. Capture `/login` signed out, then press `View demo` and capture
    `/inbox/<id>` for Renee Whitlock's conversation (the first row in the ranked
    queue) and `/tasks`.
+5. For `consent-history.png`, sign out and sign in as `gm@ctxchat.local` with the
+   seeded password: Lena Ortiz's conversation is a general enquiry held by the
+   manager, so the service advisor cannot open it. Open her conversation, scroll
+   the right-hand panel until `Customer` is at its top, and capture. Take it from
+   a freshly seeded database: a reseed never rewrites a customer's consent
+   history, so one that was changed by hand stays changed.
 
 Keep the filenames, so the links above keep working.
 
