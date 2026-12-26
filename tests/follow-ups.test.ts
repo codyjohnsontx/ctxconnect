@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import {
   defaultFollowUpDueDate,
@@ -204,5 +205,22 @@ describe("instantFromZonedIso", () => {
   it("refuses nothing, and refuses rubbish", () => {
     assert.equal(instantFromZonedIso(""), null);
     assert.equal(instantFromZonedIso("next Thursday"), null);
+  });
+});
+
+// docs/demo-script.md presses "Use as follow-up" on Renee Whitlock's thread. The
+// brief offers that button only while no open follow-up carries the suggested
+// title, and the sample data once seeded exactly such a follow-up.
+describe("the sample data behind the demo script's third click", () => {
+  const seed = readFileSync(new URL("../src/lib/demo-seed.ts", import.meta.url), "utf8");
+
+  it("seeds Renee Whitlock a follow-up her brief's suggestion does not repeat", () => {
+    const [, seededTitle] = seed.match(/name: "Renee Whitlock",[\s\S]*?\n      task: "([^"]+)"/) ?? [];
+    const [, suggestedTitle] =
+      seed.match(/conversationId: warrantyService\.id,[\s\S]*?suggestedTaskTitle: "([^"]+)"/) ?? [];
+
+    assert.ok(seededTitle, "her seeded follow-up is found");
+    assert.ok(suggestedTitle, "her brief's suggested follow-up is found");
+    assert.equal(findMatchingFollowUp(suggestedTitle, [{ title: seededTitle }]), null);
   });
 });

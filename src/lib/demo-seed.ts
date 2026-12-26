@@ -668,7 +668,10 @@ export async function seedDemoData(prisma: PrismaClient, hasBudget: BriefBudget 
         [MessageDirection.OUTBOUND, "I am chasing the warranty approval today and will call you the moment it clears.", DeliveryStatus.DELIVERED],
         [MessageDirection.INBOUND, "I need a real answer or I want the bike back unrepaired. Who is your service manager?", DeliveryStatus.RECEIVED],
       ] as const,
-      task: "Escalate GS warranty claim to service manager",
+      // Worded apart from the follow-up her brief suggests, on purpose: an open
+      // follow-up with the suggested title swaps "Use as follow-up" for "See
+      // the follow-up", and docs/demo-script.md presses the first one.
+      task: "Call Renee back about the warranty approval",
       dueDate: hoursFromNow(-5),
     },
     {
@@ -784,8 +787,10 @@ export async function seedDemoData(prisma: PrismaClient, hasBudget: BriefBudget 
       phone: "+15125550109",
       email: "lena.ortiz@example.com",
       vehicle: [2022, "Ducati", "Monster", "ZDM2A00W7NB003109", "U22166", 6900, VehicleRelationship.OWNED] as const,
-      department: Department.GENERAL,
-      assignedUserId: manager.id,
+      // In the service advisor's lane so `View demo` can open the one seeded
+      // thread whose message box is locked.
+      department: Department.SERVICE,
+      assignedUserId: service.id,
       priority: Priority.NORMAL,
       status: ConversationStatus.WAITING_ON_STAFF,
       tagNames: [],
@@ -1269,7 +1274,7 @@ export async function seedDemoData(prisma: PrismaClient, hasBudget: BriefBudget 
         "Any outbound follow-up must use phone or email.",
       ],
       escalationRecommended: false,
-      suggestedDepartment: Department.GENERAL,
+      suggestedDepartment: Department.SERVICE,
       suggestedNextAction: "Use a non-SMS channel before any customer outreach because the customer is opted out.",
       suggestedReply: null,
       suggestedTaskTitle: "Follow up with Lena by phone or email",

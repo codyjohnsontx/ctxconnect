@@ -57,7 +57,7 @@ first note opens the top thread for you. It is shown once per browser.
 Point at the top of the list and say:
 
 > "This is her Monday. It is not in message order - it is in the order the AI decided
-> matters. Six conversations, and the ones it has read carry the reason they are where
+> matters. Seven conversations, and the ones it has read carry the reason they are where
 > they are."
 
 Do not claim every row has an AI reason. Two do not. Priya Patel's thread has no
@@ -129,10 +129,8 @@ Stop there. Ninety seconds.
 Not part of the ninety seconds. Use it when someone asks about opt-outs, consent, or
 what keeps an advisor from texting a customer who said stop.
 
-Lena's conversation is not in Alyssa's lane: it is a general enquiry held by the
-manager, so `View demo` cannot open it. Sign out, sign in as the general manager
-(`gm@ctxchat.local`, with the seeded password) and open **Lena Ortiz** from the queue
-or from Customers.
+Lena's conversation is in Alyssa's lane, so there is nothing to sign in to: staying in
+`View demo`, open **Lena Ortiz** from the queue or from Customers.
 
 Her own words show under each event only on a freshly seeded database. The nightly
 reseed leaves her consent history alone but deletes the texts it quotes, so after one
