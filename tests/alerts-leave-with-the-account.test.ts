@@ -640,6 +640,74 @@ describe("switching an account off", { skip: !databaseUrl && "TEST_DATABASE_URL 
       });
     }
 
+    /** A deactivation that has the alerts' table and stops there, until released or out of time. */
+    async function stalledDeactivation() {
+      let release = () => {};
+      const released = new Promise<void>((resolve) => (release = resolve));
+      let off!: ReturnType<typeof deactivate>;
+      await new Promise<void>((resolve) => {
+        beforeNextAlertWrite = async () => {
+          resolve();
+          await released;
+        };
+        off = deactivate();
+      });
+
+      return { off, release };
+    }
+
+    it("a customer's text: a deactivation that does not finish gives up before the text's alert does", async () => {
+      const theirs = await thread(colleague.id);
+      let result: Awaited<ReturnType<typeof deactivate>> | undefined;
+      const lines = await logged(async () => {
+        const { off, release } = await stalledDeactivation();
+        await text(theirs.phone, "Is it ready?");
+        release();
+        result = await off;
+      });
+
+      assert.deepEqual(await types(colleague.id), [NotificationType.NEW_INBOUND_MESSAGE]);
+      assert.equal(result?.ok, false);
+      assert.equal(await isActive(leaver.id), true);
+      assert.equal(lines.length, 1);
+      assert.match(lines[0], /^A staff account's status could not be changed\./);
+    });
+
+    for (const { alert, raise } of [
+      { alert: "a text", raise: (theirs: Awaited<ReturnType<typeof thread>>) => text(theirs.phone, "Is it ready?") },
+      {
+        alert: "a possible stop request",
+        raise: (theirs: Awaited<ReturnType<typeof thread>>) => review.syncConsentReviewAlert(theirs.customerId),
+      },
+    ]) {
+      it(`a customer's next text: it is stored while the alert about ${alert} waits for the deactivation`, async () => {
+        const theirs = await thread(colleague.id);
+        const { off, release } = await stalledDeactivation();
+        const waiting = raise(theirs);
+
+        try {
+          await blockedOrDone(1, waiting);
+          await prisma.$transaction((tx) =>
+            inbound.recordInboundText(tx, {
+              from: theirs.phone,
+              body: "Hello?",
+              twilioSid: `SM${randomUUID().replace(/-/g, "")}`,
+              mediaUrl: null,
+              numMedia: 0,
+            }),
+          );
+
+          const { rows } = await own!.shared.query(
+            `SELECT 1 FROM pg_locks WHERE granted AND mode = 'ShareRowExclusiveLock' AND relation = '"${own!.schema}"."Notification"'::regclass`,
+          );
+          assert.equal(rows.length, 1, "stored only once the deactivation had let go");
+        } finally {
+          release();
+          await Promise.allSettled([off, waiting]);
+        }
+      });
+    }
+
     it("two admins switching each other off: one of them stays", async () => {
       const other = await staff(Role.ADMIN);
       await own!.shared.query(`BEGIN; LOCK TABLE "${own!.schema}"."Notification" IN ROW EXCLUSIVE MODE`);

@@ -69,6 +69,10 @@ customer has been waiting since they texted, not since somebody left.
 - Alert writes wait while an account is switched off, for the few milliseconds
   the move takes. That is what keeps a text landing at the same moment from
   leaving its alert behind, and what keeps the two from deadlocking.
+- One deactivation never holds them long enough to give up. If it has not finished
+  after about four seconds it is refused and changes nothing, because a customer's
+  text and its alert come before an admin's convenience. An account with very many
+  open alerts, or a slow database, can meet that limit.
 - Switching the account back on does not bring moved alerts back. A follow-up it
   still holds and a possible stop request on its threads are raised for it again
   on the next Command Center load, by the rules that raise them for anybody.

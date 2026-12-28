@@ -172,15 +172,17 @@ export async function customersWithOpenReview(): Promise<Set<string>> {
  * alert that cannot be written is logged by its code and put right by the next
  * Command Center load (`syncConsentReviewAlerts`).
  *
- * The customer's row is locked first, so an answer landing at the same moment
- * is either read here or finds this alert; then the customer's threads, then
- * the alerts, which is the order every other writer of an alert takes.
+ * The customer's row is locked before the record is read, so an answer landing
+ * at the same moment is either read here or finds this alert; then the
+ * customer's threads, then the alerts' rows, which is the order every other
+ * writer of an alert takes. `announceAlertWritesTx` says why it comes first.
  */
 export async function syncConsentReviewAlert(customerId: string) {
   let conversationId = "unknown";
 
   try {
     await prisma.$transaction(async (tx) => {
+      await announceAlertWritesTx(tx);
       await lockCustomerConsent(tx, customerId);
       const { open } = await readConsentRecord(tx, customerId);
       const newest = open.at(0);
@@ -190,7 +192,6 @@ export async function syncConsentReviewAlert(customerId: string) {
       await tx.$executeRaw`
         SELECT 1 FROM "Conversation" WHERE "customerId" = ${customerId} ORDER BY "id" FOR NO KEY UPDATE
       `;
-      await announceAlertWritesTx(tx);
       const thread = newest
         ? await tx.conversation.findUniqueOrThrow({
             where: { id: newest.conversationId },

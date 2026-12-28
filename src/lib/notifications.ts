@@ -347,7 +347,9 @@ export function logAlertNotSaved(type: NotificationType, conversationId: string,
  *
  * A transaction that locks a staff row and also writes alerts has to call this
  * before it takes the staff row - both coverage actions do - because a
- * deactivation takes the two in that order.
+ * deactivation takes the two in that order. The alert about a customer's text and
+ * the possible stop request call it before they lock the thread or the customer,
+ * so that the customer's next text never waits for a deactivation to be stored.
  */
 export async function announceAlertWritesTx(client: Prisma.TransactionClient) {
   await client.$executeRaw`LOCK TABLE "Notification" IN ROW EXCLUSIVE MODE`;
@@ -361,16 +363,21 @@ export async function announceAlertWritesTx(client: Prisma.TransactionClient) {
  * one another transaction has not inserted yet. And because nobody else can be
  * part way through writing alerts while this is held, a deactivation never waits
  * for an alert row, so it cannot deadlock with a writer over one. Call it before
- * the transaction locks anything else, for the same reason. It gives up after
- * four seconds rather than queue the writers behind it.
+ * the transaction locks anything else, for the same reason, and run the
+ * transaction with `stopAlertWritesTimeout`.
+ *
+ * The writers held back give up after Prisma's default of five seconds, and an
+ * alert about a customer's text is not raised a second time. So this one has to
+ * give up first: a second for each statement, waiting for a lock included, on
+ * top of the three `stopAlertWritesTimeout` allows, is four at the most.
  */
 export async function stopAlertWritesTx(client: Prisma.TransactionClient) {
-  await client.$executeRaw`SET LOCAL lock_timeout = '4s'`;
+  await client.$executeRaw`SET LOCAL statement_timeout = '1s'`;
   await client.$executeRaw`LOCK TABLE "Notification" IN SHARE ROW EXCLUSIVE MODE`;
 }
 
-/** For a transaction that calls `stopAlertWritesTx`: longer than it may wait for the lock, which is most of Prisma's default. */
-export const stopAlertWritesTimeout = { timeout: 10_000 };
+/** For every transaction that calls `stopAlertWritesTx`, which says why it is short. */
+export const stopAlertWritesTimeout = { timeout: 3_000 };
 
 export async function notifyManagersTx(client: Prisma.TransactionClient, draft: NotificationDraft) {
   await announceAlertWritesTx(client);

@@ -13,7 +13,7 @@ import { lockedConsentStatus, recordConsentEvent } from "@/lib/consent-ledger";
 import { syncConsentReviewAlert } from "@/lib/consent-review";
 import { placeholderCustomerName } from "@/lib/customer-identity";
 import { quotedCustomerText } from "@/lib/notification-facts";
-import { logAlertNotSaved, notifyAssigneeTx, notifyManagersTx } from "@/lib/notifications";
+import { announceAlertWritesTx, logAlertNotSaved, notifyAssigneeTx, notifyManagersTx } from "@/lib/notifications";
 import { prisma } from "@/lib/prisma";
 import { attendedSinceInbound } from "@/lib/sla";
 
@@ -145,6 +145,7 @@ export async function raiseInboundTextAlert({
 
   try {
     await prisma.$transaction(async (tx) => {
+      await announceAlertWritesTx(tx);
       await tx.$executeRaw`SELECT 1 FROM "Conversation" WHERE "id" = ${message.conversationId} FOR NO KEY UPDATE`;
       const current = await tx.conversation.findUniqueOrThrow({ where: { id: message.conversationId } });
 
