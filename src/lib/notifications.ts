@@ -675,6 +675,10 @@ export async function recordStaffNote(note: { conversationId: string; senderUser
  * where any long-lived thread already stands and is not something a hand-off
  * creates - see `notificationScanLimit` for where the bound belongs and why it
  * is filed separately.
+ *
+ * A holder who has been switched off holds the thread in name only, so the
+ * outstanding open work goes to the managers instead (`handOnStandingAlertsTx`)
+ * and only the resolved history is re-addressed to that account.
  */
 export async function readdressAssigneeNotificationsTx(
   client: Prisma.TransactionClient,
