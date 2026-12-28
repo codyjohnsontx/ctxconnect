@@ -115,6 +115,8 @@ pnpm twilio:replay --url <public-url>/api/twilio/inbound \
 
 Confirm the message is stored, and that no `ConsentEvent` and no outbound `Message` is created.
 
+HELP does not lift the opt-out recorded above. Send a real `START` from that phone and confirm the customer reads `Texting allowed` before continuing, or step 7 cannot send to them.
+
 ### 4. Signed but unusable inbound payload
 
 Replay a signed inbound request with a fresh `MessageSid` but missing `Body`:
@@ -374,6 +376,8 @@ Expect:
 - The message box opens, and a reply sent now is delivered to the phone
 - A second text in other words, such as `take me off your list`, asks again: the first answer covers the first text only
 
+Afterwards press `Not a stop request` for that second text too, and confirm the customer reads `Texting allowed`. An open question blocks every send until somebody answers it, so scenario 19 would be refused for that and not for the hour.
+
 ### 19. Quiet hours
 
 Real Twilio number: not yet run.
@@ -382,7 +386,8 @@ The store may start a text only from 8am to 9pm on the customer's clock. Any tex
 
 So run this one at least a day after the phone last texted the store: until then nothing on that thread is held to the hours.
 
-1. Open the customer's thread in two browser tabs.
+1. Start when it is between 8am and 9pm in the time zone on the customer card, or in the store's if none is chosen. Outside those hours Send is already off in both tabs, and the second one cannot be used below.
+1. Open the customer's thread in two browser tabs, and confirm that neither shows a notice about texting hours.
 1. In the first tab, press `Edit details` on the customer card and choose a time zone where it is now before 8am or after 9pm. Save.
 
 Expect in the first tab:
