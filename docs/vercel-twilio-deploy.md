@@ -52,8 +52,12 @@ And similarly:
 
 ### Preview
 
+A preview build does not change the database. Until its migration is applied by hand, a preview of a pull request with a database change may not fully work.
+
+Skipping the migration needs `Enable access to System Environment Variables` to be on in the Vercel project settings. Without it the build cannot tell that it is a preview, and it migrates. A preview build log that contains `Skipping prisma migrate deploy` confirms it is on.
+
 1. Set preview envs in Vercel.
-1. Run migrations against the preview `DIRECT_URL`:
+1. If the pull request adds a migration, or the preview database is new, check out the branch and set `DIRECT_URL` in your shell to the preview database. Check that it points there and nowhere else: when it is not set, the command falls back to your `.env` and to `DATABASE_URL`. All previews share this database. Then run:
 
 ```bash
 pnpm prisma:migrate:deploy
