@@ -17,8 +17,9 @@ import {
   Role,
   SmsConsentStatus,
 } from "../src/generated/prisma/enums";
-import { type ConsentRecordOption, previewConsentRecord } from "../src/lib/consent-record";
+import { CONSENT_CHANGED, type ConsentRecordOption, previewConsentRecord } from "../src/lib/consent-record";
 import { consentReplyCases } from "./consent-reply-cases";
+import { mount } from "./drive-component";
 import { type Browser, runAs, signIn } from "./signed-in-request";
 
 // A text that may be a stop request in other words, over a real Postgres: it
@@ -48,6 +49,7 @@ describe("a possible stop request", { skip: !databaseUrl && "TEST_DATABASE_URL i
   let inboundRoute: typeof import("../src/app/api/twilio/inbound/route");
   let review: typeof import("../src/lib/consent-review");
   let smsSend: typeof import("../src/lib/sms-send");
+  let customerCard: typeof import("../src/components/customer-consent");
   let manager: Browser;
   let advisor: Browser;
   let parts: Browser;
@@ -79,6 +81,7 @@ describe("a possible stop request", { skip: !databaseUrl && "TEST_DATABASE_URL i
     inboundRoute = await import("../src/app/api/twilio/inbound/route");
     review = await import("../src/lib/consent-review");
     smsSend = await import("../src/lib/sms-send");
+    customerCard = await import("../src/components/customer-consent");
 
     const user = async (name: string, role: Role, department: Department) =>
       (
@@ -846,6 +849,117 @@ describe("a possible stop request", { skip: !databaseUrl && "TEST_DATABASE_URL i
       assert.equal(await status(on), SmsConsentStatus.REVOKED);
       assert.deepEqual(await record(manager, on, "CORRECTION_ALLOW", { acknowledged: "true" }), { ok: true });
       assert.equal(await status(on), SmsConsentStatus.GRANTED);
+    });
+  });
+
+  describe("a draft on the card while the record changes under it", () => {
+    const EVIDENCE = "Said yes to texts at the counter";
+    const option = (props: Record<string, unknown>) => props.id === "consent-option";
+    const evidence = (props: Record<string, unknown>) => props.id === "consent-evidence";
+    const tick = (props: Record<string, unknown>) => props.type === "checkbox";
+    const alertText = (props: Record<string, unknown>) => props.id === "consent-error";
+    const saveButton = (props: Record<string, unknown>) => props.type === "submit";
+
+    /** What the inbox page hands the card now. */
+    async function cardProps(on: Thread) {
+      const row = await prisma.customer.findUniqueOrThrow({
+        where: { id: on.customerId },
+        include: { smsConsentEvent: true },
+      });
+
+      return {
+        customerId: row.id,
+        status: row.smsConsent,
+        since: row.smsConsentEvent?.occurredAt ?? null,
+        eventId: row.smsConsentEventId,
+        ...(await card(on)),
+      };
+    }
+
+    /** The form opened, one option picked and the evidence typed. */
+    async function draft(on: Thread, picked: ConsentRecordOption) {
+      const form = mount(customerCard.CustomerConsent, await cardProps(on));
+      await form.fire((props) => Array.isArray(props.children) && props.children.includes("Record consent or a stop request"), "onClick");
+      await form.fire(option, "onChange", { target: { value: picked } });
+      await form.fire(evidence, "onChange", { target: { value: EVIDENCE } });
+
+      return {
+        ...form,
+        pick: (value: ConsentRecordOption) => form.fire(option, "onChange", { target: { value } }),
+        confirm: () => form.fire(tick, "onChange", { target: { checked: true } }),
+        save: () =>
+          runAs(advisor, () => form.fire((props) => "onSubmit" in props, "onSubmit", { preventDefault() {} })),
+      };
+    }
+
+    for (const refreshed of [true, false]) {
+      it(`refuses a consent over a stop request that arrived since, ${refreshed ? "with" : "without"} a refresh, until she picks again`, async () => {
+        const on = await customer();
+        const before = await events(on);
+        const form = await draft(on, "VERBAL_CONSENT");
+        await receive(on.customer.phone, STOP_TEXT);
+        if (refreshed) {
+          form.refresh(await cardProps(on));
+        }
+
+        await form.save();
+        assert.deepEqual(await events(on), before);
+        assert.deepEqual(await send(on), { handed: 0, status: 403 });
+        assert.equal(form.find(alertText)?.children, CONSENT_CHANGED);
+        assert.equal(form.find(evidence)?.value, EVIDENCE, "what she typed is kept");
+        assert.equal(form.find(option)?.value, "");
+        assert.equal(form.find(saveButton)?.disabled, true, "a second press cannot save it");
+
+        form.refresh(await cardProps(on));
+        await form.pick("VERBAL_CONSENT");
+        await form.save();
+        assert.equal((await events(on)).at(-1)?.evidence, EVIDENCE);
+        assert.equal((await send(on)).handed, 1);
+      });
+    }
+
+    it("refuses a consent over a STOP that arrived since, even with its box ticked", async () => {
+      const on = await customer();
+      const form = await draft(on, "WRITTEN_CONSENT");
+      await receive(on.customer.phone, "STOP");
+      form.refresh(await cardProps(on));
+      await form.confirm();
+
+      await form.save();
+      assert.equal(await status(on), SmsConsentStatus.REVOKED);
+
+      await form.pick("WRITTEN_CONSENT");
+      assert.equal(form.find(tick)?.checked, false);
+      await form.confirm();
+      await form.save();
+      assert.equal(await status(on), SmsConsentStatus.GRANTED);
+    });
+
+    it("keeps what she typed when she answers the stop request in between", async () => {
+      const on = await customer();
+      const form = await draft(on, "VERBAL_CONSENT");
+      await receive(on.customer.phone, STOP_TEXT);
+      form.refresh(await cardProps(on));
+      await form.save();
+
+      await runAs(advisor, () => form.fire((props) => props.children === "Not a stop request" && "onClick" in props, "onClick"));
+      form.refresh(await cardProps(on));
+      assert.equal(form.find(evidence)?.value, EVIDENCE);
+
+      await form.pick("VERBAL_CONSENT");
+      await form.save();
+      assert.equal((await events(on)).at(-1)?.evidence, EVIDENCE);
+      assert.equal(form.find(evidence), undefined, "a saved record closes the form");
+    });
+
+    it("saves a stop request whatever arrived since", async () => {
+      const on = await customer();
+      const form = await draft(on, "STOP_REQUEST");
+      await receive(on.customer.phone, STOP_TEXT);
+      form.refresh(await cardProps(on));
+
+      await form.save();
+      assert.equal(await status(on), SmsConsentStatus.REVOKED);
     });
   });
 

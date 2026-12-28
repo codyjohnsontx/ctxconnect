@@ -115,6 +115,8 @@ pnpm twilio:replay --url <public-url>/api/twilio/inbound \
 
 Confirm the message is stored, and that no `ConsentEvent` and no outbound `Message` is created.
 
+HELP does not lift the opt-out recorded above. Send a real `START` from that phone and confirm the customer reads `Texting allowed` before continuing, or step 7 cannot send to them.
+
 ### 4. Signed but unusable inbound payload
 
 Replay a signed inbound request with a fresh `MessageSid` but missing `Body`:
