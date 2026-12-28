@@ -36,12 +36,10 @@ import {
   ConsentEventKind,
   ConsentMethod,
   DeliveryStatus,
-  type Department,
   type Message,
   MessageDirection,
   MessageKind,
   NotificationType,
-  type Priority,
   type Prisma,
 } from "@/generated/prisma/client";
 import { type ConsentState, classifyConsentReply, consentState } from "@/lib/consent";
@@ -49,7 +47,7 @@ import { lockCustomerConsent, recordConsentEvent } from "@/lib/consent-ledger";
 import { dealershipTimeZone } from "@/lib/dealership-day";
 import { getTwilioConfig } from "@/lib/env";
 import { TEXTING_NOT_CONNECTED } from "@/lib/message-delivery";
-import { notifyManagers, resolveAnsweredNotificationsTx, resolveConversationNotifications } from "@/lib/notifications";
+import { notifyManagersTx, resolveAnsweredNotificationsTx, resolveConversationNotifications } from "@/lib/notifications";
 import { prisma } from "@/lib/prisma";
 import {
   CONTACT_WINDOW,
@@ -120,8 +118,6 @@ export type SendTarget = {
   conversation: {
     id: string;
     customerId: string;
-    department: Department;
-    priority: Priority;
     customer: { name: string; phone: string };
   };
   body: string;
@@ -407,6 +403,48 @@ async function recordCarrierBlock(target: SendTarget, messageId: string) {
 }
 
 /**
+ * Tells managers a text already marked FAILED did not reach the customer, at
+ * the rank its thread has now. The thread's row is locked before it is read, so
+ * a priority change either is seen here or finds this alert and re-ranks it.
+ *
+ * Its own transaction, after the mark has committed: an alert that cannot be
+ * written leaves the text marked. The message is locked first, and still has
+ * to be FAILED, because Twilio may have reported it delivered since. Message,
+ * then thread, then alerts is the order every write that settles a send takes.
+ */
+export async function raiseFailedTextAlert(alert: {
+  title: string;
+  body: string;
+  conversationId: string;
+  messageId: string;
+}) {
+  await prisma.$transaction(async (tx) => {
+    const failed = await tx.$queryRaw<unknown[]>`
+      SELECT 1 FROM "Message"
+      WHERE "id" = ${alert.messageId} AND "deliveryStatus" = 'FAILED'
+      FOR NO KEY UPDATE
+    `;
+
+    if (failed.length === 0) {
+      return;
+    }
+
+    await tx.$executeRaw`SELECT 1 FROM "Conversation" WHERE "id" = ${alert.conversationId} FOR NO KEY UPDATE`;
+    const current = await tx.conversation.findUniqueOrThrow({
+      where: { id: alert.conversationId },
+      select: { department: true, priority: true },
+    });
+
+    await notifyManagersTx(tx, {
+      type: NotificationType.MESSAGE_FAILED,
+      ...alert,
+      department: current.department,
+      subjectPriority: current.priority,
+    });
+  });
+}
+
+/**
  * A text that did not go is marked so, and managers are told; the reply to her
  * says so either way. Only while it is still SENDING, so a send two callers
  * settle at once is reported once, and nothing Twilio has since said about it
@@ -423,14 +461,11 @@ async function recordFailedSend(conversation: SendTarget["conversation"], messag
       return;
     }
 
-    await notifyManagers({
-      type: NotificationType.MESSAGE_FAILED,
+    await raiseFailedTextAlert({
       title: "Message failed",
       body: `${conversation.customer.name}: ${detail}`,
       conversationId: conversation.id,
       messageId,
-      department: conversation.department,
-      subjectPriority: conversation.priority,
     });
   } catch (writeError) {
     console.error("A text that did not go could not be recorded as failed.", {

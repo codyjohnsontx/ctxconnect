@@ -106,7 +106,10 @@ export async function recordInboundText(tx: Prisma.TransactionClient, input: Inb
     });
   }
 
-  await tx.conversation.update({
+  // The alert is built from the row this write returns, not from the read above.
+  // The write takes the thread's row lock, waiting out a priority change or
+  // hand-off already under way, and holds it until the alert commits.
+  const current = await tx.conversation.update({
     where: { id: conversation.id },
     data: {
       unread: true,
@@ -115,26 +118,26 @@ export async function recordInboundText(tx: Prisma.TransactionClient, input: Inb
     },
   });
 
-  if (conversation.assignedUserId) {
+  if (current.assignedUserId) {
     await notifyAssigneeTx(tx, {
       type: NotificationType.NEW_INBOUND_MESSAGE,
       title: "New customer message",
       ...quotedCustomerText(customer.name, message),
-      recipientUserId: conversation.assignedUserId,
-      conversationId: conversation.id,
-      department: conversation.department,
-      subjectPriority: conversation.priority,
+      recipientUserId: current.assignedUserId,
+      conversationId: current.id,
+      department: current.department,
+      subjectPriority: current.priority,
     });
   } else {
     await notifyManagersTx(tx, {
       type: NotificationType.UNASSIGNED_CONVERSATION,
       title: "New unassigned customer message",
       ...quotedCustomerText(customer.name, message),
-      conversationId: conversation.id,
-      department: conversation.department,
+      conversationId: current.id,
+      department: current.department,
       // The thread's own rank, exactly as the sweep reads it. Hard-coding
       // HIGH here listed a LOW thread above every NORMAL alert on the rail.
-      subjectPriority: conversation.priority,
+      subjectPriority: current.priority,
     });
   }
 

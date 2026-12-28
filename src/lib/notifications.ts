@@ -19,6 +19,7 @@ import {
   activeNotificationWhere,
   answeredAlertsWhere,
   assigneeAddressedNotificationsWhere,
+  followUpTypes,
   latestCustomerTextsQuery,
   notificationFactCountQuery,
   notificationPriority,
@@ -334,6 +335,35 @@ export async function notifyAssigneeTx(
   draft: AddressedNotificationDraft,
 ) {
   await createIfMissingWithClient(client, draft);
+}
+
+/**
+ * Moves the alerts about a thread to where the thread now ranks, in the
+ * transaction that re-ranked it. Nothing raises an assignment or a "new message"
+ * alert a second time, so the edit is the only thing that can correct one.
+ *
+ * Resolved rows too, because marking the thread unread revives them. A
+ * follow-up's alerts are left alone: they rank where the follow-up does.
+ */
+export async function rerankConversationNotificationsTx(
+  client: Prisma.TransactionClient,
+  conversationId: string,
+  subjectPriority: Priority,
+) {
+  const threadTypes = Object.values(NotificationType).filter(
+    (type) => !(followUpTypes as readonly NotificationType[]).includes(type),
+  );
+
+  for (const priority of Object.values(Priority)) {
+    const types = threadTypes.filter((type) => notificationPriority(type, subjectPriority) === priority);
+
+    if (types.length > 0) {
+      await client.notification.updateMany({
+        where: { conversationId, type: { in: types }, priority: { not: priority } },
+        data: { priority },
+      });
+    }
+  }
 }
 
 /**

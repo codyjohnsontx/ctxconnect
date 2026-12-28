@@ -120,18 +120,11 @@ rail can be trusted.
   seed telling the truth about its own data rather than a regression, and
   together they reorder the demo rail, so it is worth seeing before the next
   demo.
-- **The re-rank reaches a fact only when some writer raises it again**, and only
-  over rows that are not resolved. The operational sweep re-raises
-  `UNASSIGNED_CONVERSATION`, `FOLLOW_UP_DUE` and `FOLLOW_UP_OVERDUE` on every
-  Command Center load, so those three converge on their own. `NEW_INBOUND_MESSAGE`,
-  `CONVERSATION_ASSIGNED` and `CONVERSATION_REASSIGNED` are raised only by the
-  inbound webhook and by `updateConversation`, and `updateConversation` raises
-  nothing on a priority edit, so one of those alerts standing on a thread that
-  is re-ranked afterwards keeps the rank it was written with. Same for a
-  resolved copy that `reopenConversationNotifications` later revives. This is
-  the behaviour before this change rather than something it introduced, and
-  closing it means re-ranking a thread's alerts where its priority is edited,
-  which is its own piece of work.
+- **An alert could keep the rank it was written with after its thread's priority
+  was edited.** Narrowed on 2026-12-25, when editing a thread's priority began
+  re-ranking its alerts. What is still open is recorded under "The re-rank
+  reaches a fact only when a writer raises it again" in the
+  [decision log](../decisions/2026-09-12-an-alert-ranks-where-its-subject-ranks.md).
 - Deactivating a staff member resolves none of their notification rows, so those
   copies stand indefinitely; after this change they at least converge to the
   right rank and collapse into one rail slot, which makes it row-growth hygiene
