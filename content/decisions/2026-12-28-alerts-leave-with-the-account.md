@@ -44,8 +44,8 @@ Option 3, in the transaction that switches the account off.
    alert type added later moves until somebody decides otherwise.
 2. Each manager gets one alert per fact and keeps their own copy where they have
    one. The moved alert keeps its wording, rank, department, due time and age.
-   An alert that follows its thread, on a thread already reassigned to somebody
-   active, goes to them instead, which is where coverage sends it.
+   This holds on a thread already reassigned to a colleague too: the colleague
+   keeps the thread, but gets no copy of the old alert unless they are a manager.
 3. From then on, an account that is switched off holds a thread or follow-up in
    name only: whatever is raised about it goes to the managers.
 4. **Proposed:** with no active manager, the admin who pressed Deactivate gets

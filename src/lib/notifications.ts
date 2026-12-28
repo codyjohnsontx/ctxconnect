@@ -20,7 +20,6 @@ import {
   activeNotificationWhere,
   answeredAlertsWhere,
   assigneeAddressedNotificationsWhere,
-  assigneeAddressedTypes,
   followUpTypes,
   handOnPlan,
   informingNotificationTypes,
@@ -404,14 +403,11 @@ export async function notifyAssigneeTx(
  * Takes every standing alert off an account that has been switched off.
  *
  * 1. What only informed that person is closed.
- * 2. An alert that follows its thread, on a thread somebody else active holds by
- *    now, goes to them, the way coverage sends it. Reassigning a thread by hand
- *    leaves those behind.
- * 3. All other open work goes to the active managers. They get copies of the
- *    stored rows rather than fresh alerts, so each keeps its wording, rank,
- *    department, due time and age: a customer has been waiting since they
- *    texted, not since somebody left. What each manager gets is `handOnPlan`'s
- *    to decide.
+ * 2. All open work goes to the active managers, also on a thread a colleague
+ *    holds by now. They get copies of the stored rows rather than fresh alerts,
+ *    so each keeps its wording, rank, department, due time and age: a customer
+ *    has been waiting since they texted, not since somebody left. What each
+ *    manager gets is `handOnPlan`'s to decide.
  *
  * The account's own rows are resolved, never deleted.
  *
@@ -427,23 +423,6 @@ export async function handOnAlertsTx(client: Prisma.TransactionClient, userId: s
     where: { ...theirs, type: { in: informingNotificationTypes } },
     data: resolved(),
   });
-
-  const heldByOthers = await client.conversation.findMany({
-    where: {
-      assignedUserId: { not: userId },
-      assignedUser: { active: true },
-      notifications: { some: { ...theirs, type: { in: assigneeAddressedTypes } } },
-    },
-    select: { id: true, assignedUserId: true },
-  });
-
-  for (const holderId of new Set(heldByOthers.flatMap((thread) => thread.assignedUserId ?? []))) {
-    await readdressAssigneeNotificationsTx(
-      client,
-      heldByOthers.filter((thread) => thread.assignedUserId === holderId).map((thread) => thread.id),
-      holderId,
-    );
-  }
 
   const standing = await client.notification.findMany({ where: theirs });
   const managers = (await activeManagers(client)).map((manager) => manager.id);
@@ -487,7 +466,7 @@ export async function handOnAlertsTx(client: Prisma.TransactionClient, userId: s
     skipDuplicates: true,
   });
 
-  return { toManagers: openWork.length, threadsToTheirHolder: heldByOthers.length, closed };
+  return { toManagers: openWork.length, closed };
 }
 
 /**
@@ -637,8 +616,9 @@ export async function recordStaffNote(note: { conversationId: string; senderUser
  * Takes only the thread's new holder, never the old one. Every row of these
  * types belongs to whoever was holding the conversation - they are
  * written by `notifyAssigneeTx` to `Conversation.assignedUserId`. The exception is
- * the copies managers hold while nobody active has the thread, and those are out
- * of date too once it has a holder. The alerts always
+ * the copies managers hold because nobody active had the thread, or because the
+ * person they were addressed to was switched off, and those are out of date too
+ * once coverage gives the thread a holder. The alerts always
  * addressed to managers (`SLA_MISSED`, `MESSAGE_FAILED`,
  * `UNASSIGNED_CONVERSATION`) are other types that `assigneeAddressedTypes`
  * already excludes. So there is no manager's copy a `from` filter should

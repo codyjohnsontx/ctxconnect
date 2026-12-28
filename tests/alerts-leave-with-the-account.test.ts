@@ -296,7 +296,7 @@ describe("switching an account off", { skip: !databaseUrl && "TEST_DATABASE_URL 
       const audit = await prisma.auditLog.findFirstOrThrow({
         where: { action: "user.updateStatus", entityId: leaver.id },
       });
-      assert.deepEqual(audit.metadata, { active: false, alerts: { toManagers: 2, threadsToTheirHolder: 0, closed: 1 } });
+      assert.deepEqual(audit.metadata, { active: false, alerts: { toManagers: 2, closed: 1 } });
     });
 
     it("leaves an alert already resolved as it was", async () => {
@@ -320,20 +320,37 @@ describe("switching an account off", { skip: !databaseUrl && "TEST_DATABASE_URL 
       assert.deepEqual(await standing(manager.id), []);
     });
 
-    it("sends an alert on a thread reassigned by hand to whoever holds it now", async () => {
+    it("sends an alert on a thread reassigned by hand to the managers, and leaves the colleague's rows alone", async () => {
       const mine = await thread();
       await text(mine.phone, "Is it ready?");
       await assign(mine.id, colleague.id);
-      assert.deepEqual(await types(leaver.id), [NotificationType.NEW_INBOUND_MESSAGE]);
+      const [original, ...rest] = await standing(leaver.id);
+      assert.equal(original.type, NotificationType.NEW_INBOUND_MESSAGE);
+      assert.deepEqual(rest, []);
+      const others = () =>
+        prisma.notification.findMany({
+          where: { recipientUserId: { notIn: [leaver.id, admin.id, manager.id] } },
+          orderBy: { id: "asc" },
+        });
+      const before = await others();
+      assert.deepEqual(
+        before.map((row) => [row.recipientUserId, row.type]),
+        [[colleague.id, NotificationType.CONVERSATION_REASSIGNED]],
+      );
 
       await deactivate();
 
-      assert.deepEqual(await standing(leaver.id), []);
-      assert.deepEqual(await types(colleague.id), [
-        NotificationType.NEW_INBOUND_MESSAGE,
-        NotificationType.CONVERSATION_REASSIGNED,
-      ].sort());
-      assert.deepEqual(await standing(manager.id), []);
+      for (const { id } of [admin, manager]) {
+        const alerts = await prisma.notification.findMany({ where: { recipientUserId: id } });
+        assert.deepEqual(
+          alerts.map((row) => [row.type, row.conversationId, row.messageId, row.status]),
+          [[NotificationType.NEW_INBOUND_MESSAGE, mine.id, original.messageId, original.status]],
+        );
+      }
+
+      const theirs = await prisma.notification.findUniqueOrThrow({ where: { id: original.id } });
+      assert.deepEqual([theirs.recipientUserId, theirs.status], [leaver.id, NotificationStatus.RESOLVED]);
+      assert.deepEqual(await others(), before);
     });
 
     it("keeps a possible stop request with the managers, through every later load", async () => {

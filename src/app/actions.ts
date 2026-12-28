@@ -790,10 +790,12 @@ export async function createStaffUser(formData: FormData) {
  *
  * BOTH rows, and the caller must do this before it reads the away advisor's
  * threads. The cover's row alone closes only half of it. The half it does
- * close: an admin switches the cover off, or somebody hands the cover's own
- * book on, while the hand-off is mid-flight. The half it does not: the away
- * advisor's book is moving ONTO the cover, so a hand-off of the cover's own
- * book that reads her threads before this one commits misses every thread this
+ * close: somebody hands the cover's own book on while the hand-off is
+ * mid-flight. (An admin switching the cover off is kept out earlier, by the
+ * lock on the alerts' table the caller takes first - `announceAlertWritesTx` -
+ * and the caller's re-read under this lock is a second check.) The half it does
+ * not: the away advisor's book is moving ONTO the cover, so a hand-off of the
+ * cover's own book that reads her threads before this one commits misses every thread this
  * one is about to put there. It re-points the away advisor's pointer and never
  * those threads' assignment, so they end up on an account that is itself away -
  * nobody reading, which is the state this whole feature exists to end. Locking
@@ -913,13 +915,13 @@ export async function startConversationCoverage(formData: FormData) {
     await lockCoverageAccounts(tx, awayUserId, cover.id);
 
     // Those clauses can only ask about `coveredByUserId`, and going away is not
-    // the only way a cover stops being one: an admin's Deactivate is a single
-    // autocommit update that takes and releases her row lock, so it can commit
-    // between the read at the top of this transaction and the lock taken just
-    // above. Under that lock her row can no longer change, so re-read it and ask
-    // the whole question again - otherwise a book moves to an account nobody can
-    // sign in as, and the refusal only ever arrives when somebody tries to end
-    // the coverage.
+    // the only way a cover stops being one: an admin can switch her off. What
+    // keeps that out is the lock on the alerts' table, taken before the first
+    // read above: a deactivation needs that table to itself, so it finishes
+    // before this transaction reads anything or waits until it ends. This
+    // re-read is a second check, under the lock on her row: without either, a
+    // book moves to an account nobody can sign in as, and the refusal only ever
+    // arrives when somebody tries to end the coverage.
     const heldCover = await tx.user.findUnique({
       where: { id: cover.id },
       select: { id: true, active: true, coveredByUserId: true },
@@ -1502,8 +1504,8 @@ export async function endConversationCoverage(formData: FormData) {
  * Switches a staff account off or back on.
  *
  * Off takes the account's alerts with it, in one transaction: the ones that
- * still need somebody go to the active managers, or to whoever already holds the
- * thread, and the rest are closed (`handOnAlertsTx`). If that cannot be written the account stays on, and the
+ * still need somebody go to the active managers and the rest are closed
+ * (`handOnAlertsTx`). If that cannot be written the account stays on, and the
  * admin reads why on the row she pressed. The conversations and follow-ups stay
  * where they are - Settings names them and points at Coverage.
  *
