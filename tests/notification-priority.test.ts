@@ -178,10 +178,9 @@ describe("which rows one raise re-ranks", () => {
 
   it("does not constrain the recipient, so one raise converges every copy", () => {
     // A rank is recipient-independent by construction, so there is no copy this
-    // may legitimately skip. The one it used to skip belonged to a manager since
-    // deactivated: nothing resolves their rows, the sweep never raises for them
-    // again, and a manager's rail reads every recipient's rows, so that stale
-    // copy took the fact's slot at the top of the list.
+    // may legitimately skip. The one it used to skip belonged to somebody no
+    // writer raises for any more, and a manager's rail reads every recipient's
+    // rows, so that stale copy took the fact's slot at the top of the list.
     const clause = sameFactNotificationsWhere({
       ...threadAlert,
       type: NotificationType.UNASSIGNED_CONVERSATION,

@@ -48,7 +48,13 @@ import {
 import { canAccessConversation } from "@/lib/conversation-access";
 import type { AppUser } from "@/lib/data";
 import { REVIEW_ESCALATES_AFTER_MS, quotedCustomerText, reviewSubjectPriority } from "@/lib/notification-facts";
-import { logAlertNotSaved, managerWhere, notifyAssigneeTx, notifyManagersTx } from "@/lib/notifications";
+import {
+  announceAlertWritesTx,
+  logAlertNotSaved,
+  managerWhere,
+  notifyAssigneeTx,
+  notifyManagersTx,
+} from "@/lib/notifications";
 import { prisma } from "@/lib/prisma";
 
 /** The `AuditLog` action that marks one text, named by `entityId`, as not a stop request. */
@@ -160,7 +166,7 @@ export async function customersWithOpenReview(): Promise<Set<string>> {
 /**
  * Makes the alert say what the record says: one standing alert quoting the
  * newest open question, addressed to whoever holds its thread, or to the
- * managers when nobody does; none once every question is answered.
+ * managers when nobody active does; none once every question is answered.
  *
  * Never throws. The text or the answer it follows has already committed, so an
  * alert that cannot be written is logged by its code and put right by the next
@@ -184,12 +190,14 @@ export async function syncConsentReviewAlert(customerId: string) {
       await tx.$executeRaw`
         SELECT 1 FROM "Conversation" WHERE "customerId" = ${customerId} ORDER BY "id" FOR NO KEY UPDATE
       `;
+      await announceAlertWritesTx(tx);
       const thread = newest
         ? await tx.conversation.findUniqueOrThrow({
             where: { id: newest.conversationId },
-            include: { customer: { select: { name: true } } },
+            include: { customer: { select: { name: true } }, assignedUser: { select: { id: true, active: true } } },
           })
         : null;
+      const holderId = thread?.assignedUser?.active ? thread.assignedUser.id : null;
       const standing = {
         type: NotificationType.CONSENT_REVIEW,
         status: { not: NotificationStatus.RESOLVED },
@@ -202,8 +210,8 @@ export async function syncConsentReviewAlert(customerId: string) {
         { messageId: { not: newest?.id } },
         { department: null },
         { department: { not: thread?.department } },
-        thread?.assignedUserId
-          ? { recipientUserId: { not: thread.assignedUserId } }
+        holderId
+          ? { recipientUserId: { not: holderId } }
           : { recipientUser: { isNot: managerWhere } },
       ];
       await tx.notification.updateMany({
@@ -225,8 +233,8 @@ export async function syncConsentReviewAlert(customerId: string) {
         dueAt: new Date(oldest.createdAt.getTime() + REVIEW_ESCALATES_AFTER_MS),
       };
 
-      if (thread.assignedUserId) {
-        await notifyAssigneeTx(tx, { ...alert, recipientUserId: thread.assignedUserId });
+      if (holderId) {
+        await notifyAssigneeTx(tx, { ...alert, recipientUserId: holderId });
       } else {
         await notifyManagersTx(tx, alert);
       }

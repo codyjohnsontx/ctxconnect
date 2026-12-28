@@ -216,7 +216,7 @@ export function answeredAlertsWhere(answer: { conversationId: string; createdAt:
  * not told about it.
  *
  * The types here are the ones written to `conversation.assignedUserId`
- * (`CONSENT_REVIEW` goes to the managers only while nobody holds the thread).
+ * (or to the managers, while nobody active holds the thread - `notifyAssigneeTx`).
  * Everything else on a thread is addressed to managers, who are not the ones
  * changing, and a follow-up's alerts go to the *task's* assignee - coverage
  * moves conversations, not follow-ups, and `src/lib/task-access.ts` already
@@ -235,6 +235,23 @@ export const assigneeAddressedTypes: NotificationType[] = [
 function names(types: readonly NotificationType[]): readonly string[] {
   return types;
 }
+
+/**
+ * The alerts that only told one person something. "This conversation is yours
+ * now" is news to whoever it was written for and asks nobody else for anything:
+ * nothing in Attend ever counts it as done, short of the thread closing.
+ *
+ * Every other type is open work - a customer waiting, a text that failed, a
+ * thread with no owner, a missed response clock, a follow-up, a possible stop
+ * request - and something real has to happen before it is withdrawn. So this
+ * names the exceptions: a type added later counts as open work until somebody
+ * decides otherwise, and is handed on rather than closed when the person holding
+ * it is switched off (`handOnAlertsTx` in `src/lib/notifications.ts`).
+ */
+export const informingNotificationTypes: NotificationType[] = [
+  NotificationType.CONVERSATION_ASSIGNED,
+  NotificationType.CONVERSATION_REASSIGNED,
+];
 
 export function notificationFactKey(notification: NotificationFact): string {
   const subject = names(followUpTypes).includes(notification.type)
@@ -286,14 +303,11 @@ export function assigneeAddressedNotificationsWhere(conversationIds: string[]) {
  * by construction: `notificationPriority` is given the type and the subject's
  * priority and never the recipient, so two copies of one fact cannot legitimately
  * hold different ranks. Scoping the correction per recipient therefore fixed
- * nothing and left copies that nothing would ever reach. A deactivated manager is
- * the concrete case: `updateStaffUserStatus` resolves none of their rows, and
- * `assigneeAddressedTypes` leaves UNASSIGNED_CONVERSATION out so coverage
- * re-addressing never reaches them either, while the sweep raises only for active
- * managers. That copy kept its old rank for good, and a manager's rail scope is
- * `{}`, so the rail read it, ordered it first at the stale rank, and
- * `dedupeNotificationFacts` kept the fact at that first copy's rank - a quiet
- * LOW thread sitting at the top of the rail ahead of genuinely urgent work.
+ * nothing and left copies no writer would return to - a former assignee's, on a
+ * thread reassigned by hand. Such a copy kept its old rank for good, and a
+ * manager's rail scope is `{}`, so the rail read it, ordered it first at the stale
+ * rank, and `dedupeNotificationFacts` kept the fact at that first copy's rank - a
+ * quiet LOW thread sitting at the top of the rail ahead of genuinely urgent work.
  * Widening it is also strictly fewer writes: once the first recipient's raise has
  * converged every copy, each later recipient's update in the same sweep matches
  * nothing.
@@ -670,6 +684,42 @@ export function dedupeNotificationFacts<T extends NotificationCopy>(
   return [...facts.values()]
     .sort((a, b) => a.tier - b.tier || b.shown.createdAt.getTime() - a.shown.createdAt.getTime())
     .map((fact) => fact.shown);
+}
+
+/**
+ * What each manager gets of the alerts standing on an account that has been
+ * switched off, given what each manager already has standing about the same
+ * threads and follow-ups.
+ *
+ * One alert per fact per manager, chosen the way the rail chooses between copies
+ * (`dedupeNotificationFacts`): a manager who already has the fact keeps their own
+ * row, unless the other one says more - the customer's later text, or a follow-up
+ * now late rather than due - in which case theirs is superseded by it.
+ */
+export function handOnPlan<T extends NotificationCopy & { id: string }>(
+  standing: T[],
+  heldByManagers: T[],
+  managerIds: string[],
+) {
+  const openWork = dedupeNotificationFacts(standing);
+  const copies: Array<{ alert: T; recipientUserId: string }> = [];
+  const supersededIds: string[] = [];
+
+  for (const managerId of managerIds) {
+    const held = heldByManagers.filter((row) => row.recipientUserId === managerId);
+
+    for (const alert of dedupeNotificationFacts([...held, ...openWork], managerId)) {
+      if (alert.recipientUserId === managerId) {
+        continue;
+      }
+
+      const fact = notificationFactKey(alert);
+      copies.push({ alert, recipientUserId: managerId });
+      supersededIds.push(...held.filter((row) => notificationFactKey(row) === fact).map((row) => row.id));
+    }
+  }
+
+  return { openWork, copies, supersededIds };
 }
 
 /**

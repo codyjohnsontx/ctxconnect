@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { Client } from "pg";
 import { PrismaClient } from "../src/generated/prisma/client";
 import { Department, NotificationStatus, NotificationType, Priority, Role } from "../src/generated/prisma/enums";
+import { buildSchema } from "./own-schema";
 
 // Two or three Command Center loads landing together each looked for an alert,
 // found it missing, and each wrote it: three concurrent loads left three active
@@ -33,7 +32,6 @@ type Db = typeof import("../src/lib/prisma").prisma;
 
 const suffix = randomUUID();
 const schema = `race_${suffix}`;
-const migrationsDir = join(process.cwd(), "prisma", "migrations");
 let notifications: Notifications;
 let prisma: Db;
 // Builds and drops the schema. In between it looks where every other suite does.
@@ -48,25 +46,6 @@ function inParallel(count: number, run: () => Promise<unknown>) {
   return Promise.all(Array.from({ length: count }, run));
 }
 
-async function buildSchema(client: Client) {
-  await client.query(`CREATE SCHEMA "${schema}"`);
-  await client.query(`SET search_path TO "${schema}"`);
-
-  for (const name of readdirSync(migrationsDir).filter((entry) => /^\d/.test(entry)).sort()) {
-    const sql = readFileSync(join(migrationsDir, name, "migration.sql"), "utf8");
-    // One statement at a time, because Postgres refuses to build an index
-    // CONCURRENTLY, or to use a new enum value, inside a multi-statement query.
-    // A migration that opens its own transaction runs whole: it asks for one,
-    // and the function bodies in it hold semicolons this split would cut at.
-    const statements = /^BEGIN;$/m.test(sql) ? [sql] : sql.split(/;\s*$/m);
-    for (const statement of statements) {
-      await client.query(statement);
-    }
-  }
-
-  await client.query("RESET search_path");
-}
-
 async function activeRows(where: Record<string, unknown>) {
   return prisma.notification.findMany({
     where: { ...where, status: { not: NotificationStatus.RESOLVED } },
@@ -77,7 +56,7 @@ describe("one active copy of an alert per recipient", { skip: !databaseUrl && "T
   before(async () => {
     shared = new Client({ connectionString: databaseUrl });
     await shared.connect();
-    await buildSchema(shared);
+    await buildSchema(shared, schema);
 
     // src/lib/prisma.ts uses the client already on globalThis, so this has to be
     // there before anything in src is imported. `schema` places Prisma's own
