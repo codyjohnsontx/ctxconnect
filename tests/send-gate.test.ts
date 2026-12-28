@@ -924,6 +924,21 @@ describe("the send path", { skip: !databaseUrl && "TEST_DATABASE_URL is not set"
     const EIGHT_CENTRAL = "2026-10-21T13:00:00.000Z";
     const EIGHT_MOUNTAIN = "2026-10-21T14:00:00.000Z";
 
+    // The store's own zone, whatever the machine running this has configured.
+    const configuredZone = process.env.DEALERSHIP_TIME_ZONE;
+
+    before(() => {
+      process.env.DEALERSHIP_TIME_ZONE = "America/Chicago";
+    });
+
+    after(() => {
+      if (configuredZone === undefined) {
+        delete process.env.DEALERSHIP_TIME_ZONE;
+      } else {
+        process.env.DEALERSHIP_TIME_ZONE = configuredZone;
+      }
+    });
+
     /** A thread the customer last texted two days ago, so the next text is one the store starts. */
     async function quietThread(timeZone: string | null = null) {
       const texted = await customerWhoTexted({ textedAt: new Date("2026-10-19T03:00:00Z") });

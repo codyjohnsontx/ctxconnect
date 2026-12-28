@@ -274,7 +274,8 @@ export function notificationFactKey(notification: NotificationFact): string {
  * re-addressing exists to prevent, one hop later. Nothing is preserved by
  * skipping it either: `recipientUserId` is the addressee, there is no column
  * saying who resolved a row, and a thread's alerts are resolved for every
- * recipient at once.
+ * recipient at once, except a `CONSENT_REVIEW` copy whose recipient is no longer
+ * the one to tell (`syncConsentReviewAlert`).
  */
 export function assigneeAddressedNotificationsWhere(conversationIds: string[]) {
   return {
