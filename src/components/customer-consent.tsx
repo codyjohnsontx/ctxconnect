@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Label, Select, Textarea } from "@/components/ui/field";
 import type { SmsConsentStatus } from "@/generated/prisma/enums";
 import {
+  CONSENT_CHANGED,
   CONSENT_DATE_UNREADABLE,
   CONSENT_EVIDENCE_MAX_LENGTH,
   CUSTOMER_CONSENT_ID,
@@ -44,12 +45,16 @@ type CustomerConsentProps = {
  *
  * What a record will do is worked out here from the record on her screen and
  * shown before she saves. The action works it out again, and refuses a grant if
- * the record has changed since she read it.
+ * the record has changed since she opened the form, even where a refresh has
+ * already put the change on her screen. She then picks what happened again,
+ * which is her reading it as it is now; what she typed stays.
  */
 export function CustomerConsent({ customerId, status, since, eventId, review, latestRequest }: CustomerConsentProps) {
   const block = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(noDraft);
+  // The record this draft was begun against, which a refresh does not move.
+  const [seen, setSeen] = useState<{ eventId: string | null; reviewId: string | null } | null>(null);
   // The opt-out she ticked the box about, so a newer one asks again.
   const [acknowledgedEventId, setAcknowledgedEventId] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
@@ -67,6 +72,7 @@ export function CustomerConsent({ customerId, status, since, eventId, review, la
       })
     : null;
   const acknowledged = eventId !== null && acknowledgedEventId === eventId;
+  const onScreen = { eventId, reviewId: latestRequest?.messageId ?? null };
 
   function change(patch: Partial<typeof draft>) {
     setError(null);
@@ -76,6 +82,7 @@ export function CustomerConsent({ customerId, status, since, eventId, review, la
   function close() {
     setOpen(false);
     setDraft(noDraft);
+    setSeen(null);
     setAcknowledgedEventId(null);
     setError(null);
   }
@@ -92,7 +99,6 @@ export function CustomerConsent({ customerId, status, since, eventId, review, la
           return;
         }
 
-        close();
         setSaved(done);
         // The button she pressed is gone, so the keyboard goes to what replaced it.
         block.current?.focus();
@@ -135,10 +141,23 @@ export function CustomerConsent({ customerId, status, since, eventId, review, la
     payload.set("option", draft.option);
     payload.set("evidence", draft.evidence);
     payload.set("happenedAt", happenedAt?.toISOString() ?? "");
-    payload.set("seenEventId", eventId ?? "");
-    payload.set("seenReviewId", latestRequest?.messageId ?? "");
+    payload.set("seenEventId", seen?.eventId ?? "");
+    payload.set("seenReviewId", seen?.reviewId ?? "");
     payload.set("acknowledged", String(acknowledged));
-    submit(() => recordCustomerConsent(payload), "Consent record saved.");
+    submit(async () => {
+      const result = await recordCustomerConsent(payload);
+
+      if (result.ok) {
+        close();
+      } else if (result.message === CONSENT_CHANGED) {
+        setSeen(null);
+        setAcknowledgedEventId(null);
+        setDraft((current) => ({ ...current, option: "" }));
+        block.current?.querySelector("select")?.focus();
+      }
+
+      return result;
+    }, "Consent record saved.");
   }
 
   const errorText = error ? (
@@ -228,6 +247,7 @@ export function CustomerConsent({ customerId, status, since, eventId, review, la
               value={draft.option}
               onChange={(event) => {
                 setAcknowledgedEventId(null);
+                setSeen((current) => current ?? onScreen);
                 change({ option: isConsentRecordOption(event.target.value) ? event.target.value : "" });
               }}
             >
@@ -330,6 +350,7 @@ export function CustomerConsent({ customerId, status, since, eventId, review, la
             onClick={() => {
               setSaved(null);
               setError(null);
+              setSeen(onScreen);
               setOpen(true);
             }}
           >
