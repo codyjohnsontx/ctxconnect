@@ -423,15 +423,19 @@ export async function notifyAssigneeTx(
  * than close open work nobody is there to receive.
  */
 export async function handOnAlertsTx(client: Prisma.TransactionClient, userId: string) {
-  const theirs = { recipientUserId: userId, ...activeNotificationWhere };
+  return handOnStandingAlertsTx(client, { recipientUserId: userId });
+}
+
+async function handOnStandingAlertsTx(client: Prisma.TransactionClient, which: Prisma.NotificationWhereInput) {
+  const active = { ...which, ...activeNotificationWhere };
   const resolved = () => ({ status: NotificationStatus.RESOLVED, resolvedAt: new Date() });
 
   const { count: closed } = await client.notification.updateMany({
-    where: { ...theirs, type: { in: informingNotificationTypes } },
+    where: { AND: [active, { type: { in: informingNotificationTypes } }] },
     data: resolved(),
   });
 
-  const standing = await client.notification.findMany({ where: theirs });
+  const standing = await client.notification.findMany({ where: active });
   const managers = (await activeManagers(client)).map((manager) => manager.id);
   const held = await client.notification.findMany({
     where: {
@@ -449,9 +453,13 @@ export async function handOnAlertsTx(client: Prisma.TransactionClient, userId: s
     throw new Error("There is no active manager to take these alerts.");
   }
 
+  const handedOnIds = standing
+    .filter((row) => !row.recipientUserId || !managers.includes(row.recipientUserId))
+    .map((row) => row.id);
+
   // Before the copies go in: one may stand for the same stored alert.
   await client.notification.updateMany({
-    where: { id: { in: [...standing.map((row) => row.id), ...supersededIds] } },
+    where: { id: { in: [...handedOnIds, ...supersededIds] } },
     data: resolved(),
   });
   await client.notification.createMany({
@@ -489,13 +497,20 @@ export async function handOnAlertsTx(client: Prisma.TransactionClient, userId: s
  * load, which is what they did before.
  */
 export async function handOnAlertsOfInactiveStaff() {
+  let left: Array<{ id: string }>;
+
   try {
-    const left = await prisma.user.findMany({
+    left = await prisma.user.findMany({
       where: { active: false, notifications: { some: activeNotificationWhere } },
       select: { id: true },
     });
+  } catch (error) {
+    console.error(`Alerts on inactive accounts could not be looked up. code=${databaseErrorCode(error)}`);
+    return;
+  }
 
-    for (const { id } of left) {
+  for (const { id } of left) {
+    try {
       await prisma.$transaction(async (tx) => {
         await stopAlertWritesTx(tx);
 
@@ -504,9 +519,11 @@ export async function handOnAlertsOfInactiveStaff() {
           await handOnAlertsTx(tx, id);
         }
       }, stopAlertWritesTimeout);
+    } catch (error) {
+      console.error(
+        `Alerts on an inactive account could not be handed on. userId=${id} code=${databaseErrorCode(error)}`,
+      );
     }
-  } catch (error) {
-    console.error(`Alerts on an inactive account could not be handed on. code=${databaseErrorCode(error)}`);
   }
 }
 
@@ -625,7 +642,7 @@ export async function recordStaffNote(note: { conversationId: string; senderUser
  * written by `notifyAssigneeTx` to `Conversation.assignedUserId`. The exception is
  * the copies managers hold because nobody active had the thread, or because the
  * person they were addressed to was switched off, and those are out of date too
- * once coverage gives the thread a holder. The alerts always
+ * once coverage gives the thread an active holder. The alerts always
  * addressed to managers (`SLA_MISSED`, `MESSAGE_FAILED`,
  * `UNASSIGNED_CONVERSATION`) are other types that `assigneeAddressedTypes`
  * already excludes. So there is no manager's copy a `from` filter should
@@ -669,6 +686,16 @@ export async function readdressAssigneeNotificationsTx(
   }
 
   const onTheseThreads = assigneeAddressedNotificationsWhere(conversationIds);
+  const holder = await client.user.findUniqueOrThrow({ where: { id: to }, select: { active: true } });
+
+  if (!holder.active) {
+    await handOnStandingAlertsTx(client, onTheseThreads);
+    await client.notification.updateMany({
+      where: { ...onTheseThreads, status: NotificationStatus.RESOLVED, recipientUserId: { not: to } },
+      data: { recipientUserId: to },
+    });
+    return;
+  }
 
   // Withdraw the copies before moving anything. Which copies stand does not
   // depend on who holds them - the fact key leaves the recipient out - so the

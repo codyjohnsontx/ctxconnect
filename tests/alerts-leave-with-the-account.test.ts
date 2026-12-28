@@ -230,11 +230,11 @@ describe("switching an account off", { skip: !databaseUrl && "TEST_DATABASE_URL 
     return lines;
   }
 
-  async function assign(conversationId: string, to: string) {
+  async function assign(conversationId: string, to: string, status: ConversationStatus = ConversationStatus.OPEN) {
     const form = new FormData();
     form.set("conversationId", conversationId);
     form.set("assignedUserId", to);
-    form.set("status", ConversationStatus.OPEN);
+    form.set("status", status);
     form.set("department", Department.SERVICE);
     form.set("priority", Priority.NORMAL);
     await runAs(admin.browser, () => actions.updateConversation(form));
@@ -411,6 +411,50 @@ describe("switching an account off", { skip: !databaseUrl && "TEST_DATABASE_URL 
       assert.deepEqual(await types(colleague.id), [NotificationType.NEW_INBOUND_MESSAGE]);
       assert.deepEqual(await standing(manager.id), []);
       assert.deepEqual(await standing(admin.id), []);
+    });
+
+    it("stays with the managers when coverage ends on a closed thread whose holder is switched off", async () => {
+      const mine = await thread();
+      await startCoverage(leaver.id, colleague.id);
+      await text(mine.phone, "please stop texting me");
+      await assign(mine.id, colleague.id, ConversationStatus.CLOSED);
+      assert.deepEqual(await types(colleague.id), [NotificationType.CONSENT_REVIEW]);
+      await deactivate(colleague.id);
+      const before = [await standing(admin.id), await standing(manager.id)];
+      assert.deepEqual(before.map((rows) => rows.length), [1, 1]);
+      const joined = await staff(Role.MANAGER);
+
+      await endCoverage(leaver.id);
+
+      const { assignedUserId } = await prisma.conversation.findUniqueOrThrow({ where: { id: mine.id } });
+      assert.equal(assignedUserId, colleague.id);
+      assert.deepEqual(await standing(colleague.id), []);
+      assert.deepEqual([await standing(admin.id), await standing(manager.id)], before);
+      const kept = ({ type, title, body, messageId, conversationId, department, priority, dueAt, createdAt }: Notification) =>
+        ({ type, title, body, messageId, conversationId, department, priority, dueAt, createdAt });
+      assert.deepEqual((await standing(joined.id)).map(kept), before[1].map(kept));
+    });
+
+    it("moves one inactive account's alerts when another's cannot be moved", async () => {
+      const left = [leaver.id, colleague.id];
+      for (const id of left) {
+        await text((await thread(id)).phone, "my private words");
+      }
+      await prisma.user.updateMany({ where: { id: { in: left } }, data: { active: false } });
+      beforeNextAlertWrite = async () => {
+        throw new Error("my private words");
+      };
+
+      const lines = await logged(() => notifications.handOnAlertsOfInactiveStaff());
+
+      const stuck = await prisma.notification.findMany({
+        where: { recipientUserId: { in: left }, status: { not: NotificationStatus.RESOLVED } },
+      });
+      assert.equal(stuck.length, 1);
+      assert.deepEqual(await types(manager.id), [NotificationType.NEW_INBOUND_MESSAGE]);
+      assert.equal(lines.length, 1);
+      assert.ok(lines[0].includes(`userId=${stuck[0].recipientUserId} `));
+      assert.ok(!lines[0].includes("my private words"));
     });
 
     it("clears an account that was switched off before alerts were handed on", async () => {
