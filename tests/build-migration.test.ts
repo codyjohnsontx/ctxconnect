@@ -36,7 +36,8 @@ function runWithStandIns(
 
   const env: NodeJS.ProcessEnv = {
     NODE_ENV: "test",
-    PATH: [bin, path.dirname(process.execPath), "/usr/bin", "/bin"].join(path.delimiter),
+    // Without a stand-in, a prisma installed on this machine must not be found.
+    PATH: prismaExists ? [bin, path.dirname(process.execPath), "/usr/bin", "/bin"].join(path.delimiter) : bin,
     CALLS_LOG: log,
   };
   if (vercelEnv !== undefined) env.VERCEL_ENV = vercelEnv;
@@ -86,7 +87,7 @@ test("a failed or killed migration stops the production build before next build"
 });
 
 test("a migration command that cannot start fails the step", (t) => {
-  const step = runWithStandIns(t, "node scripts/migrate-for-build.mjs", { vercelEnv: "production", prismaExists: false });
+  const step = runWithStandIns(t, `"${process.execPath}" scripts/migrate-for-build.mjs`, { vercelEnv: "production", prismaExists: false });
 
-  assert.notEqual(step.status, 0);
+  assert.equal(step.status, 127); // the shell's "command not found"
 });
