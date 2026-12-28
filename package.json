@@ -5,7 +5,7 @@
   "packageManager": "pnpm@9.12.3",
   "scripts": {
     "dev": "next dev",
-    "build": "prisma generate && prisma migrate deploy && next build",
+    "build": "prisma generate && node scripts/migrate-for-build.mjs && next build",
     "start": "next start",
     "lint": "prisma format --check && eslint",
     "test": "node --import tsx --test tests/*.test.ts",

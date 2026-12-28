@@ -72,7 +72,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
-    # `pnpm build` is `prisma generate && prisma migrate deploy && next build`.
+    # `pnpm build` runs `prisma generate`, `prisma migrate deploy` and
+    # `next build`. Only Vercel preview builds skip the migrate.
     # CI runs that script unchanged against a throwaway Postgres rather than
     # splitting the migrate out, for two reasons: the command CI proves stays
     # the command Vercel runs, and applying the migration history to an empty
