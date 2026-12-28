@@ -1184,8 +1184,9 @@ run `npm install` here.
 
 `src/generated/prisma` is gitignored, so on a clean checkout **`prisma generate` has to run
 before lint, typecheck or test** - all three import from it, and none of them need a
-database. Only `build` does: `pnpm build` is `prisma generate && prisma migrate deploy &&
-next build`, so it wants a real Postgres and `DATABASE_URL` in the environment.
+database. Only `build` does: `pnpm build` runs `prisma generate`, `prisma migrate deploy`
+(skipped on Vercel previews) and `next build`, so it wants a real Postgres and
+`DATABASE_URL` in the environment.
 
 CI is [`.github/workflows/ci.yml`](./.github/workflows/ci.yml), on pull requests and pushes
 to `main`: a `verify` job (lint, typecheck, test) and a `build` job that runs the real build
