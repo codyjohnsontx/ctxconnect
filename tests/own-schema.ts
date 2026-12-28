@@ -1,15 +1,55 @@
+import { randomUUID } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Client } from "pg";
+import { PrismaPg } from "@prisma/adapter-pg";
+import { Client } from "pg";
 
 const migrationsDir = join(process.cwd(), "prisma", "migrations");
 
 /**
- * Builds a Postgres schema of its own from the migrations, for a suite whose rows
- * no other suite may read: an alert for managers goes to every active manager in
- * the schema, and the operational sweep reads every open thread in it.
+ * A Postgres schema only one suite can see, built from the migrations.
+ *
+ * An alert for managers goes to every active manager in the database, and the
+ * operational sweep and the Command Center read every open thread, follow-up and
+ * brief, so in a shared schema a suite running beside this one could read these
+ * rows, then fail on a foreign key or miscount once they were deleted. No order
+ * of deleting closes that gap; not being visible does.
+ *
+ * `shared` still looks where every other suite does.
  */
-export async function buildSchema(client: Client, schema: string) {
+export async function openOwnSchema(connectionString: string, prefix: string) {
+  const schema = `${prefix}_${randomUUID()}`;
+  const shared = new Client({ connectionString });
+  await shared.connect();
+
+  async function drop() {
+    try {
+      // A migration that failed part way leaves its transaction open.
+      await shared.query("ROLLBACK");
+      await shared.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+    } finally {
+      await shared.end();
+    }
+  }
+
+  try {
+    await build(shared, schema);
+  } catch (error) {
+    await drop();
+    throw error;
+  }
+
+  return {
+    schema,
+    shared,
+    drop,
+    // `schema` places Prisma's own queries; the search path places raw SQL,
+    // which names tables unqualified.
+    adapter: new PrismaPg({ connectionString, options: `-c search_path=${schema}` }, { schema }),
+  };
+}
+
+async function build(client: Client, schema: string) {
   await client.query(`CREATE SCHEMA "${schema}"`);
   await client.query(`SET search_path TO "${schema}"`);
 

@@ -147,7 +147,7 @@ export default async function SettingsPage() {
                     </div>
 
                     {admin ? (
-                      <div className="grid gap-2 sm:min-w-[320px]">
+                      <div className="grid gap-2 sm:min-w-[320px] lg:w-80 lg:shrink-0">
                         <StaffStatusForm userId={user.id} active={user.active} />
                         <form action={resetStaffPassword} className="flex gap-2">
                           <input type="hidden" name="userId" value={user.id} />

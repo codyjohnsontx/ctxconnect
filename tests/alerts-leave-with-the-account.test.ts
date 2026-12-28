@@ -2,8 +2,6 @@ import assert from "node:assert/strict";
 import { randomInt, randomUUID } from "node:crypto";
 import { after, before, beforeEach, describe, it } from "node:test";
 import { format } from "node:util";
-import { PrismaPg } from "@prisma/adapter-pg";
-import { Client } from "pg";
 import { type Notification, PrismaClient } from "../src/generated/prisma/client";
 import {
   ConversationStatus,
@@ -15,7 +13,7 @@ import {
 } from "../src/generated/prisma/enums";
 import { endOfDealershipDay } from "../src/lib/dealership-day";
 import { handOnPlan, informingNotificationTypes } from "../src/lib/notification-facts";
-import { buildSchema } from "./own-schema";
+import { openOwnSchema } from "./own-schema";
 import { type Browser, runAs, signIn } from "./signed-in-request";
 
 // Switching a staff account off used to leave its alerts addressed to it for
@@ -91,12 +89,9 @@ describe("what each manager gets", () => {
 // database, and in a schema of its own: every active manager in the schema gets
 // these alerts.
 const databaseUrl = process.env.TEST_DATABASE_URL;
-const suffix = randomUUID().slice(0, 8);
-const schema = `leaver_${suffix}`;
-const applicationName = `leaver-${suffix}`;
 
 describe("switching an account off", { skip: !databaseUrl && "TEST_DATABASE_URL is not set" }, () => {
-  let shared: Client | undefined;
+  let own: Awaited<ReturnType<typeof openOwnSchema>> | undefined;
   let prisma: PrismaClient;
   let actions: typeof import("../src/app/actions");
   let notifications: typeof import("../src/lib/notifications");
@@ -111,16 +106,9 @@ describe("switching an account off", { skip: !databaseUrl && "TEST_DATABASE_URL 
   let refuseAlerts = false;
 
   before(async () => {
-    shared = new Client({ connectionString: databaseUrl });
-    await shared.connect();
-    await buildSchema(shared, schema);
+    own = await openOwnSchema(databaseUrl!, "leaver");
 
-    prisma = new PrismaClient({
-      adapter: new PrismaPg(
-        { connectionString: databaseUrl, application_name: applicationName, options: `-c search_path=${schema}` },
-        { schema },
-      ),
-    }).$extends({
+    prisma = new PrismaClient({ adapter: own.adapter }).$extends({
       query: {
         notification: {
           async $allOperations({ operation, args, query }) {
@@ -152,12 +140,7 @@ describe("switching an account off", { skip: !databaseUrl && "TEST_DATABASE_URL 
     try {
       await prisma?.$disconnect();
     } finally {
-      try {
-        await shared?.query("ROLLBACK");
-        await shared?.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
-      } finally {
-        await shared?.end();
-      }
+      await own?.drop();
     }
   });
 
@@ -498,7 +481,7 @@ describe("switching an account off", { skip: !databaseUrl && "TEST_DATABASE_URL 
   });
 
   describe("at the same moment as", () => {
-    /** Resolves once this many of the suite's connections wait on a lock, or `run` settles first. */
+    /** Resolves once this many connections wait for the alerts' table, or `run` settles first. */
     async function blockedOrDone(count: number, run: Promise<unknown>) {
       let done = false;
       void run.then(
@@ -507,9 +490,8 @@ describe("switching an account off", { skip: !databaseUrl && "TEST_DATABASE_URL 
       );
 
       for (let attempt = 0; attempt < 400 && !done; attempt += 1) {
-        const { rows } = await shared!.query(
-          `SELECT 1 FROM pg_stat_activity WHERE application_name = $1 AND wait_event_type = 'Lock'`,
-          [applicationName],
+        const { rows } = await own!.shared.query(
+          `SELECT 1 FROM pg_locks WHERE NOT granted AND relation = '"${own!.schema}"."Notification"'::regclass`,
         );
 
         if (rows.length >= count) {
@@ -643,14 +625,14 @@ describe("switching an account off", { skip: !databaseUrl && "TEST_DATABASE_URL 
 
     it("two admins switching each other off: one of them stays", async () => {
       const other = await staff(Role.ADMIN);
-      await shared!.query(`BEGIN; LOCK TABLE "${schema}"."Notification" IN ROW EXCLUSIVE MODE`);
+      await own!.shared.query(`BEGIN; LOCK TABLE "${own!.schema}"."Notification" IN ROW EXCLUSIVE MODE`);
       const one = deactivate(other.id, admin.browser);
       await blockedOrDone(1, one);
       const two = deactivate(admin.id, other.browser);
       await blockedOrDone(2, two);
       let results: Array<{ ok: boolean }> = [];
       await logged(async () => {
-        await shared!.query("COMMIT");
+        await own!.shared.query("COMMIT");
         results = await Promise.all([one, two]);
       });
 

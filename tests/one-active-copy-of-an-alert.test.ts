@@ -1,11 +1,9 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, before, describe, it } from "node:test";
-import { PrismaPg } from "@prisma/adapter-pg";
-import { Client } from "pg";
 import { PrismaClient } from "../src/generated/prisma/client";
 import { Department, NotificationStatus, NotificationType, Priority, Role } from "../src/generated/prisma/enums";
-import { buildSchema } from "./own-schema";
+import { openOwnSchema } from "./own-schema";
 
 // Two or three Command Center loads landing together each looked for an alert,
 // found it missing, and each wrote it: three concurrent loads left three active
@@ -19,23 +17,16 @@ import { buildSchema } from "./own-schema";
 // names a migrated, disposable database, and is skipped otherwise. CI's build
 // job points it at its throwaway Postgres.
 //
-// It runs in a Postgres schema of its own, built from the migrations and dropped
-// at the end. An alert for managers goes to every active manager in the
-// database, and the operational sweep raises one for every open thread and every
-// follow-up due, so in a shared schema a suite running beside this one could read
-// these rows, then fail its insert on a foreign key once they were deleted. No
-// order of deleting closes that gap; not being visible does.
+// It runs in a Postgres schema of its own, which tests/own-schema.ts explains.
 const databaseUrl = process.env.TEST_DATABASE_URL;
 
 type Notifications = typeof import("../src/lib/notifications");
 type Db = typeof import("../src/lib/prisma").prisma;
 
 const suffix = randomUUID();
-const schema = `race_${suffix}`;
 let notifications: Notifications;
 let prisma: Db;
-// Builds and drops the schema. In between it looks where every other suite does.
-let shared: Client | undefined;
+let own: Awaited<ReturnType<typeof openOwnSchema>> | undefined;
 const ids = { advisor: "", cover: "", manager: "", customer: "", conversation: "", task: "", racedTask: "" };
 
 // Enough callers that, with look-then-write, several of them look before any of
@@ -54,16 +45,11 @@ async function activeRows(where: Record<string, unknown>) {
 
 describe("one active copy of an alert per recipient", { skip: !databaseUrl && "TEST_DATABASE_URL is not set" }, () => {
   before(async () => {
-    shared = new Client({ connectionString: databaseUrl });
-    await shared.connect();
-    await buildSchema(shared, schema);
+    own = await openOwnSchema(databaseUrl!, "race");
 
     // src/lib/prisma.ts uses the client already on globalThis, so this has to be
-    // there before anything in src is imported. `schema` places Prisma's own
-    // queries; the search path places raw SQL, which names tables unqualified.
-    (globalThis as unknown as { prisma?: PrismaClient }).prisma = new PrismaClient({
-      adapter: new PrismaPg({ connectionString: databaseUrl, options: `-c search_path=${schema}` }, { schema }),
-    });
+    // there before anything in src is imported.
+    (globalThis as unknown as { prisma?: PrismaClient }).prisma = new PrismaClient({ adapter: own.adapter });
     notifications = await import("../src/lib/notifications");
     prisma = (await import("../src/lib/prisma")).prisma;
     // Open the pool's connections up front. On a cold pool the callers queue
@@ -124,22 +110,16 @@ describe("one active copy of an alert per recipient", { skip: !databaseUrl && "T
     try {
       await prisma?.$disconnect();
     } finally {
-      try {
-        // A migration that failed part way leaves its transaction open.
-        await shared?.query("ROLLBACK");
-        await shared?.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
-      } finally {
-        await shared?.end();
-      }
+      await own?.drop();
     }
   });
 
   it("keeps its rows where no other suite can read them", async () => {
     const [{ current }] = await prisma.$queryRaw<[{ current: string }]>`SELECT current_schema()::text AS current`;
-    assert.equal(current, schema, "raw SQL reads this suite's schema");
+    assert.equal(current, own!.schema, "raw SQL reads this suite's schema");
     assert.equal(await prisma.user.count({ where: { id: ids.manager } }), 1);
 
-    const { rows } = await shared!.query(`SELECT 1 FROM "User" WHERE "id" = $1`, [ids.manager]);
+    const { rows } = await own!.shared.query(`SELECT 1 FROM "User" WHERE "id" = $1`, [ids.manager]);
     assert.equal(rows.length, 0, "the shared schema does not hold this suite's manager");
   });
 

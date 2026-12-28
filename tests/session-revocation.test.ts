@@ -192,7 +192,7 @@ describe("session revocation", () => {
     // moment. Audit logs exist to be read back by someone reconstructing an
     // incident, and a row for an event that did not happen misleads exactly
     // that person.
-    assert.match(read(serverActions), /if \(changed > 0\) \{\s*await prisma\.auditLog\.create/);
+    assert.match(read(serverActions), /if \(changed > 0\) \{\s*await tx\.auditLog\.create/);
   });
 
   it("reads every timestamp the cutoff compares from one clock", () => {
