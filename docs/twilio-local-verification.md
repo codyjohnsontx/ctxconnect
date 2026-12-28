@@ -99,7 +99,7 @@ pnpm twilio:replay --url <public-url>/api/twilio/inbound \
 Confirm:
 
 - The message is stored and no `ConsentEvent` is created
-- One active `CONSENT_REVIEW` notification quotes the text, for the assignee, or for each manager when nobody holds the thread
+- One active `CONSENT_REVIEW` notification quotes the text, for the assignee, or for each manager when nobody active holds the thread
 - The composer is blocked with `Possible stop request`, and stays blocked after an ordinary text from the same phone
 - `Record opt-out` on the customer card creates one `ConsentEvent` (`REVOKED`, `STAFF_RECORDED_REQUEST`) naming the message, and the notification resolves
 

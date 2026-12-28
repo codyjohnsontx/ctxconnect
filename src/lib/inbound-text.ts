@@ -128,8 +128,8 @@ export async function recordInboundText(tx: Prisma.TransactionClient, input: Inb
 }
 
 /**
- * Tells whoever holds the thread, or the managers when nobody does, that a
- * stored text is waiting. Never throws: an alert that cannot be written is
+ * Tells whoever holds the thread, or the managers when nobody active does, that
+ * a stored text is waiting. Never throws: an alert that cannot be written is
  * logged, and the text stands without it.
  *
  * Its own transaction, after the text has committed, because a statement
