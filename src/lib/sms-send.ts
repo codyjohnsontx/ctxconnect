@@ -142,9 +142,16 @@ export type SendTestHooks = {
   lookupTimeoutMs?: number;
   /** Runs inside the transaction, under the customer's lock, before the ledger is read. */
   afterLock?: (tx: Prisma.TransactionClient) => Promise<void>;
+  /** The moment the gate decides at, so a test's answer does not depend on the hour it runs. */
+  now?: Date;
 };
 
-type GateRead = { decision: SendDecision; consent: ConsentState; openReview: { askedAt: Date } | null };
+type GateRead = {
+  decision: SendDecision;
+  consent: ConsentState;
+  openReview: { askedAt: Date } | null;
+  recipientTimeZone: string;
+};
 
 /** Everything the gate reads for one send, from the ledger and the thread. */
 async function readGate(
@@ -172,40 +179,33 @@ async function readGate(
     },
     select: { createdAt: true },
   });
-  const threadReply = await db.message.findFirst({
-    where: {
-      conversationId: target.conversationId,
-      direction: MessageDirection.OUTBOUND,
-      deliveryStatus: { not: DeliveryStatus.FAILED },
-    },
-    orderBy: { createdAt: "desc" },
-    select: { createdAt: true },
+
+  const customer = await db.customer.findUniqueOrThrow({
+    where: { id: target.customerId },
+    select: { timeZone: true },
   });
+  const recipientTimeZone = customer.timeZone?.trim() || dealershipTimeZone();
 
   const decision = decideSend({
     customerId: target.customerId,
     consent,
     openReview,
     lastCustomerTextAt: lastCustomerText?.createdAt ?? null,
-    outbound: classifyOutbound({
-      latestCustomerTextAt: threadText?.createdAt ?? null,
-      latestReplyAt: threadReply?.createdAt ?? null,
-      now,
-    }),
+    outbound: classifyOutbound({ latestCustomerTextAt: threadText?.createdAt ?? null, now }),
     sendInFlight: inFlight ? { since: inFlight.createdAt } : null,
     now,
-    recipientTimeZone: dealershipTimeZone(),
+    recipientTimeZone,
     policy: CONTACT_WINDOW,
   });
 
-  return { decision, consent, openReview };
+  return { decision, consent, openReview, recipientTimeZone };
 }
 
 function blockFor(
   refusal: { reason: SendRefusal; opensAt: Date | null },
-  { consent, openReview }: Omit<GateRead, "decision">,
+  { consent, openReview, recipientTimeZone }: Omit<GateRead, "decision">,
 ): SendBlock {
-  return describeRefusal(refusal, { event: consent.event, openReview });
+  return describeRefusal(refusal, { event: consent.event, openReview, recipientTimeZone });
 }
 
 /** What the composer shows when the preview could not read the gate's inputs. */
@@ -215,6 +215,7 @@ export const PREVIEW_UNREADABLE: SendBlock = {
   at: null,
   instruction: "Sending stays off until it can. Reload the page to try again.",
   opensAt: null,
+  recipientTimeZone: null,
 };
 
 /**
@@ -229,12 +230,12 @@ export const PREVIEW_UNREADABLE: SendBlock = {
 export async function previewSendBlock(
   target: { customerId: string; conversationId: string },
   db: Prisma.TransactionClient = prisma,
-  hooks: Pick<SendTestHooks, "lookup" | "lookupTimeoutMs"> = {},
+  hooks: Pick<SendTestHooks, "lookup" | "lookupTimeoutMs" | "now"> = {},
 ): Promise<SendBlock | null> {
   await settleSendInFlight(target.conversationId, hooks);
 
   try {
-    const { decision, ...read } = await readGate(db, target, new Date());
+    const { decision, ...read } = await readGate(db, target, hooks.now ?? new Date());
 
     return decision.allowed ? null : blockFor(decision, read);
   } catch (error) {
@@ -270,7 +271,14 @@ async function auditBlocked(
 }
 
 function refused(block: SendBlock): SendOutcome {
-  return { status: 403, payload: { error: refusalSentence(block), reason: block.reason } };
+  return {
+    status: 403,
+    payload: {
+      error: refusalSentence(block),
+      reason: block.reason,
+      ...(block.opensAt ? { opensAt: block.opensAt.toISOString() } : {}),
+    },
+  };
 }
 
 function twilioClient() {
@@ -595,7 +603,7 @@ export async function sendCustomerText(target: SendTarget, hooks: SendTestHooks 
       const { decision, ...read } = await readGate(
         tx,
         { customerId: conversation.customerId, conversationId: conversation.id },
-        new Date(),
+        hooks.now ?? new Date(),
       );
 
       if (!decision.allowed) {
@@ -730,7 +738,7 @@ export async function sendCustomerText(target: SendTarget, hooks: SendTestHooks 
     return refused(
       describeRefusal(
         { reason: "REVOKED", opensAt: null },
-        { event: { method: ConsentMethod.PROVIDER_BLOCK, occurredAt: new Date() }, openReview: null },
+        { event: { method: ConsentMethod.PROVIDER_BLOCK, occurredAt: new Date() }, openReview: null, recipientTimeZone: null },
       ),
     );
   }

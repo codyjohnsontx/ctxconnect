@@ -232,6 +232,8 @@ model Customer {
   // textable. smsConsentEventId names the event the status rests on.
   smsConsent             SmsConsentStatus       @default(NONE)
   smsConsentEventId      String?                @unique
+  // IANA zone for quiet hours (src/lib/contact-window.ts); null means the dealership's.
+  timeZone               String?
   notes                  String?
   createdAt              DateTime               @default(now())
   updatedAt              DateTime               @updatedAt

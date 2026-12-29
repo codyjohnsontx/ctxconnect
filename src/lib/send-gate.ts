@@ -25,6 +25,7 @@
  */
 import { ConsentMethod, SmsConsentStatus } from "@/generated/prisma/enums";
 import type { ConsentEventFacts, ConsentState } from "@/lib/consent";
+import { dailyWindow } from "@/lib/contact-window";
 
 export type SendRefusal =
   | "NO_CONSENT"
@@ -35,8 +36,9 @@ export type SendRefusal =
   | "SEND_UNCONFIRMED";
 
 /**
- * `REPLY` answers a customer text from the last day that nobody has answered
- * yet; `INITIATED` is everything else, including a reply after a long silence.
+ * `REPLY` is any text on a thread the customer texted in the last day, the
+ * store's second and third included; `INITIATED` is everything else, including
+ * a reply after a long silence.
  */
 export type OutboundClass = "REPLY" | "INITIATED";
 
@@ -48,12 +50,13 @@ export type ContactWindowPolicy = (now: Date, timeZone: string) => ContactWindow
 export const ALWAYS_OPEN: ContactWindowPolicy = () => ({ open: true });
 
 /**
- * The window every send is held to. Always open until quiet hours ship; owner
- * decision 11 keeps it a one-line setting, and this is the line.
+ * The window every text the store starts is held to: 8am to 9pm where the
+ * customer is, every day (owner decision 1). Decision 11 keeps it a one-line
+ * setting, and this is the line; `ALWAYS_OPEN` in its place turns it off.
  */
-export const CONTACT_WINDOW: ContactWindowPolicy = ALWAYS_OPEN;
+export const CONTACT_WINDOW: ContactWindowPolicy = dailyWindow({ opensAtHour: 8, closesAtHour: 21 });
 
-/** How long a customer text stays one a reply answers (owner decision 1b). */
+/** How long after a customer's newest text the store may text back at any hour (owner decision 1b). */
 export const REPLY_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 /**
@@ -101,27 +104,19 @@ export type SendGateInput = {
    */
   sendInFlight: { since: Date } | null;
   now: Date;
+  /** The zone on the customer's card, or the dealership's when the card has none. */
   recipientTimeZone: string;
   policy: ContactWindowPolicy;
 };
 
 /**
- * A text answers the customer while their newest text on this thread is newer
- * than the store's newest reply that did not fail, and no more than a day old.
- * A failed reply never reached them, so they are still waiting on an answer.
+ * A text answers the customer while their newest text on this thread is no more
+ * than a day old, whether or not the store has already replied to it.
  */
-export function classifyOutbound(thread: {
-  latestCustomerTextAt: Date | null;
-  latestReplyAt: Date | null;
-  now: Date;
-}): OutboundClass {
-  const { latestCustomerTextAt, latestReplyAt, now } = thread;
+export function classifyOutbound(thread: { latestCustomerTextAt: Date | null; now: Date }): OutboundClass {
+  const { latestCustomerTextAt, now } = thread;
 
-  if (!latestCustomerTextAt || (latestReplyAt && latestReplyAt >= latestCustomerTextAt)) {
-    return "INITIATED";
-  }
-
-  return now.getTime() - latestCustomerTextAt.getTime() <= REPLY_WINDOW_MS ? "REPLY" : "INITIATED";
+  return latestCustomerTextAt && now.getTime() - latestCustomerTextAt.getTime() <= REPLY_WINDOW_MS ? "REPLY" : "INITIATED";
 }
 
 /** The same wall-clock moment `months` calendar months earlier, in UTC, clamped to the month's last day. */
@@ -188,7 +183,9 @@ export function decideSend(input: SendGateInput): SendDecision {
  * What the composer says when it will not send. `at` is the moment the
  * headline is about, finished by the composer as "on <time>" through
  * `LocalTimestamp`, because a moment printed on the server is printed in UTC
- * (see `src/lib/dealership-day.ts`); `opensAt` is when quiet hours end.
+ * (see `src/lib/dealership-day.ts`); `opensAt` is when quiet hours end, which
+ * the composer prints on her clock and on the customer's, in
+ * `recipientTimeZone`.
  */
 export type SendBlock = {
   /** `UNREADABLE` is no refusal of the gate's: the composer's preview could not ask it. */
@@ -197,6 +194,7 @@ export type SendBlock = {
   at: Date | null;
   instruction: string;
   opensAt: Date | null;
+  recipientTimeZone: string | null;
 };
 
 const RESUME_AFTER_STOP = "A START from their phone resumes texting; until then, call or email.";
@@ -208,9 +206,11 @@ export function describeRefusal(
     event: Pick<ConsentEventFacts, "method" | "occurredAt"> | null;
     /** The open review the gate read, if any. */
     openReview: { askedAt: Date } | null;
+    /** The zone the gate read the customer's clock in; null when the gate was not what refused. */
+    recipientTimeZone: string | null;
   },
 ): SendBlock {
-  const blank = { reason: refusal.reason, at: null, opensAt: null };
+  const blank = { reason: refusal.reason, at: null, opensAt: null, recipientTimeZone: null };
 
   switch (refusal.reason) {
     case "REVOKED": {
@@ -250,8 +250,9 @@ export function describeRefusal(
       return {
         ...blank,
         headline: "It is outside texting hours for this customer",
-        instruction: "The draft stays here until then.",
+        instruction: "Your draft is kept, and Attend does not send it for you.",
         opensAt: refusal.opensAt,
+        recipientTimeZone: context.recipientTimeZone,
       };
     case "SEND_UNCONFIRMED":
       return {

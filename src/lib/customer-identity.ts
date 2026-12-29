@@ -9,6 +9,8 @@
 // the server action all have to agree on what an un-named customer looks like
 // and what a name has to be before it is written.
 
+import { isTimeZone } from "@/lib/time-zones";
+
 export const CUSTOMER_NAME_MAX_LENGTH = 120;
 export const CUSTOMER_EMAIL_MAX_LENGTH = 254;
 export const CUSTOMER_NOTES_MAX_LENGTH = 2000;
@@ -19,6 +21,8 @@ export const CUSTOMER_NAME_TOO_LONG = `That name is too long. Keep it to ${CUSTO
 export const CUSTOMER_EMAIL_INVALID =
   "That email address does not look right. Check it, or leave it blank.";
 export const CUSTOMER_NOTES_TOO_LONG = `Those notes are too long. Keep them to ${CUSTOMER_NOTES_MAX_LENGTH} characters or fewer.`;
+export const CUSTOMER_TIME_ZONE_INVALID =
+  "Attend does not know that time zone. Choose one from the list, or the same as the store.";
 export const UNNAMED_CUSTOMER_PROMPT =
   "Attend named this customer from their phone number. Add the name they gave you.";
 
@@ -49,12 +53,15 @@ export type CustomerProfileDraft = {
   name: string;
   email: string;
   notes: string;
+  /** An IANA zone, or empty for the same as the store. */
+  timeZone: string;
 };
 
 export type CustomerProfileValues = {
   name: string;
   email: string | null;
   notes: string | null;
+  timeZone: string | null;
 };
 
 export type CustomerProfileCheck =
@@ -85,6 +92,7 @@ export function checkCustomerProfile(draft: CustomerProfileDraft): CustomerProfi
   const name = collapseWhitespace(draft.name);
   const email = draft.email.trim();
   const notes = draft.notes.trim();
+  const timeZone = draft.timeZone.trim();
 
   if (!name) {
     return { ok: false, message: CUSTOMER_NAME_REQUIRED };
@@ -102,12 +110,19 @@ export function checkCustomerProfile(draft: CustomerProfileDraft): CustomerProfi
     return { ok: false, message: CUSTOMER_NOTES_TOO_LONG };
   }
 
+  // Refused here rather than when a text is due: the send gate will not start
+  // a conversation on a zone it cannot read.
+  if (timeZone && !isTimeZone(timeZone)) {
+    return { ok: false, message: CUSTOMER_TIME_ZONE_INVALID };
+  }
+
   return {
     ok: true,
     values: {
       name,
       email: email || null,
       notes: notes || null,
+      timeZone: timeZone || null,
     },
   };
 }
@@ -123,11 +138,13 @@ export function customerProfileDraft(customer: {
   phone: string;
   email: string | null;
   notes: string | null;
+  timeZone: string | null;
 }): CustomerProfileDraft {
   return {
     name: isUnnamedCustomer(customer.name, customer.phone) ? "" : customer.name,
     email: customer.email ?? "",
     notes: customer.notes ?? "",
+    timeZone: customer.timeZone?.trim() ?? "",
   };
 }
 
@@ -150,5 +167,5 @@ export function preferredContactLabel(method: string) {
 }
 
 export function isSameCustomerProfile(a: CustomerProfileDraft, b: CustomerProfileDraft) {
-  return a.name === b.name && a.email === b.email && a.notes === b.notes;
+  return a.name === b.name && a.email === b.email && a.notes === b.notes && a.timeZone === b.timeZone;
 }

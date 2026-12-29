@@ -811,6 +811,7 @@ export async function seedDemoData(prisma: PrismaClient, hasBudget: BriefBudget 
         email: entry.email,
         preferredContactMethod: entry.preferredContactMethod ?? PreferredContactMethod.SMS,
         notes: entry.customerNotes ?? `${entry.name} is part of the ${dealershipName} demo workflow.`,
+        timeZone: null,
       },
       create: {
         name: entry.name,

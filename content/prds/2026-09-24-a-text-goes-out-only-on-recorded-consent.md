@@ -2,8 +2,8 @@
 
 ## Status
 
-In Progress - PRs 1 (the consent ledger), 2 (the single choke point) and 3 (review
-alerts and staff records) of 5 built. PR 3 ships only after the Twilio console
+In Progress - PRs 1 (the consent ledger), 2 (the single choke point), 3 (review
+alerts and staff records) and 4 (quiet hours) of 5 built. PR 3 ships only after the Twilio console
 steps of decision 8.
 
 ## Date
@@ -109,7 +109,7 @@ Five PRs, in order:
    stop requests in other words, HELP stored with no reply, and the profile
    card actions to record a stop request, a verbal or written consent, or a
    correction.
-4. **Quiet hours.** 8am to 9pm in the customer's zone (decision 1), with the
+4. **Quiet hours** (built). 8am to 9pm in the customer's zone (decision 1), with the
    24-hour reply exemption (decision 1b), and `Customer.timeZone` on the card.
 5. **Audit surfaces, runbook and demo.** Consent history on the card, a
    blocked-sends count, runbook scenarios and a demo beat.
@@ -144,6 +144,9 @@ Five PRs, in order:
 6. A customer agrees to texts in person, signs a form, or asks by phone not to be
    texted. The advisor records it on the customer card with what was said, and
    reads what the record will do before saving it.
+7. An advisor starts a text at 10pm. Attend refuses it and says when texting opens,
+   on their clock and on the customer's. They can go on writing: the draft is kept, Send
+   is held until texting opens, and nothing sends it for them.
 
 ## Requirements
 
@@ -211,7 +214,33 @@ PR 3:
 - Given HELP arrives, then it is stored, no event is written and Attend sends
   nothing.
 
-PRs 2, 4 and 5 carry the acceptance checks in the plan's section 11, amended by
+PR 4:
+
+- Given a text the store starts, then on a Tuesday it is refused at 07:59, goes at
+  08:00 and at 20:59, and is refused at 21:00 with the opening at 08:00 on
+  Wednesday. Sunday is the same as any other day.
+- Given 2026-03-08 and 2026-11-01, when the clocks change, then the customer's wall
+  clock decides, not the UTC offset.
+- Given a customer whose card says Mountain, at 08:30 Central, then a text to them is
+  refused and one to a Central customer goes.
+- Given a text the store starts at 22:00, then the answer is 403 `QUIET_HOURS` with
+  the opening time, no message is saved, and the composer says when texting opens on
+  the advisor's clock and on the customer's.
+- Given quiet hours, then the message box still takes a draft and only Send is held.
+  Given a STOP, no consent or an open possible stop request, then the box stays locked.
+- Given a thread open when texting opens, then Send becomes usable and the draft is
+  still there. The server decides again when it is pressed. Given the server still
+  answers with quiet hours, or cannot be reached, then the page asks again.
+- Given the demo account outside the hours, then its composer holds Send the same way.
+- Given a customer text from the last 24 hours, then any text on that thread goes at
+  any hour, also when the store has already replied: the customer texts at 21:30, the
+  store replies at 21:31, and a second text at 21:32 goes. A text more than 24 hours
+  after the customer's newest one is held to the window.
+- Given a STOP or an open possible stop request at 22:00, then that is the reason
+  shown, not quiet hours.
+- Given a time zone Attend does not know, then the customer card refuses to save it.
+
+PRs 2 and 5 carry the acceptance checks in the plan's section 11, amended by
 owner decisions 1, 1b and 6 above.
 
 ## Edge Cases
@@ -246,6 +275,14 @@ owner decisions 1, 1b and 6 above.
   matching where they ended up comes last; then by id. Never by a random
   event id.
 
+- A thread left open overnight asks the server again a few seconds after texting
+  opens, and every half minute while it is still refused, so the composer does not go
+  on refusing.
+- A browser that does not know the customer's zone prints the opening time on the
+  advisor's clock alone.
+- A thread left open past 9pm still shows an open composer; the send is refused and
+  the draft stays.
+
 ## Data Requirements
 
 - `ConsentEvent`: customer, phone copied at write time, channel, kind, method,
@@ -254,6 +291,7 @@ owner decisions 1, 1b and 6 above.
 - `Customer.smsConsent` and `Customer.smsConsentEventId`, replacing
   `smsOptedIn`, `smsOptedOut`, `optedInAt`, `optedOutAt`. `OptInEvent` is
   dropped once backfilled.
+- `Customer.timeZone` (PR 4): nullable, an IANA zone; null means the dealership's.
 - Before the migration runs against production, the owner runs the read-only
   count in the plan's section 4.6 and puts the numbers in the PR.
 
@@ -280,7 +318,8 @@ review alerts older than one business day.
   standard replies, which do not name the dealership, while Attend stays silent;
   and if YES is not an opt-in keyword there, a YES after a STOP shows texting
   allowed in Attend while Twilio refuses the text.
-- Clock and zone bugs are invisible locally (PR 4).
+- Clock and zone bugs are invisible locally (PR 4), so every test names its instant and
+  its zone, and the suite is run on machines set to UTC and to Pacific time.
 
 ## Open Questions
 
@@ -293,6 +332,7 @@ review alerts older than one business day.
   is one check in `recordCustomerConsent`.
 - How long a possible stop request waits before its alert ranks URGENT. Built as
   24 hours by the clock (`REVIEW_ESCALATES_AFTER_MS`), not business hours.
+
 
 ## Tickets
 
@@ -369,16 +409,14 @@ PR 2:
   (decision 6) or `QUIET_HOURS`. The permit's brand is a symbol the module
   never exports. `describeRefusal` is the composer's copy and replaces PR 1's
   `consentBlockMessage`.
-- A reply answers the customer's newest text on the thread while it is newer
-  than the store's newest reply that did not fail and no more than 24 hours
-  old. A failed reply never reached them, so they are still owed one.
+- A text is a `REPLY` while the customer's newest text on the thread is no more than
+  24 hours old, whether or not the store has already replied to it.
 - Decision 6 is checked only for `INITIATED` texts: the grant or the
   customer's newest text on any thread must be within 18 calendar months
   (UTC, clamped to the month's end). A reply always rests on a text from the
   last day, so it cannot lapse.
-- Quiet hours are wired with `CONTACT_WINDOW = ALWAYS_OPEN`; PR 4 replaces that
-  one line. A reply already skips the window (decision 1b), and the recipient's
-  zone is the dealership's until `Customer.timeZone` exists.
+- The gate takes the contact window as a policy, `CONTACT_WINDOW`, and a reply
+  skips it (decision 1b). PR 4 below sets the hours and the recipient's zone.
 - `src/lib/sms-send.ts` `sendCustomerText` locks the customer row, reads the
   ledger and the thread, and either writes the `Message` as `QUEUED` with
   `consentEventId` or writes `AuditLog` `sms.send.blocked` (reason, user,
@@ -426,6 +464,17 @@ PR 3:
   list. It never grants.
 - The demo account cannot save a consent record: its visitors share one account
   and the ledger is never reset.
+
+PR 4:
+
+- `CONTACT_WINDOW` in `src/lib/send-gate.ts` is still the one line that sets the hours:
+  `dailyWindow({ opensAtHour: 8, closesAtHour: 21 })`, from `src/lib/contact-window.ts`.
+- The wall-clock helpers `dealership-day.ts` had moved to `src/lib/time-zones.ts`,
+  because the customer's hours and the dealership's day read a clock the same way.
+- The gate reads `Customer.timeZone` under the customer's lock, with the ledger. A
+  reply never asks for the zone, so a zone nobody can read does not hold one.
+- The opening time leaves the server as an instant and is printed in the browser on
+  both clocks; the scan in `tests/dealership-day.test.ts` refuses it anywhere else.
 
 ## Feature Notes
 
