@@ -17,6 +17,7 @@ import { describeThreadsOffCoverage, threadsOffCoverage } from "@/lib/coverage";
 import { getSettingsData } from "@/lib/data";
 import { getRequiredEnvironmentNames } from "@/lib/env";
 import { isAdmin, isManagerOrAdmin } from "@/lib/permissions";
+import { BLOCKED_SENDS_DAYS, type BlockedSendSummary } from "@/lib/send-gate";
 import { requireUser } from "@/lib/session";
 import { cn, labelize } from "@/lib/utils";
 
@@ -62,7 +63,7 @@ export default async function SettingsPage() {
     );
   }
 
-  const { users, dealershipSettings, health } = managed;
+  const { users, dealershipSettings, health, blockedSends } = managed;
 
   return (
     <div className="p-4 lg:p-6">
@@ -248,6 +249,8 @@ export default async function SettingsPage() {
             </div>
           </section>
 
+          <BlockedSends summary={blockedSends} />
+
           <section className={cardClass}>
             <div className={cardHeaderClass}>
               <SectionHeader as="h2" title="Required environment" />
@@ -263,6 +266,50 @@ export default async function SettingsPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+/**
+ * How many texts Attend refused to send in the last week, and why. A refusal
+ * is counted when Send is pressed and the gate says no; a message box that was
+ * already locked when the thread opened refuses nothing, so it adds nothing.
+ * The rows behind the count hold a reason and never the text.
+ */
+function BlockedSends({ summary }: { summary: BlockedSendSummary }) {
+  return (
+    <section className={cardClass}>
+      <div className={cardHeaderClass}>
+        <SectionHeader
+          as="h2"
+          title="Blocked texts"
+          trailing={
+            <>
+              <span className="sr-only">Total: </span>
+              {summary.total}
+            </>
+          }
+        />
+      </div>
+      <div className="space-y-2 p-4">
+        {summary.total === 0 ? (
+          <p className="text-text-muted">{`No texts were blocked in the last ${BLOCKED_SENDS_DAYS} days.`}</p>
+        ) : (
+          <>
+            <p className="text-text-muted">
+              {`Attend refused ${summary.total} ${summary.total === 1 ? "text" : "texts"} in the last ${BLOCKED_SENDS_DAYS} days. None of them was sent, and this count keeps no message text.`}
+            </p>
+            <ul className="divide-y divide-border">
+              {summary.byReason.map((line) => (
+                <li key={line.key} className="flex items-baseline justify-between gap-3 py-1.5">
+                  <span className="min-w-0 break-words">{line.label}</span>
+                  <span className="shrink-0 font-medium tabular-nums">{line.count}</span>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </div>
+    </section>
   );
 }
 

@@ -188,6 +188,16 @@ export const consentMethodRules: Record<ConsentMethod, MethodRule> = {
 
 export type ConsentTone = "success" | "critical";
 
+/**
+ * What a grant and a revocation are called, once. The badge and a line of the
+ * card's history both read it, so an event in the history says what the badge
+ * said while that event was the newest.
+ */
+const KIND_WORDS: Record<ConsentEventKind, { tone: ConsentTone; label: string }> = {
+  [ConsentEventKind.GRANTED]: { tone: "success", label: "Texting allowed" },
+  [ConsentEventKind.REVOKED]: { tone: "critical", label: "Opted out" },
+};
+
 export type ConsentDescription = {
   status: SmsConsentStatus;
   tone: ConsentTone;
@@ -224,27 +234,36 @@ export function describeConsent(
     };
   }
 
-  if (state.status === SmsConsentStatus.GRANTED) {
+  if (state.status === SmsConsentStatus.GRANTED || state.status === SmsConsentStatus.REVOKED) {
     return {
       status: state.status,
-      tone: "success",
-      label: "Texting allowed",
-      reason: event ? consentMethodRules[event.method].reason : null,
-      since: event?.occurredAt ?? null,
-    };
-  }
-
-  if (state.status === SmsConsentStatus.REVOKED) {
-    return {
-      status: state.status,
-      tone: "critical",
-      label: "Opted out",
+      ...KIND_WORDS[state.status === SmsConsentStatus.GRANTED ? ConsentEventKind.GRANTED : ConsentEventKind.REVOKED],
       reason: event ? consentMethodRules[event.method].reason : null,
       since: event?.occurredAt ?? null,
     };
   }
 
   return { status: state.status, tone: "critical", label: "No consent on record", reason: null, since: null };
+}
+
+/**
+ * One event of the ledger in the badge's own words: what it did ("Texting
+ * allowed", "Opted out") and how ("they replied STOP").
+ */
+export function describeConsentEvent(event: Pick<ConsentEventFacts, "kind" | "method">) {
+  return { ...KIND_WORDS[event.kind], reason: consentMethodRules[event.method].reason };
+}
+
+/**
+ * The ledger in the order it is read, oldest first: when the customer acted,
+ * then when the row was written, then the id. It is the order `consentState`
+ * picks the newest by, so the last event here is the one the status rests on.
+ */
+export function consentHistoryOrder<Event extends ConsentEventFacts>(
+  events: readonly Event[],
+  channel: ConsentChannel = ConsentChannel.SMS,
+): Event[] {
+  return events.filter((event) => event.channel === channel).sort(compareEvents);
 }
 
 /**

@@ -35,10 +35,18 @@ the choice lives on Settings under Appearance, remembered per browser.
 | --- | --- | --- |
 | ![Attend login screen, with the pitch beside a small inbox preview re-ranking itself](public/screenshots/login.png) | ![Attend inbox ranked by AI risk, with a conversation open and its AI ops brief](public/screenshots/inbox.png) | ![Attend follow-up task queue](public/screenshots/tasks.png) |
 
+The customer card lists the consent history. This one is the seeded customer who
+opted out, signed in as the general manager, whose conversation it is:
+
+| Consent history |
+| --- |
+| ![A customer card with its consent history: texting allowed when she texted first, opted out when she replied STOP, and a locked message box that says why](public/screenshots/consent-history.png) |
+
 ### Regenerating the screenshots
 
 The images are not produced by a script, so a UI change leaves them quietly
-stale. To recapture them the same way (last done 2026-12-21):
+stale. To recapture them the same way (last done 2026-12-21; `consent-history.png`
+was added on 2026-12-26):
 
 1. Point both `DATABASE_URL` and `DIRECT_URL` at an empty local Postgres, run
    `pnpm prisma:migrate:deploy` and `pnpm prisma:seed` with `SEED_AI_BRIEFS=false`.
@@ -67,6 +75,14 @@ stale. To recapture them the same way (last done 2026-12-21):
 4. Capture `/login` signed out, then press `View demo` and capture
    `/inbox/<id>` for Renee Whitlock's conversation (the first row in the ranked
    queue) and `/tasks`.
+5. For `consent-history.png`, sign out and sign in as `gm@ctxchat.local` with the
+   seeded password: Lena Ortiz's conversation is a general enquiry held by the
+   manager, so the service advisor cannot open it. Open her conversation, scroll
+   the right-hand panel until `Customer` is at its top, and capture. Take it from
+   a freshly seeded database: a reseed leaves a customer's consent history alone,
+   so its dates stay those of the first seed and one changed by hand stays
+   changed, but it deletes the texts the history quotes, so her words are gone
+   from the card.
 
 Keep the filenames, so the links above keep working.
 
@@ -397,11 +413,12 @@ Local and preview webhook setup:
 
 ## Operations Notes
 
-- `/settings` opens for every role and holds Appearance (the Light / Dark choice, remembered per browser). The staff, dealership and integration sections on it are for `ADMIN` and `MANAGER`, whose navigation carries the page; everyone else reaches it from the account block beside Coverage.
+- `/settings` opens for every role and holds Appearance (the Light / Dark choice, remembered per browser). The staff, dealership, integration and `Blocked texts` sections on it are for `ADMIN` and `MANAGER`, whose navigation carries the page; everyone else reaches it from the account block beside Coverage.
 - `ADMIN` can create staff users, deactivate/reactivate them, reset passwords, and update dealership defaults.
 - Deactivating records a cutoff on the account (`User.accessEndedAt`). Existing sign-in cookies are not destroyed - they stay in the browser and stop resolving, so every session minted at or before that moment is refused from its next request on, on every device. A session that carries no sign-in timestamp is refused too, whether or not its account has a cutoff, because it cannot show when it began - so the deploy that ships this signs everyone out once, on purpose. The cutoff is never cleared, so a reactivated staff member signs in again. A deactivated account's row on `/settings` shows when access ended and when the account was last granted a request; refused requests are not recorded.
 - Resetting a password stamps the same cutoff without deactivating the account, so every session that existed before the reset is refused on every device while the account stays usable - the person signs in once with the new password. Every reset of an active account moves the cutoff, including a repeat one. Resetting the password of an already-deactivated account writes the new hash but leaves the cutoff where deactivation put it, so the "Access ended" time on that row stays the moment access actually ended. An admin may reset their own password and is signed out by it; that request lands on the login page with a notice saying so, while their other devices, and everyone else, get the plain login page.
 - Integration health on `/settings` reports database, auth, app URL, and Twilio readiness plus recent outbound delivery failures.
+- `Blocked texts` on `/settings` counts the sends Attend refused in the last 7 days, by reason. It counts a refusal after Send is pressed, not a message box that was already locked, and keeps no message text.
 - `/coverage` hands an advisor's open conversations to somebody who will read them. Every signed-in staff member reaches it and arranges their own coverage; a `MANAGER` also reads the floor, and an `ADMIN` arranges anyone's - the case where somebody has already gone and cannot act at all. The picker offers only active staff who are not away themselves, and only open conversations move; closed history stays attributed to whoever handled it. The customer is never told, and every move is written to the existing audit log.
 - Coverage ends two ways. `I'm back` returns everything the cover never answered; anything the cover has replied to since the coverage began stays with the cover until it closes, because handing a live exchange back is a second change of voice for the customer. `Leave them with <cover>` is the admin's, for a trip that became a departure, as is a hand-off that is permanent from the start. Deactivation never arranges coverage by itself: a staff member's row on `/settings` names the open conversations still on the account, says nobody is reading them once it is switched off, and links to `/coverage`. The rules in full are in [content/prds/2026-09-07-somebody-is-reading-while-she-is-away.md](content/prds/2026-09-07-somebody-is-reading-while-she-is-away.md).
 
