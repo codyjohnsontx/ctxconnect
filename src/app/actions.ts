@@ -24,9 +24,11 @@ import {
   Role,
 } from "@/generated/prisma/client";
 import {
-  notifyAssignee,
+  announceAlertWritesTx,
+  handOnAlertsTx,
+  managerWhere,
   notifyAssigneeTx,
-  notifyManagers,
+  notifyManagersTx,
   readdressAssigneeNotificationsTx,
   recordStaffNote,
   reopenConversationNotifications,
@@ -35,6 +37,8 @@ import {
   resolveConversationNotifications,
   resolveConversationNotificationsTx,
   resolveTaskNotifications,
+  stopAlertWritesTimeout,
+  stopAlertWritesTx,
 } from "@/lib/notifications";
 import { handOffReason } from "@/lib/conversation-controls-state";
 import {
@@ -53,6 +57,7 @@ import {
   parseCoverageKind,
   type CoverageDisposition,
 } from "@/lib/coverage";
+import { databaseErrorCode } from "@/lib/database-error";
 import {
   type CustomerProfileSaveResult,
   checkCustomerProfile,
@@ -79,6 +84,8 @@ import {
 } from "@/lib/permissions";
 import { PASSWORD_CHANGED_REASON, requireUser } from "@/lib/session";
 import { systemNote } from "@/lib/sla";
+
+type StaffStatusResult = { ok: true } | { ok: false; message: string };
 
 async function recordAiInsightFormEvent({
   aiInsightId,
@@ -600,14 +607,13 @@ export async function createTask(formData: FormData) {
     dueAt,
   };
 
-  await notifyManagers(notification);
+  await prisma.$transaction(async (tx) => {
+    await notifyManagersTx(tx, notification);
 
-  if (task.assignedUserId) {
-    await notifyAssignee({
-      ...notification,
-      recipientUserId: task.assignedUserId,
-    });
-  }
+    if (task.assignedUserId) {
+      await notifyAssigneeTx(tx, { ...notification, recipientUserId: task.assignedUserId });
+    }
+  });
 
   if (conversationId) {
     await recordAiInsightFormEvent({
@@ -784,10 +790,12 @@ export async function createStaffUser(formData: FormData) {
  *
  * BOTH rows, and the caller must do this before it reads the away advisor's
  * threads. The cover's row alone closes only half of it. The half it does
- * close: an admin switches the cover off, or somebody hands the cover's own
- * book on, while the hand-off is mid-flight. The half it does not: the away
- * advisor's book is moving ONTO the cover, so a hand-off of the cover's own
- * book that reads her threads before this one commits misses every thread this
+ * close: somebody hands the cover's own book on while the hand-off is
+ * mid-flight. (An admin switching the cover off is kept out earlier, by the
+ * lock on the alerts' table the caller takes first - `announceAlertWritesTx` -
+ * and the caller's re-read under this lock is a second check.) The half it does
+ * not: the away advisor's book is moving ONTO the cover, so a hand-off of the
+ * cover's own book that reads her threads before this one commits misses every thread this
  * one is about to put there. It re-points the away advisor's pointer and never
  * those threads' assignment, so they end up on an account that is itself away -
  * nobody reading, which is the state this whole feature exists to end. Locking
@@ -872,6 +880,10 @@ export async function startConversationCoverage(formData: FormData) {
   }
 
   await prisma.$transaction(async (tx) => {
+    // Before either account is locked - see `announceAlertWritesTx`. It also
+    // means neither can be switched off while their alerts are being moved.
+    await announceAlertWritesTx(tx);
+
     const [away, cover] = await Promise.all([
       tx.user.findUnique({
         where: { id: awayUserId },
@@ -903,13 +915,13 @@ export async function startConversationCoverage(formData: FormData) {
     await lockCoverageAccounts(tx, awayUserId, cover.id);
 
     // Those clauses can only ask about `coveredByUserId`, and going away is not
-    // the only way a cover stops being one: an admin's Deactivate is a single
-    // autocommit update that takes and releases her row lock, so it can commit
-    // between the read at the top of this transaction and the lock taken just
-    // above. Under that lock her row can no longer change, so re-read it and ask
-    // the whole question again - otherwise a book moves to an account nobody can
-    // sign in as, and the refusal only ever arrives when somebody tries to end
-    // the coverage.
+    // the only way a cover stops being one: an admin can switch her off. What
+    // keeps that out is the lock on the alerts' table, taken before the first
+    // read above: a deactivation needs that table to itself, so it finishes
+    // before this transaction reads anything or waits until it ends. This
+    // re-read is a second check, under the lock on her row: without either, a
+    // book moves to an account nobody can sign in as, and the refusal only ever
+    // arrives when somebody tries to end the coverage.
     const heldCover = await tx.user.findUnique({
       where: { id: cover.id },
       select: { id: true, active: true, coveredByUserId: true },
@@ -1206,6 +1218,10 @@ export async function endConversationCoverage(formData: FormData) {
   }
 
   await prisma.$transaction(async (tx) => {
+    // Alerts move here and the returning account is written last, while a
+    // deactivation takes the two in the other order - see `announceAlertWritesTx`.
+    await announceAlertWritesTx(tx);
+
     const returning = await tx.user.findUnique({
       where: { id: returningUserId },
       select: {
@@ -1484,7 +1500,23 @@ export async function endConversationCoverage(formData: FormData) {
   revalidatePath("/command-center");
 }
 
-export async function updateStaffUserStatus(formData: FormData) {
+/**
+ * Switches a staff account off or back on.
+ *
+ * Off takes the account's alerts with it, in one transaction: the ones that
+ * still need somebody go to the active managers and the rest are closed
+ * (`handOnAlertsTx`). If that cannot be written the account stays on, and the
+ * admin reads why on the row she pressed. The conversations and follow-ups stay
+ * where they are - Settings names them and points at Coverage.
+ *
+ * On brings back access and nothing else. The alerts that moved stay with the
+ * managers; the ones derived from work this account still holds are raised for
+ * it again by the next Command Center load, as they are for anybody.
+ */
+export async function updateStaffUserStatus(
+  _previous: StaffStatusResult | null,
+  formData: FormData,
+): Promise<StaffStatusResult> {
   const user = await requireUser();
   requireAdmin(user);
 
@@ -1502,54 +1534,86 @@ export async function updateStaffUserStatus(formData: FormData) {
   // Both branches report how many rows actually moved, because an audit log that
   // records something that did not happen misleads whoever reads it back while
   // reconstructing an incident - which is the only reason the table exists.
-  let changed: number;
+  try {
+    await prisma.$transaction(async (tx) => {
+      let changed: number;
+      let alerts: Awaited<ReturnType<typeof handOnAlertsTx>> | undefined;
 
-  if (active) {
-    // Reactivating leaves the cutoff alone: the sessions the person had when
-    // they were switched off must stay dead, so coming back means signing in.
-    const { count } = await prisma.user.updateMany({
-      where: { id: targetUserId, active: false },
-      data: { active: true },
-    });
+      if (active) {
+        // Reactivating leaves the cutoff alone: the sessions the person had when
+        // they were switched off must stay dead, so coming back means signing in.
+        const { count } = await tx.user.updateMany({
+          where: { id: targetUserId, active: false },
+          data: { active: true },
+        });
 
-    changed = count;
-  } else {
-    // Deactivating stamps the cutoff every session is measured against, which is
-    // also the "Access ended" time Settings shows.
-    //
-    // `active = true` in the WHERE makes only the real transition stamp it: two
-    // admins with the screen open, or one stale tab submitted five minutes late,
-    // would otherwise overwrite the cutoff with a later time and move the one
-    // number this record exists to make trustworthy. A second press on an
-    // already-inactive account matches no rows and changes nothing.
-    //
-    // The clock reading comes from the database inside the statement, not from
-    // JavaScript before it, so it is taken once the row lock is held. A value
-    // picked out here could be older than one picked by a request that commits
-    // first, which is how "access ended 2:03, last request 2:04" gets written.
-    // See recordLastSeen in src/lib/session.ts for the other half of the pair.
-    changed = await prisma.$executeRaw`
-      UPDATE "User"
-      SET "active" = false,
-          "accessEndedAt" = (clock_timestamp() AT TIME ZONE 'UTC'),
-          "updatedAt" = (clock_timestamp() AT TIME ZONE 'UTC')
-      WHERE "id" = ${targetUserId} AND "active" = true
-    `;
-  }
+        changed = count;
+      } else {
+        // First, before anything is read or locked - see the helper.
+        await stopAlertWritesTx(tx);
 
-  if (changed > 0) {
-    await prisma.auditLog.create({
-      data: {
-        userId: user.id,
-        action: "user.updateStatus",
-        entity: "User",
-        entityId: targetUserId,
-        metadata: { active },
-      },
-    });
+        // Asked again now that deactivations run one at a time. Two admins
+        // switching each other off at the same moment both passed the check
+        // above, and between them would leave nobody to take the alerts, or to
+        // sign in and undo it. With this, whoever presses Deactivate is always
+        // an active manager for the alerts to go to.
+        await tx.user.findFirstOrThrow({ where: { id: user.id, ...managerWhere }, select: { id: true } });
+
+        // Deactivating stamps the cutoff every session is measured against, which is
+        // also the "Access ended" time Settings shows.
+        //
+        // `active = true` in the WHERE makes only the real transition stamp it: two
+        // admins with the screen open, or one stale tab submitted five minutes late,
+        // would otherwise overwrite the cutoff with a later time and move the one
+        // number this record exists to make trustworthy. A second press on an
+        // already-inactive account matches no rows and changes nothing.
+        //
+        // The clock reading comes from the database inside the statement, not from
+        // JavaScript before it, so it is taken once the row lock is held. A value
+        // picked out here could be older than one picked by a request that commits
+        // first, which is how "access ended 2:03, last request 2:04" gets written.
+        // See recordLastSeen in src/lib/session.ts for the other half of the pair.
+        changed = await tx.$executeRaw`
+          UPDATE "User"
+          SET "active" = false,
+              "accessEndedAt" = (clock_timestamp() AT TIME ZONE 'UTC'),
+              "updatedAt" = (clock_timestamp() AT TIME ZONE 'UTC')
+          WHERE "id" = ${targetUserId} AND "active" = true
+        `;
+
+        if (changed > 0) {
+          alerts = await handOnAlertsTx(tx, targetUserId);
+        }
+      }
+
+      if (changed > 0) {
+        await tx.auditLog.create({
+          data: {
+            userId: user.id,
+            action: "user.updateStatus",
+            entity: "User",
+            entityId: targetUserId,
+            metadata: { active, ...(alerts ? { alerts } : {}) },
+          },
+        });
+      }
+    }, stopAlertWritesTimeout);
+  } catch (error) {
+    // The code only: a refused row can quote a customer.
+    console.error(`A staff account's status could not be changed. userId=${targetUserId} code=${databaseErrorCode(error)}`);
+
+    return {
+      ok: false,
+      message: active
+        ? "That did not save. The account is still inactive. Try again."
+        : "That did not save. The account is still active and its alerts have not moved. Try again.",
+    };
   }
 
   revalidatePath("/settings");
+  revalidatePath("/command-center");
+
+  return { ok: true };
 }
 
 export async function resetStaffPassword(formData: FormData) {

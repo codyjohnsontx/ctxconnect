@@ -6,6 +6,14 @@ import { normalizePhone } from "@/lib/phone";
 import { prisma } from "@/lib/prisma";
 import { logAuthenticatedTwilioPayloadIssue, verifyTwilioWebhook } from "@/lib/twilio";
 
+/**
+ * Twilio's documented answer for taking a text without replying to it. Twilio
+ * sends a `text/plain` answer on to the customer as a text, whatever it says.
+ */
+function takenWithoutReply() {
+  return new NextResponse("<Response></Response>", { status: 200, headers: { "Content-Type": "text/xml" } });
+}
+
 export async function POST(request: Request) {
   const webhook = await verifyTwilioWebhook(request, "inbound");
 
@@ -23,9 +31,9 @@ export async function POST(request: Request) {
   if (!twilioSid) {
     logAuthenticatedTwilioPayloadIssue("inbound", "missing-message-sid", {
       url: request.url,
-      from,
+      hasFrom: Boolean(from),
     });
-    return new NextResponse("ignored", { status: 200 });
+    return takenWithoutReply();
   }
 
   if (!from || (!body && numMedia === 0)) {
@@ -36,7 +44,7 @@ export async function POST(request: Request) {
       hasBody: Boolean(body),
       numMedia,
     });
-    return new NextResponse("ignored", { status: 200 });
+    return takenWithoutReply();
   }
 
   try {
@@ -46,14 +54,14 @@ export async function POST(request: Request) {
     });
 
     if (existingMessage) {
-      return new NextResponse("ok", { status: 200 });
+      return takenWithoutReply();
     }
 
     await receiveInboundText({ from, body, twilioSid, mediaUrl: mediaUrl || null, numMedia, optOutType });
   } catch (error) {
     // Another delivery of this same text got there first and has stored it.
     if (isUniqueViolation(error, "twilioSid")) {
-      return new NextResponse("ok", { status: 200 });
+      return takenWithoutReply();
     }
 
     // Not rethrown: Next would print the whole error, and Postgres quotes the
@@ -62,5 +70,5 @@ export async function POST(request: Request) {
     return new NextResponse(null, { status: 500 });
   }
 
-  return new NextResponse("ok", { status: 200 });
+  return takenWithoutReply();
 }

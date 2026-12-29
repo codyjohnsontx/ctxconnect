@@ -36,7 +36,7 @@ the choice lives on Settings under Appearance, remembered per browser.
 | ![Attend login screen, with the pitch beside a small inbox preview re-ranking itself](public/screenshots/login.png) | ![Attend inbox ranked by AI risk, with a conversation open and its AI ops brief](public/screenshots/inbox.png) | ![Attend follow-up task queue](public/screenshots/tasks.png) |
 
 The customer card lists the consent history. This one is the seeded customer who
-opted out, signed in as the general manager, whose conversation it is:
+opted out, whose conversation is in the service advisor's queue:
 
 | Consent history |
 | --- |
@@ -45,8 +45,8 @@ opted out, signed in as the general manager, whose conversation it is:
 ### Regenerating the screenshots
 
 The images are not produced by a script, so a UI change leaves them quietly
-stale. To recapture them the same way (last done 2026-12-21; `consent-history.png`
-was added on 2026-12-26):
+stale. To recapture them the same way (the inbox, tasks and consent-history images
+were last taken on 2026-12-26, `login.png` on 2026-12-21):
 
 1. Point both `DATABASE_URL` and `DIRECT_URL` at an empty local Postgres, run
    `pnpm prisma:migrate:deploy` and `pnpm prisma:seed` with `SEED_AI_BRIEFS=false`.
@@ -75,9 +75,8 @@ was added on 2026-12-26):
 4. Capture `/login` signed out, then press `View demo` and capture
    `/inbox/<id>` for Renee Whitlock's conversation (the first row in the ranked
    queue) and `/tasks`.
-5. For `consent-history.png`, sign out and sign in as `gm@ctxchat.local` with the
-   seeded password: Lena Ortiz's conversation is a general enquiry held by the
-   manager, so the service advisor cannot open it. Open her conversation, scroll
+5. For `consent-history.png`, stay in `View demo`: Lena Ortiz's conversation is
+   in the service advisor's queue. Open her conversation, scroll
    the right-hand panel until `Customer` is at its top, and capture. Take it from
    a freshly seeded database: a reseed leaves a customer's consent history alone,
    so its dates stay those of the first seed and one changed by hand stays
@@ -228,9 +227,9 @@ why the demo cannot break on a provider outage. Each regenerated brief is a paid
 call; set `SEED_AI_BRIEFS=false` to skip that step and keep the written text.
 
 One exception, stated because it is a real one: a short list of fields that
-[docs/demo-script.md](docs/demo-script.md) quotes word for word is held across
-regeneration, so a reseed cannot leave the script describing a screen that says
-something else. Those specific values are written rather than inferred even when a
+[docs/demo-script.md](docs/demo-script.md) quotes word for word, or presses a
+button on, is held across regeneration, so a reseed cannot leave the script
+describing a screen that says something else. Those specific values are written rather than inferred even when a
 key is present. They are listed in `demoScriptPinnedFields` in `src/lib/demo-seed.ts`
 and cover two conversations; every other field on every brief is model output.
 
@@ -400,7 +399,8 @@ Webhook verification is strict in local, preview, and production:
 - Signature verification uses the existing `TWILIO_AUTH_TOKEN` and the exact incoming `request.url`. There is no separate signing URL env.
 - If `TWILIO_AUTH_TOKEN` is missing, webhook routes return `503` and do not mutate app data.
 - If the Twilio signature is missing or invalid, webhook routes return `403` and do not mutate app data.
-- Signed but unusable payloads, including incomplete inbound messages or unknown outbound status SIDs, return `200 ignored`.
+- Signed but unusable payloads, including incomplete inbound messages or unknown outbound status SIDs, return `200` and do not mutate app data.
+- Every `200` from `POST /api/twilio/inbound` is an empty TwiML document (`<Response></Response>` as `text/xml`), because Twilio [sends a plain-text answer to the customer as a text](https://www.twilio.com/docs/messaging/twiml).
 
 Local and preview webhook setup:
 
@@ -416,6 +416,7 @@ Local and preview webhook setup:
 - `/settings` opens for every role and holds Appearance (the Light / Dark choice, remembered per browser). The staff, dealership, integration and `Blocked texts` sections on it are for `ADMIN` and `MANAGER`, whose navigation carries the page; everyone else reaches it from the account block beside Coverage.
 - `ADMIN` can create staff users, deactivate/reactivate them, reset passwords, and update dealership defaults.
 - Deactivating records a cutoff on the account (`User.accessEndedAt`). Existing sign-in cookies are not destroyed - they stay in the browser and stop resolving, so every session minted at or before that moment is refused from its next request on, on every device. A session that carries no sign-in timestamp is refused too, whether or not its account has a cutoff, because it cannot show when it began - so the deploy that ships this signs everyone out once, on purpose. The cutoff is never cleared, so a reactivated staff member signs in again. A deactivated account's row on `/settings` shows when access ended and when the account was last granted a request; refused requests are not recorded.
+- Deactivating also takes the account's open alerts off it, in the same transaction: the ones that still need somebody go to the active managers and admins, and the ones that only informed that person are closed. Reactivating does not bring them back. See [the decision](./content/decisions/2026-12-28-alerts-leave-with-the-account.md).
 - Resetting a password stamps the same cutoff without deactivating the account, so every session that existed before the reset is refused on every device while the account stays usable - the person signs in once with the new password. Every reset of an active account moves the cutoff, including a repeat one. Resetting the password of an already-deactivated account writes the new hash but leaves the cutoff where deactivation put it, so the "Access ended" time on that row stays the moment access actually ended. An admin may reset their own password and is signed out by it; that request lands on the login page with a notice saying so, while their other devices, and everyone else, get the plain login page.
 - Integration health on `/settings` reports database, auth, app URL, and Twilio readiness plus recent outbound delivery failures.
 - `Blocked texts` on `/settings` counts the sends Attend refused in the last 7 days, by reason. It counts a refusal after Send is pressed, not a message box that was already locked, and keeps no message text.

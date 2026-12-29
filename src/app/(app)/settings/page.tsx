@@ -3,9 +3,9 @@ import {
   createStaffUser,
   resetStaffPassword,
   updateDealershipSettings,
-  updateStaffUserStatus,
 } from "@/app/actions";
 import { LocalTimestamp } from "@/components/local-timestamp";
+import { StaffStatusForm } from "@/components/staff-status-form";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -147,14 +147,8 @@ export default async function SettingsPage() {
                     </div>
 
                     {admin ? (
-                      <div className="grid gap-2 sm:min-w-[320px]">
-                        <form action={updateStaffUserStatus} className="flex gap-2">
-                          <input type="hidden" name="userId" value={user.id} />
-                          <input type="hidden" name="active" value={user.active ? "false" : "true"} />
-                          <Button type="submit" variant="secondary" className="w-full">
-                            {user.active ? "Deactivate" : "Reactivate"}
-                          </Button>
-                        </form>
+                      <div className="grid gap-2 sm:min-w-[320px] lg:w-80 lg:shrink-0">
+                        <StaffStatusForm userId={user.id} active={user.active} />
                         <form action={resetStaffPassword} className="flex gap-2">
                           <input type="hidden" name="userId" value={user.id} />
                           <div className="w-full">

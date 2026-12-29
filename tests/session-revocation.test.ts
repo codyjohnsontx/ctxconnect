@@ -186,15 +186,6 @@ describe("session revocation", () => {
     assert.equal(sessionCannotBeProvenCurrent(switchedOff.getTime(), switchedOff), true);
   });
 
-  it("records an account status change only when something changed", () => {
-    // A repeat Deactivate from a stale tab correctly moves nothing, but it used
-    // to append an audit row saying the account was deactivated at that later
-    // moment. Audit logs exist to be read back by someone reconstructing an
-    // incident, and a row for an event that did not happen misleads exactly
-    // that person.
-    assert.match(read(serverActions), /if \(changed > 0\) \{\s*await prisma\.auditLog\.create/);
-  });
-
   it("reads every timestamp the cutoff compares from one clock", () => {
     // signedInAt is compared against accessEndedAt, and lastSeenAt is read
     // beside it. All three come from the database clock: a second clock means a

@@ -2,7 +2,12 @@ import { NextResponse } from "next/server";
 import { DeliveryStatus, MessageDirection, NotificationType } from "@/generated/prisma/client";
 import { resolveConversationNotificationsTx } from "@/lib/notifications";
 import { prisma } from "@/lib/prisma";
-import { raiseFailedTextAlert, recordLateSentReply } from "@/lib/sms-send";
+import {
+  TWILIO_UNSUBSCRIBED,
+  raiseFailedTextAlert,
+  recordLateSentReply,
+  recordReportedCarrierBlock,
+} from "@/lib/sms-send";
 import { logAuthenticatedTwilioPayloadIssue, twilioStatusMap, verifyTwilioWebhook } from "@/lib/twilio";
 
 export async function POST(request: Request) {
@@ -55,6 +60,13 @@ export async function POST(request: Request) {
       status,
     });
     return new NextResponse("ignored", { status: 200 });
+  }
+
+  // The text is marked and alerted on whether or not the block could be written.
+  // Twilio does not retry this callback on an error, so a failed write is only
+  // logged, and the next send's own 21610 corrects the record.
+  if (webhook.get("ErrorCode") === String(TWILIO_UNSUBSCRIBED)) {
+    await recordReportedCarrierBlock(message, message.conversation.customerId);
   }
 
   const normalizedErrorMessage = errorMessage || null;

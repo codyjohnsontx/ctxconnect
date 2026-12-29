@@ -72,7 +72,7 @@ pnpm twilio:replay --url <public-url>/api/twilio/inbound \
   --field Body="Original body"
 ```
 
-Confirm HTTP `200` and no additional `Customer`, `Conversation`, `Message`, `ConsentEvent`, or `Notification` rows.
+Confirm HTTP `200` with the body `<Response></Response>`, and no additional `Customer`, `Conversation`, `Message`, `ConsentEvent`, or `Notification` rows. Any other body on a `200` would be texted to the customer.
 
 ### 3. STOP and START replay safety
 
@@ -99,7 +99,7 @@ pnpm twilio:replay --url <public-url>/api/twilio/inbound \
 Confirm:
 
 - The message is stored and no `ConsentEvent` is created
-- One active `CONSENT_REVIEW` notification quotes the text, for the assignee, or for each manager when nobody holds the thread
+- One active `CONSENT_REVIEW` notification quotes the text, for the assignee, or for each manager when nobody active holds the thread
 - The composer is blocked with `Possible stop request`, and stays blocked after an ordinary text from the same phone
 - `Record opt-out` on the customer card creates one `ConsentEvent` (`REVOKED`, `STAFF_RECORDED_REQUEST`) naming the message, and the notification resolves
 
@@ -211,6 +211,25 @@ pnpm twilio:replay --url <public-url>/api/twilio/status \
 ```
 
 Confirm the message becomes `DELIVERED` and the active `MESSAGE_FAILED` notification resolves exactly once.
+
+### 9a. A carrier block reported in the callback (error 21610)
+
+Send one more text from the app, then replay a failed status for it that carries the error code:
+
+```bash
+pnpm twilio:replay --url <public-url>/api/twilio/status \
+  --field MessageSid=<newest-outbound-sid> \
+  --field MessageStatus=failed \
+  --field ErrorCode=21610
+```
+
+Confirm:
+
+- The message becomes `FAILED` and managers get one `MESSAGE_FAILED` notification
+- One `ConsentEvent` (`REVOKED`, `PROVIDER_BLOCK`) with `providerRef` `21610`, dated when that text was written
+- The customer reads `Opted out` and the composer is blocked
+
+Replay it again and confirm there is still one event. Then text `START` from that phone, replay it once more, and confirm the customer still reads `Texting allowed`.
 
 ### 10. Unknown outbound SID
 

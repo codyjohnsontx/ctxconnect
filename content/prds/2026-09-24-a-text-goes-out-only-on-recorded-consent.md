@@ -385,11 +385,12 @@ the DMS import, and review alerts older than one business day.
   24 hours by the clock (`REVIEW_ESCALATES_AFTER_MS`), not business hours.
 
 
-- Whether the demo should show a blocked customer in the advisor's own lane. Lena
-  Ortiz's seeded conversation is a general enquiry held by the manager, so `View
-  demo` cannot open it and the demo step signs in as the general manager. Moving
-  her thread to Service would put it in `View demo` and add a seventh row to a
-  queue the script describes as six.
+- Whether the demo should show a blocked customer in the advisor's own lane.
+  Answered 2026-12-26: yes. Lena Ortiz's seeded conversation was a general
+  enquiry held by the manager, so `View demo` could not open it and the demo
+  step signed in as the general manager. Her thread is now a Service one held
+  by the service advisor, `View demo` opens it, and the queue the script
+  describes has seven rows where it had six.
 - Whether a "Not a stop request" answer belongs on the customer card. Left off:
   it is an audit row, not a consent event, and listing it means reading a second
   source into the history.

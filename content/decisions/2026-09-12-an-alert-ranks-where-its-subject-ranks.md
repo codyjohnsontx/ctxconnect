@@ -92,7 +92,11 @@ would ever reach. A manager who has been deactivated is the concrete one:
 `assigneeAddressedTypes` leaves `UNASSIGNED_CONVERSATION` out so coverage
 re-addressing never reaches them either, while the sweep raises only for active
 managers. A manager's rail scope is `{}`, so the rail reads that copy, orders it
-first at its stale rank, and lists the whole fact at that rank.
+first at its stale rank, and lists the whole fact at that rank. **Changed on
+2026-12-28:** switching an account off now takes its alerts off it
+([Alerts Leave With the Account](./2026-12-28-alerts-leave-with-the-account.md)),
+so that example no longer happens. The rule stands for a former assignee's copy
+on a thread reassigned by hand.
 
 The reconcile is cheap rather than churn: because the rank is derived, every
 writer of one fact computes the same value, so the update matches no rows unless
