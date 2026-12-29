@@ -11,8 +11,8 @@
  * landing in the webhook at the same instant is either in the ledger the gate
  * reads or waits for the send's row to commit; it cannot fall between them.
  * The narrow window between that commit and Twilio accepting the text is
- * Twilio's own STOP block, and when Twilio refuses with 21610 the carrier's
- * STOP becomes part of the ledger here.
+ * Twilio's own STOP block, and when Twilio answers 21610, to the send or later
+ * in its status callback, the carrier's STOP becomes part of the ledger here.
  *
  * A refusal writes no `Message`: any outbound row after the customer's last
  * text counts as attending to them (`src/lib/sla.ts`), so a refused send that
