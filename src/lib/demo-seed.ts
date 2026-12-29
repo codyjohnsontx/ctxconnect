@@ -254,11 +254,29 @@ function seedAiBriefsEnabled() {
 }
 
 /**
+ * The follow-up Renee Whitlock's brief suggests. docs/demo-script.md presses
+ * "Use as follow-up" on it, and the brief offers that button only while no open
+ * follow-up on the thread carries the same title. So her seeded follow-up is
+ * worded apart from this, and regeneration may not replace it: a model that is
+ * shown the open follow-ups hands one of their titles back often enough to
+ * take the button away.
+ */
+export const warrantySuggestedFollowUp = "Escalate GS warranty claim to service manager";
+
+/**
+ * The follow-up Renee Whitlock's thread is seeded with, already overdue. Worded
+ * apart from `warrantySuggestedFollowUp` on purpose: an open follow-up with the
+ * suggested title swaps "Use as follow-up" for "See the follow-up".
+ */
+export const warrantySeededFollowUp = "Call Renee back about the warranty approval";
+
+/**
  * Insight fields the demo script asserts by value, keyed by conversation subject.
  *
  * docs/demo-script.md reads Renee Whitlock's suggested next action out loud word
  * for word, names her risk and escalation, leans on her sitting at the top of the
- * ranked queue, and calls Kelsey Nakamura's thread low risk to make the contrast.
+ * ranked queue, presses "Use as follow-up" on her suggested follow-up, and calls
+ * Kelsey Nakamura's thread low risk to make the contrast.
  * Regeneration applies real model output to every other field, but these are held
  * so a reseed cannot leave the script describing a screen that says something else.
  *
@@ -274,11 +292,21 @@ const demoScriptPinnedFields: Record<string, Partial<AiOpsBriefResult>> = {
       "The claim is stalled with the regional rep, which is above what the advisor can resolve alone.",
     suggestedNextAction:
       "Get the service manager on the warranty claim today and give the customer a dated commitment.",
+    suggestedTaskTitle: warrantySuggestedFollowUp,
   },
   "First service scheduling": {
     riskLevel: Priority.LOW,
   },
 };
+
+/**
+ * A regenerated brief with the held fields put back. The demo script quotes a
+ * few of these values verbatim and presses a button on one, so regeneration is
+ * not allowed to replace them. Everything else on the row is model output.
+ */
+export function withDemoScriptPins(subject: string | null, generated: AiOpsBriefResult): AiOpsBriefResult {
+  return { ...generated, ...(subject ? demoScriptPinnedFields[subject] ?? {} : {}) };
+}
 
 /**
  * Replaces the written fallback briefs with real model output.
@@ -367,12 +395,7 @@ async function upgradeSeededBriefsWithRealAi(prisma: PrismaClient, hasBudget: Br
         },
       });
 
-      // The demo script quotes a few of these values verbatim, so regeneration is
-      // not allowed to replace them. Everything else on the row is model output.
-      const brief: AiOpsBriefResult = {
-        ...generated,
-        ...(conversation.subject ? demoScriptPinnedFields[conversation.subject] ?? {} : {}),
-      };
+      const brief = withDemoScriptPins(conversation.subject, generated);
 
       // createdAt is deliberately left alone: the seeded timestamps are what make
       // the demo read as "the pass already ran before you got here".
@@ -668,7 +691,7 @@ export async function seedDemoData(prisma: PrismaClient, hasBudget: BriefBudget 
         [MessageDirection.OUTBOUND, "I am chasing the warranty approval today and will call you the moment it clears.", DeliveryStatus.DELIVERED],
         [MessageDirection.INBOUND, "I need a real answer or I want the bike back unrepaired. Who is your service manager?", DeliveryStatus.RECEIVED],
       ] as const,
-      task: "Escalate GS warranty claim to service manager",
+      task: warrantySeededFollowUp,
       dueDate: hoursFromNow(-5),
     },
     {
@@ -784,8 +807,10 @@ export async function seedDemoData(prisma: PrismaClient, hasBudget: BriefBudget 
       phone: "+15125550109",
       email: "lena.ortiz@example.com",
       vehicle: [2022, "Ducati", "Monster", "ZDM2A00W7NB003109", "U22166", 6900, VehicleRelationship.OWNED] as const,
-      department: Department.GENERAL,
-      assignedUserId: manager.id,
+      // In the service advisor's lane so `View demo` can open the one seeded
+      // thread whose message box is locked.
+      department: Department.SERVICE,
+      assignedUserId: service.id,
       priority: Priority.NORMAL,
       status: ConversationStatus.WAITING_ON_STAFF,
       tagNames: [],
@@ -1269,7 +1294,7 @@ export async function seedDemoData(prisma: PrismaClient, hasBudget: BriefBudget 
         "Any outbound follow-up must use phone or email.",
       ],
       escalationRecommended: false,
-      suggestedDepartment: Department.GENERAL,
+      suggestedDepartment: Department.SERVICE,
       suggestedNextAction: "Use a non-SMS channel before any customer outreach because the customer is opted out.",
       suggestedReply: null,
       suggestedTaskTitle: "Follow up with Lena by phone or email",
@@ -1307,7 +1332,7 @@ export async function seedDemoData(prisma: PrismaClient, hasBudget: BriefBudget 
       suggestedDepartment: Department.SERVICE,
       suggestedNextAction: "Get the service manager on the warranty claim today and give the customer a dated commitment.",
       suggestedReply: "Renee, I have escalated your warranty claim to our service manager this morning. I will call you before 4pm today with a firm answer either way.",
-      suggestedTaskTitle: "Escalate GS warranty claim to service manager",
+      suggestedTaskTitle: warrantySuggestedFollowUp,
       confidence: 91,
       events: [
         {

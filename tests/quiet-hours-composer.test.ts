@@ -57,6 +57,14 @@ const boxIsLocked = (html: string) => {
   return /\sdisabled(=|\s|>)/.test(box);
 };
 
+// The template list on the composer, and the line a locked one points at.
+const templateList = (html: string) => {
+  const [list] = html.match(/<select\b[^>]*aria-label="Template"[^>]*>/) ?? [];
+  assert.ok(list, "the template list is on screen");
+  const [, describedBy] = list.match(/aria-describedby="([^"]+)"/) ?? [];
+  return { off: /\sdisabled(=|\s|>)/.test(list), describedBy };
+};
+
 for (const [who, demoVisit] of [
   ["a real account", null],
   ["the demo", "visit-1"],
@@ -80,6 +88,29 @@ for (const [who, demoVisit] of [
 
     it("is open when nothing blocks", () => {
       assert.equal(boxIsLocked(render(null, demoVisit)), false);
+    });
+
+    // A template picked into a locked box went into a draft she could neither
+    // see to nor change, over whatever was there.
+    it("turns the template list off with the box, for every lock, and points it at the reason", () => {
+      for (const reason of ["REVOKED", "NO_CONSENT", "CONSENT_REVIEW", "LAPSED", "SEND_UNCONFIRMED"] as const) {
+        const html = render(reason, demoVisit);
+        const { off, describedBy } = templateList(html);
+
+        assert.equal(boxIsLocked(html), true, reason);
+        assert.equal(off, true, reason);
+        assert.ok(describedBy, `${reason}: the list names the line that says why`);
+        assert.ok(html.includes(`id="${describedBy}"`), `${reason}: that line is on screen`);
+      }
+    });
+
+    it("leaves the template list on outside texting hours and when nothing blocks", () => {
+      for (const reason of ["QUIET_HOURS", null] as const) {
+        const { off, describedBy } = templateList(render(reason, demoVisit));
+
+        assert.equal(off, false, String(reason));
+        assert.equal(describedBy, undefined, String(reason));
+      }
     });
   });
 }

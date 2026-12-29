@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { MessageCircle, SendHorizonal, StickyNote } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { addInternalNote } from "@/app/actions";
@@ -122,6 +122,8 @@ export function MessageComposer({
 }: MessageComposerProps) {
   // The box and Send are held apart: outside texting hours she can still write.
   const locked = locksDraft(sendBlock);
+  // Names the line that says why, so a control the lock turns off can point at it.
+  const sendBlockId = useId();
   const router = useRouter();
   // What she has typed here in this visit, or null while the box is still
   // showing whatever she left behind last time.
@@ -219,7 +221,9 @@ export function MessageComposer({
   function applyTemplate(templateId: string) {
     const template = templates.find((item) => item.id === templateId);
 
-    if (!template) {
+    // A locked box takes nothing, as with "Use reply" below: a template put
+    // there would replace a draft she cannot see to or change.
+    if (!template || locked) {
       return;
     }
 
@@ -373,6 +377,10 @@ export function MessageComposer({
           {mode === "text" ? (
             <Select
               aria-label="Template"
+              // Off while the box is locked, and pointed at the line that says
+              // why. Quiet hours do not lock the box, so templates still work.
+              disabled={locked}
+              aria-describedby={locked ? sendBlockId : undefined}
               defaultValue=""
               // Starts narrow and grows, so it shares the switch's line on a
               // phone and only drops under it when there is no room at all.
@@ -481,6 +489,7 @@ export function MessageComposer({
         // A wait is a warning; a customer who cannot be texted is critical, the
         // same tone the consent badge in the header already carries.
         <Alert
+          id={sendBlockId}
           variant={sendBlock.reason === "SEND_UNCONFIRMED" || sendBlock.reason === "QUIET_HOURS" ? "warning" : "critical"}
           inline
           action={

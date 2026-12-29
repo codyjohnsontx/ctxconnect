@@ -36,7 +36,7 @@ the choice lives on Settings under Appearance, remembered per browser.
 | ![Attend login screen, with the pitch beside a small inbox preview re-ranking itself](public/screenshots/login.png) | ![Attend inbox ranked by AI risk, with a conversation open and its AI ops brief](public/screenshots/inbox.png) | ![Attend follow-up task queue](public/screenshots/tasks.png) |
 
 The customer card lists the consent history. This one is the seeded customer who
-opted out, signed in as the general manager, whose conversation it is:
+opted out, whose conversation is in the service advisor's queue:
 
 | Consent history |
 | --- |
@@ -45,8 +45,8 @@ opted out, signed in as the general manager, whose conversation it is:
 ### Regenerating the screenshots
 
 The images are not produced by a script, so a UI change leaves them quietly
-stale. To recapture them the same way (last done 2026-12-21; `consent-history.png`
-was added on 2026-12-26):
+stale. To recapture them the same way (the inbox, tasks and consent-history images
+were last taken on 2026-12-26, `login.png` on 2026-12-21):
 
 1. Point both `DATABASE_URL` and `DIRECT_URL` at an empty local Postgres, run
    `pnpm prisma:migrate:deploy` and `pnpm prisma:seed` with `SEED_AI_BRIEFS=false`.
@@ -75,9 +75,8 @@ was added on 2026-12-26):
 4. Capture `/login` signed out, then press `View demo` and capture
    `/inbox/<id>` for Renee Whitlock's conversation (the first row in the ranked
    queue) and `/tasks`.
-5. For `consent-history.png`, sign out and sign in as `gm@ctxchat.local` with the
-   seeded password: Lena Ortiz's conversation is a general enquiry held by the
-   manager, so the service advisor cannot open it. Open her conversation, scroll
+5. For `consent-history.png`, stay in `View demo`: Lena Ortiz's conversation is
+   in the service advisor's queue. Open her conversation, scroll
    the right-hand panel until `Customer` is at its top, and capture. Take it from
    a freshly seeded database: a reseed leaves a customer's consent history alone,
    so its dates stay those of the first seed and one changed by hand stays
@@ -228,9 +227,9 @@ why the demo cannot break on a provider outage. Each regenerated brief is a paid
 call; set `SEED_AI_BRIEFS=false` to skip that step and keep the written text.
 
 One exception, stated because it is a real one: a short list of fields that
-[docs/demo-script.md](docs/demo-script.md) quotes word for word is held across
-regeneration, so a reseed cannot leave the script describing a screen that says
-something else. Those specific values are written rather than inferred even when a
+[docs/demo-script.md](docs/demo-script.md) quotes word for word, or presses a
+button on, is held across regeneration, so a reseed cannot leave the script
+describing a screen that says something else. Those specific values are written rather than inferred even when a
 key is present. They are listed in `demoScriptPinnedFields` in `src/lib/demo-seed.ts`
 and cover two conversations; every other field on every brief is model output.
 
