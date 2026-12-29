@@ -47,7 +47,12 @@ import { lockCustomerConsent, recordConsentEvent } from "@/lib/consent-ledger";
 import { dealershipTimeZone } from "@/lib/dealership-day";
 import { getTwilioConfig } from "@/lib/env";
 import { TEXTING_NOT_CONNECTED } from "@/lib/message-delivery";
-import { notifyManagersTx, resolveAnsweredNotificationsTx, resolveConversationNotifications } from "@/lib/notifications";
+import {
+  logAlertNotSaved,
+  notifyManagersTx,
+  resolveAnsweredNotificationsTx,
+  resolveConversationNotifications,
+} from "@/lib/notifications";
 import { prisma } from "@/lib/prisma";
 import {
   CONTACT_WINDOW,
@@ -408,9 +413,10 @@ async function recordCarrierBlock(target: SendTarget, messageId: string) {
  * a priority change either is seen here or finds this alert and re-ranks it.
  *
  * Its own transaction, after the mark has committed: an alert that cannot be
- * written leaves the text marked. The message is locked first, and still has
- * to be FAILED, because Twilio may have reported it delivered since. Message,
- * then thread, then alerts is the order every write that settles a send takes.
+ * written is logged, never thrown, and leaves the text marked. The message is
+ * locked first, and still has to be FAILED, because Twilio may have reported it
+ * delivered since. Message, then thread, then alerts is the order every write
+ * that settles a send takes.
  */
 export async function raiseFailedTextAlert(alert: {
   title: string;
@@ -418,30 +424,34 @@ export async function raiseFailedTextAlert(alert: {
   conversationId: string;
   messageId: string;
 }) {
-  await prisma.$transaction(async (tx) => {
-    const failed = await tx.$queryRaw<unknown[]>`
-      SELECT 1 FROM "Message"
-      WHERE "id" = ${alert.messageId} AND "deliveryStatus" = 'FAILED'
-      FOR NO KEY UPDATE
-    `;
+  try {
+    await prisma.$transaction(async (tx) => {
+      const failed = await tx.$queryRaw<unknown[]>`
+        SELECT 1 FROM "Message"
+        WHERE "id" = ${alert.messageId} AND "deliveryStatus" = 'FAILED'
+        FOR NO KEY UPDATE
+      `;
 
-    if (failed.length === 0) {
-      return;
-    }
+      if (failed.length === 0) {
+        return;
+      }
 
-    await tx.$executeRaw`SELECT 1 FROM "Conversation" WHERE "id" = ${alert.conversationId} FOR NO KEY UPDATE`;
-    const current = await tx.conversation.findUniqueOrThrow({
-      where: { id: alert.conversationId },
-      select: { department: true, priority: true },
+      await tx.$executeRaw`SELECT 1 FROM "Conversation" WHERE "id" = ${alert.conversationId} FOR NO KEY UPDATE`;
+      const current = await tx.conversation.findUniqueOrThrow({
+        where: { id: alert.conversationId },
+        select: { department: true, priority: true },
+      });
+
+      await notifyManagersTx(tx, {
+        type: NotificationType.MESSAGE_FAILED,
+        ...alert,
+        department: current.department,
+        subjectPriority: current.priority,
+      });
     });
-
-    await notifyManagersTx(tx, {
-      type: NotificationType.MESSAGE_FAILED,
-      ...alert,
-      department: current.department,
-      subjectPriority: current.priority,
-    });
-  });
+  } catch (error) {
+    logAlertNotSaved(NotificationType.MESSAGE_FAILED, alert.conversationId, error);
+  }
 }
 
 /**
