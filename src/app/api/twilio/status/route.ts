@@ -2,7 +2,12 @@ import { NextResponse } from "next/server";
 import { DeliveryStatus, MessageDirection, NotificationType } from "@/generated/prisma/client";
 import { resolveConversationNotificationsTx } from "@/lib/notifications";
 import { prisma } from "@/lib/prisma";
-import { raiseFailedTextAlert, recordLateSentReply } from "@/lib/sms-send";
+import {
+  TWILIO_UNSUBSCRIBED,
+  raiseFailedTextAlert,
+  recordLateSentReply,
+  recordReportedCarrierBlock,
+} from "@/lib/sms-send";
 import { logAuthenticatedTwilioPayloadIssue, twilioStatusMap, verifyTwilioWebhook } from "@/lib/twilio";
 
 export async function POST(request: Request) {
@@ -57,6 +62,14 @@ export async function POST(request: Request) {
     return new NextResponse("ignored", { status: 200 });
   }
 
+  // Before the unchanged check, so a callback that comes again records a block
+  // the first one could not. The text is marked and alerted on either way.
+  const blockUnrecorded =
+    webhook.get("ErrorCode") === String(TWILIO_UNSUBSCRIBED) &&
+    !(await recordReportedCarrierBlock(message, message.conversation.customerId));
+  const answer = () =>
+    blockUnrecorded ? new NextResponse(null, { status: 500 }) : new NextResponse("ok", { status: 200 });
+
   const normalizedErrorMessage = errorMessage || null;
   const isUnchanged =
     message.twilioSid === sid &&
@@ -64,7 +77,7 @@ export async function POST(request: Request) {
     (message.errorMessage ?? null) === normalizedErrorMessage;
 
   if (isUnchanged) {
-    return new NextResponse("ok", { status: 200 });
+    return answer();
   }
 
   const enteredFailed = message.deliveryStatus !== DeliveryStatus.FAILED && mappedStatus === DeliveryStatus.FAILED;
@@ -104,5 +117,5 @@ export async function POST(request: Request) {
     });
   }
 
-  return new NextResponse("ok", { status: 200 });
+  return answer();
 }

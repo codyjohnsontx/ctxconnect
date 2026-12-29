@@ -212,6 +212,25 @@ pnpm twilio:replay --url <public-url>/api/twilio/status \
 
 Confirm the message becomes `DELIVERED` and the active `MESSAGE_FAILED` notification resolves exactly once.
 
+### 9a. A carrier block reported in the callback (error 21610)
+
+Send one more text from the app, then replay a failed status for it that carries the error code:
+
+```bash
+pnpm twilio:replay --url <public-url>/api/twilio/status \
+  --field MessageSid=<newest-outbound-sid> \
+  --field MessageStatus=failed \
+  --field ErrorCode=21610
+```
+
+Confirm:
+
+- The message becomes `FAILED` and managers get one `MESSAGE_FAILED` notification
+- One `ConsentEvent` (`REVOKED`, `PROVIDER_BLOCK`) with `providerRef` `21610`, dated when that text was written
+- The customer reads `Opted out` and the composer is blocked
+
+Replay it again and confirm there is still one event. Then text `START` from that phone, replay it once more, and confirm the customer still reads `Texting allowed`.
+
 ### 10. Unknown outbound SID
 
 Replay a signed status callback with a fake `MessageSid`:
