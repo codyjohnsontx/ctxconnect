@@ -62,13 +62,12 @@ export async function POST(request: Request) {
     return new NextResponse("ignored", { status: 200 });
   }
 
-  // Before the unchanged check, so a callback that comes again records a block
-  // the first one could not. The text is marked and alerted on either way.
-  const blockUnrecorded =
-    webhook.get("ErrorCode") === String(TWILIO_UNSUBSCRIBED) &&
-    !(await recordReportedCarrierBlock(message, message.conversation.customerId));
-  const answer = () =>
-    blockUnrecorded ? new NextResponse(null, { status: 500 }) : new NextResponse("ok", { status: 200 });
+  // The text is marked and alerted on whether or not the block could be written.
+  // Twilio does not retry this callback on an error, so a failed write is only
+  // logged, and the next send's own 21610 corrects the record.
+  if (webhook.get("ErrorCode") === String(TWILIO_UNSUBSCRIBED)) {
+    await recordReportedCarrierBlock(message, message.conversation.customerId);
+  }
 
   const normalizedErrorMessage = errorMessage || null;
   const isUnchanged =
@@ -77,7 +76,7 @@ export async function POST(request: Request) {
     (message.errorMessage ?? null) === normalizedErrorMessage;
 
   if (isUnchanged) {
-    return answer();
+    return new NextResponse("ok", { status: 200 });
   }
 
   const enteredFailed = message.deliveryStatus !== DeliveryStatus.FAILED && mappedStatus === DeliveryStatus.FAILED;
@@ -117,5 +116,5 @@ export async function POST(request: Request) {
     });
   }
 
-  return answer();
+  return new NextResponse("ok", { status: 200 });
 }

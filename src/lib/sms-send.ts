@@ -418,7 +418,7 @@ function recordProviderBlockTx(tx: Prisma.TransactionClient, customerId: string,
  * repeated callback record nothing. The event does not name the text, because
  * a consent event's message is shown as the customer's own words.
  *
- * Never throws; false means the block is not on record.
+ * Never throws; a block that could not be written is logged.
  */
 export async function recordReportedCarrierBlock(text: Pick<Message, "id" | "createdAt">, customerId: string) {
   try {
@@ -441,12 +441,8 @@ export async function recordReportedCarrierBlock(text: Pick<Message, "id" | "cre
     if (recorded) {
       await syncConsentReviewAlert(customerId);
     }
-
-    return true;
   } catch (error) {
     console.error(`A carrier block Twilio reported could not be recorded. messageId=${text.id} code=${databaseErrorCode(error)}`);
-
-    return false;
   }
 }
 

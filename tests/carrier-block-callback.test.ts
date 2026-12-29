@@ -6,7 +6,6 @@ import {
   ConsentMethod,
   DeliveryStatus,
   Department,
-  MessageDirection,
   NotificationType,
   Role,
   SmsConsentStatus,
@@ -245,7 +244,7 @@ describe("error 21610 in a status callback", { skip: !databaseUrl && "TEST_DATAB
     assert.equal(await consent(thread), SmsConsentStatus.GRANTED);
   });
 
-  it("marks the text and answers 500 when the block cannot be recorded, and records it when the callback comes again", async (t) => {
+  it("still marks the text, alerts and answers 200 when the block cannot be recorded, and logs why", async (t) => {
     const thread = await customerWhoTexted();
     const text = await reply(thread);
     const refuseLedger = `test_refuse_callback_${suffix}`;
@@ -258,8 +257,8 @@ describe("error 21610 in a status callback", { skip: !databaseUrl && "TEST_DATAB
 
       const response = await text.callback(BLOCKED);
 
-      assert.equal(response.status, 500);
-      assert.equal(await response.text(), "");
+      assert.equal(response.status, 200);
+      assert.equal(await response.text(), "ok");
     } finally {
       await prisma.$executeRawUnsafe(`ALTER TABLE "ConsentEvent" DROP CONSTRAINT IF EXISTS "${refuseLedger}"`);
     }
@@ -270,13 +269,5 @@ describe("error 21610 in a status callback", { skip: !databaseUrl && "TEST_DATAB
     const [line] = log.mock.calls[0].arguments;
     assert.match(String(line), /code=.*23514/);
     assert.ok(!JSON.stringify(log.mock.calls[0].arguments).includes(thread.customer.phone));
-
-    assert.equal((await text.callback(BLOCKED)).status, 200);
-    assert.equal((await blocks(thread)).length, 1);
-    assert.equal(await failedAlerts(thread), 1);
-    assert.equal(
-      await prisma.message.count({ where: { conversationId: thread.id, direction: MessageDirection.OUTBOUND } }),
-      1,
-    );
   });
 });
