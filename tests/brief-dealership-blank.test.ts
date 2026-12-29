@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import { after, before, describe, it } from "node:test";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../src/generated/prisma/client";
-import { Department, MessageDirection, Priority, SmsConsentStatus } from "../src/generated/prisma/enums";
+import { ConsentEventKind, ConsentMethod, Department, MessageDirection, Priority } from "../src/generated/prisma/enums";
 import { remainingBlanks } from "../src/lib/templates";
 import { draftWithReply } from "../src/lib/use-reply";
 
@@ -21,8 +21,9 @@ import { draftWithReply } from "../src/lib/use-reply";
 // than by emptying a table every other suite on this database shares.
 //
 // It writes, so it runs only when TEST_DATABASE_URL names a migrated,
-// disposable database, and is skipped otherwise. Every row it writes hangs off
-// fixtures it creates and deletes.
+// disposable database, and is skipped otherwise. It deletes what it writes,
+// except the customer and the consent event that lets them be texted: events are
+// never deleted, and a customer with one cannot be.
 const databaseUrl = process.env.TEST_DATABASE_URL;
 
 type Runner = typeof import("../src/lib/ai/brief-runner");
@@ -31,7 +32,6 @@ const suffix = randomUUID();
 let runner: Runner;
 let prisma: PrismaClient;
 let provider: Server;
-let customerId = "";
 let conversationId = "";
 let settings: { dealershipName: string } | null = null;
 let settingsReads = 0;
@@ -110,29 +110,38 @@ describe("a brief for a dealership with no name on file", { skip: !databaseUrl &
       },
     });
     runner = await import("../src/lib/ai/brief-runner");
+    const { recordConsentEvent } = await import("../src/lib/consent-ledger");
 
-    customerId = (
-      await prisma.customer.create({
-        data: { name: "Jordan", phone: `+1555${suffix}`, smsConsent: SmsConsentStatus.GRANTED },
-      })
-    ).id;
-    conversationId = (
-      await prisma.conversation.create({
-        data: {
-          customerId,
-          department: Department.SERVICE,
-          messages: { create: { direction: MessageDirection.INBOUND, body: "Is my bike ready?" } },
-        },
-      })
-    ).id;
+    const customer = await prisma.customer.create({ data: { name: "Jordan", phone: `+1555${suffix}` } });
+    const conversation = await prisma.conversation.create({
+      data: {
+        customerId: customer.id,
+        department: Department.SERVICE,
+        messages: { create: { direction: MessageDirection.INBOUND, body: "Is my bike ready?" } },
+      },
+      include: { messages: true },
+    });
+    conversationId = conversation.id;
+    const [text] = conversation.messages;
+    // A reply is only suggested to a customer who may be texted. Through the
+    // ledger, because tests/consent-cache.test.ts checks every customer in this
+    // database while this suite runs.
+    await prisma.$transaction((tx) =>
+      recordConsentEvent(tx, {
+        customerId: customer.id,
+        kind: ConsentEventKind.GRANTED,
+        method: ConsentMethod.CUSTOMER_TEXTED_FIRST,
+        messageId: text.id,
+        occurredAt: text.createdAt,
+      }),
+    );
   });
 
   after(async () => {
     try {
       if (prisma) {
         await prisma.productEvent.deleteMany({ where: { conversationId } });
-        await prisma.conversation.deleteMany({ where: { customerId } });
-        await prisma.customer.deleteMany({ where: { id: customerId } });
+        await prisma.conversation.deleteMany({ where: { id: conversationId } });
         await prisma.$disconnect();
       }
     } finally {
