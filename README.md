@@ -399,7 +399,8 @@ Webhook verification is strict in local, preview, and production:
 - Signature verification uses the existing `TWILIO_AUTH_TOKEN` and the exact incoming `request.url`. There is no separate signing URL env.
 - If `TWILIO_AUTH_TOKEN` is missing, webhook routes return `503` and do not mutate app data.
 - If the Twilio signature is missing or invalid, webhook routes return `403` and do not mutate app data.
-- Signed but unusable payloads, including incomplete inbound messages or unknown outbound status SIDs, return `200 ignored`.
+- Signed but unusable payloads, including incomplete inbound messages or unknown outbound status SIDs, return `200` and do not mutate app data.
+- Every `200` from `POST /api/twilio/inbound` is an empty TwiML document (`<Response></Response>` as `text/xml`), because Twilio [sends a plain-text answer to the customer as a text](https://www.twilio.com/docs/messaging/twiml).
 
 Local and preview webhook setup:
 

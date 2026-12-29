@@ -72,7 +72,7 @@ pnpm twilio:replay --url <public-url>/api/twilio/inbound \
   --field Body="Original body"
 ```
 
-Confirm HTTP `200` and no additional `Customer`, `Conversation`, `Message`, `ConsentEvent`, or `Notification` rows.
+Confirm HTTP `200` with the body `<Response></Response>`, and no additional `Customer`, `Conversation`, `Message`, `ConsentEvent`, or `Notification` rows. Any other body on a `200` would be texted to the customer.
 
 ### 3. STOP and START replay safety
 
