@@ -24,15 +24,21 @@ import {
   Role,
 } from "@/generated/prisma/client";
 import {
-  notifyAssignee,
-  notifyManagers,
+  announceAlertWritesTx,
+  handOnAlertsTx,
+  managerWhere,
+  notifyAssigneeTx,
+  notifyManagersTx,
   readdressAssigneeNotificationsTx,
   recordStaffNote,
   reopenConversationNotifications,
   reopenTaskNotifications,
+  rerankConversationNotificationsTx,
   resolveConversationNotifications,
   resolveConversationNotificationsTx,
   resolveTaskNotifications,
+  stopAlertWritesTimeout,
+  stopAlertWritesTx,
 } from "@/lib/notifications";
 import { handOffReason } from "@/lib/conversation-controls-state";
 import {
@@ -51,10 +57,21 @@ import {
   parseCoverageKind,
   type CoverageDisposition,
 } from "@/lib/coverage";
+import { databaseErrorCode } from "@/lib/database-error";
 import {
   type CustomerProfileSaveResult,
   checkCustomerProfile,
 } from "@/lib/customer-identity";
+import {
+  CONSENT_CHANGED,
+  CONSENT_DATE_UNREADABLE,
+  CONSENT_DEMO_REFUSED,
+  type ConsentRecordResult,
+  checkConsentEvidence,
+  isConsentRecordOption,
+  isReviewAnswer,
+} from "@/lib/consent-record";
+import { answerStopReview, recordStaffConsent, syncConsentReviewAlert } from "@/lib/consent-review";
 import { readResolvesNotificationTypes } from "@/lib/notification-facts";
 import { instantFromZonedIso } from "@/lib/follow-ups";
 import { scopedConversationWhere } from "@/lib/data";
@@ -67,6 +84,8 @@ import {
 } from "@/lib/permissions";
 import { PASSWORD_CHANGED_REASON, requireUser } from "@/lib/session";
 import { systemNote } from "@/lib/sla";
+
+type StaffStatusResult = { ok: true } | { ok: false; message: string };
 
 async function recordAiInsightFormEvent({
   aiInsightId,
@@ -179,75 +198,95 @@ export async function updateConversation(formData: FormData) {
   const priority = String(formData.get("priority") ?? "");
   const nextAssignedUserId = assignedUserId === "unassigned" ? null : assignedUserId;
 
-  const previous = await prisma.conversation.findFirst({
-    where: { id: (await requireConversationAccess(user, conversationId)).id },
-    include: {
-      customer: true,
-      assignedUser: true,
-    },
-  });
+  await requireConversationAccess(user, conversationId);
 
-  if (!previous) {
-    throw new Error("Conversation not found.");
-  }
+  // One transaction, holding the thread's row from before it is read until the
+  // alert about it is written. A priority change or a customer's text landing on
+  // the same thread waits for this one, then sees what it wrote; otherwise an
+  // alert ranked from this read could be written after a newer rank committed.
+  const { previous, updated } = await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT 1 FROM "Conversation" WHERE "id" = ${conversationId} FOR NO KEY UPDATE`;
 
-  const updated = await prisma.conversation.update({
-    where: { id: conversationId },
-    data: {
-      assignedUserId: nextAssignedUserId,
-      status: status as ConversationStatus,
-      department: department as Department,
-      priority: priority as Priority,
-      unread: false,
-    },
-    include: {
-      assignedUser: true,
-      customer: true,
-    },
-  });
+    const previous = await tx.conversation.findUnique({ where: { id: conversationId } });
 
-  await prisma.auditLog.create({
-    data: {
-      userId: user.id,
-      action: "conversation.update",
-      entity: "Conversation",
-      entityId: conversationId,
-      metadata: { status, department, priority, assignedUserId },
-    },
-  });
-
-  if (previous.assignedUserId !== nextAssignedUserId) {
-    const assignmentType = previous.assignedUserId
-      ? NotificationType.CONVERSATION_REASSIGNED
-      : NotificationType.CONVERSATION_ASSIGNED;
-    const assignedName = updated.assignedUser?.name ?? "Unassigned";
-
-    await prisma.message.create({
-      data: systemNote({
-        conversationId,
-        senderUserId: user.id,
-        body: `System: ${user.name ?? "Staff"} assigned this conversation to ${assignedName}.`,
-      }),
-    });
-
-    if (nextAssignedUserId) {
-      await notifyAssignee({
-        type: assignmentType,
-        title: previous.assignedUserId ? "Conversation reassigned to you" : "Conversation assigned to you",
-        body: `${updated.customer.name} needs follow-up.`,
-        recipientUserId: nextAssignedUserId,
-        actorUserId: user.id,
-        conversationId,
-        department: updated.department,
-        subjectPriority: updated.priority,
-      });
+    if (!previous) {
+      throw new Error("Conversation not found.");
     }
 
-    await resolveConversationNotifications(conversationId, [NotificationType.UNASSIGNED_CONVERSATION]);
-  }
+    const updated = await tx.conversation.update({
+      where: { id: conversationId },
+      data: {
+        assignedUserId: nextAssignedUserId,
+        status: status as ConversationStatus,
+        department: department as Department,
+        priority: priority as Priority,
+        unread: false,
+      },
+      include: {
+        assignedUser: true,
+        customer: true,
+      },
+    });
 
-  if (status === ConversationStatus.CLOSED) {
-    await resolveConversationNotifications(conversationId);
+    await tx.auditLog.create({
+      data: {
+        userId: user.id,
+        action: "conversation.update",
+        entity: "Conversation",
+        entityId: conversationId,
+        metadata: { status, department, priority, assignedUserId },
+      },
+    });
+
+    if (previous.priority !== updated.priority) {
+      await rerankConversationNotificationsTx(tx, conversationId, updated.priority);
+    }
+
+    if (previous.assignedUserId !== nextAssignedUserId) {
+      const assignmentType = previous.assignedUserId
+        ? NotificationType.CONVERSATION_REASSIGNED
+        : NotificationType.CONVERSATION_ASSIGNED;
+      const assignedName = updated.assignedUser?.name ?? "Unassigned";
+
+      await tx.message.create({
+        data: systemNote({
+          conversationId,
+          senderUserId: user.id,
+          body: `System: ${user.name ?? "Staff"} assigned this conversation to ${assignedName}.`,
+        }),
+      });
+
+      if (nextAssignedUserId) {
+        await notifyAssigneeTx(tx, {
+          type: assignmentType,
+          title: previous.assignedUserId ? "Conversation reassigned to you" : "Conversation assigned to you",
+          body: `${updated.customer.name} needs follow-up.`,
+          recipientUserId: nextAssignedUserId,
+          actorUserId: user.id,
+          conversationId,
+          department: updated.department,
+          subjectPriority: updated.priority,
+        });
+      }
+
+      await resolveConversationNotificationsTx(tx, conversationId, [NotificationType.UNASSIGNED_CONVERSATION]);
+    }
+
+    if (status === ConversationStatus.CLOSED) {
+      await resolveConversationNotificationsTx(tx, conversationId);
+    }
+
+    return { previous, updated };
+  });
+
+  // A possible stop request on this customer goes to whoever holds the thread
+  // now, under the department it is in, at the rank its age gives it.
+  if (
+    previous.assignedUserId !== updated.assignedUserId ||
+    previous.department !== updated.department ||
+    previous.priority !== updated.priority
+  ) {
+    await syncConsentReviewAlert(updated.customerId);
   }
 
   revalidatePath("/inbox");
@@ -318,6 +357,7 @@ export async function updateCustomerProfile(formData: FormData): Promise<Custome
     name: String(formData.get("name") ?? ""),
     email: String(formData.get("email") ?? ""),
     notes: String(formData.get("notes") ?? ""),
+    timeZone: String(formData.get("timeZone") ?? ""),
   });
 
   if (!checked.ok) {
@@ -328,7 +368,7 @@ export async function updateCustomerProfile(formData: FormData): Promise<Custome
 
   const previous = await prisma.customer.findUnique({
     where: { id: customerId },
-    select: { name: true, email: true, notes: true },
+    select: { name: true, email: true, notes: true, timeZone: true },
   });
 
   if (!previous) {
@@ -353,6 +393,10 @@ export async function updateCustomerProfile(formData: FormData): Promise<Custome
             : { from: previous.name, to: checked.values.name },
         emailChanged: previous.email !== checked.values.email,
         notesChanged: previous.notes !== checked.values.notes,
+        timeZone:
+          previous.timeZone === checked.values.timeZone
+            ? null
+            : { from: previous.timeZone, to: checked.values.timeZone },
       },
     },
   });
@@ -372,6 +416,98 @@ export async function updateCustomerProfile(formData: FormData): Promise<Custome
   revalidatePath("/command-center");
 
   return { ok: true };
+}
+
+function revalidateConsent() {
+  revalidatePath("/inbox");
+  revalidatePath("/customers");
+  revalidatePath("/command-center");
+}
+
+/**
+ * Consent a customer gave, or a stop request they made, any way but by text,
+ * and corrections to either. Open to whoever may edit the customer's details.
+ *
+ * Every refusal she can act on comes back as a sentence for the form. The demo
+ * is refused because its visitors share one account and the ledger keeps every
+ * record for good, a reseed included.
+ */
+export async function recordCustomerConsent(formData: FormData): Promise<ConsentRecordResult> {
+  const user = await requireUser();
+  const customerId = String(formData.get("customerId") ?? "");
+  const option = String(formData.get("option") ?? "");
+  const happenedAt = String(formData.get("happenedAt") ?? "");
+
+  if (!customerId || !isConsentRecordOption(option)) {
+    throw new Error("A customer and a kind of consent record are required.");
+  }
+
+  await requireCustomerAccess(user, customerId);
+
+  if (user.isDemo) {
+    return { ok: false, message: CONSENT_DEMO_REFUSED };
+  }
+
+  const checked = checkConsentEvidence(String(formData.get("evidence") ?? ""));
+
+  if (!checked.ok) {
+    return checked;
+  }
+
+  const instant = happenedAt ? instantFromZonedIso(happenedAt) : null;
+
+  if (happenedAt && !instant) {
+    return { ok: false, message: CONSENT_DATE_UNREADABLE };
+  }
+
+  const result = await recordStaffConsent({
+    userId: user.id,
+    customerId,
+    option,
+    evidence: checked.evidence,
+    happenedAt: instant,
+    seen: {
+      eventId: String(formData.get("seenEventId") ?? "") || null,
+      reviewId: String(formData.get("seenReviewId") ?? "") || null,
+    },
+    acknowledged: formData.get("acknowledged") === "true",
+  });
+
+  // A refusal too: it usually means the card is showing an older record.
+  revalidateConsent();
+
+  return result;
+}
+
+/**
+ * The answer to a text that may be a stop request. Only somebody who may read
+ * that text may say what it meant, so access is asked of its own thread.
+ */
+export async function answerPossibleStop(formData: FormData): Promise<ConsentRecordResult> {
+  const user = await requireUser();
+  const messageId = String(formData.get("messageId") ?? "");
+  const answer = String(formData.get("answer") ?? "");
+
+  if (!messageId || !isReviewAnswer(answer)) {
+    throw new Error("A text and an answer are required.");
+  }
+
+  const text = await prisma.message.findUnique({ where: { id: messageId }, select: { conversationId: true } });
+
+  if (!text) {
+    return { ok: false, message: CONSENT_CHANGED };
+  }
+
+  const conversation = await requireConversationAccess(user, text.conversationId);
+
+  if (user.isDemo) {
+    return { ok: false, message: CONSENT_DEMO_REFUSED };
+  }
+
+  const result = await answerStopReview({ userId: user.id, customerId: conversation.customerId, messageId, answer });
+  revalidateConsent();
+
+  return result;
 }
 
 /**
@@ -471,14 +607,13 @@ export async function createTask(formData: FormData) {
     dueAt,
   };
 
-  await notifyManagers(notification);
+  await prisma.$transaction(async (tx) => {
+    await notifyManagersTx(tx, notification);
 
-  if (task.assignedUserId) {
-    await notifyAssignee({
-      ...notification,
-      recipientUserId: task.assignedUserId,
-    });
-  }
+    if (task.assignedUserId) {
+      await notifyAssigneeTx(tx, { ...notification, recipientUserId: task.assignedUserId });
+    }
+  });
 
   if (conversationId) {
     await recordAiInsightFormEvent({
@@ -655,10 +790,12 @@ export async function createStaffUser(formData: FormData) {
  *
  * BOTH rows, and the caller must do this before it reads the away advisor's
  * threads. The cover's row alone closes only half of it. The half it does
- * close: an admin switches the cover off, or somebody hands the cover's own
- * book on, while the hand-off is mid-flight. The half it does not: the away
- * advisor's book is moving ONTO the cover, so a hand-off of the cover's own
- * book that reads her threads before this one commits misses every thread this
+ * close: somebody hands the cover's own book on while the hand-off is
+ * mid-flight. (An admin switching the cover off is kept out earlier, by the
+ * lock on the alerts' table the caller takes first - `announceAlertWritesTx` -
+ * and the caller's re-read under this lock is a second check.) The half it does
+ * not: the away advisor's book is moving ONTO the cover, so a hand-off of the
+ * cover's own book that reads her threads before this one commits misses every thread this
  * one is about to put there. It re-points the away advisor's pointer and never
  * those threads' assignment, so they end up on an account that is itself away -
  * nobody reading, which is the state this whole feature exists to end. Locking
@@ -743,6 +880,10 @@ export async function startConversationCoverage(formData: FormData) {
   }
 
   await prisma.$transaction(async (tx) => {
+    // Before either account is locked - see `announceAlertWritesTx`. It also
+    // means neither can be switched off while their alerts are being moved.
+    await announceAlertWritesTx(tx);
+
     const [away, cover] = await Promise.all([
       tx.user.findUnique({
         where: { id: awayUserId },
@@ -774,13 +915,13 @@ export async function startConversationCoverage(formData: FormData) {
     await lockCoverageAccounts(tx, awayUserId, cover.id);
 
     // Those clauses can only ask about `coveredByUserId`, and going away is not
-    // the only way a cover stops being one: an admin's Deactivate is a single
-    // autocommit update that takes and releases her row lock, so it can commit
-    // between the read at the top of this transaction and the lock taken just
-    // above. Under that lock her row can no longer change, so re-read it and ask
-    // the whole question again - otherwise a book moves to an account nobody can
-    // sign in as, and the refusal only ever arrives when somebody tries to end
-    // the coverage.
+    // the only way a cover stops being one: an admin can switch her off. What
+    // keeps that out is the lock on the alerts' table, taken before the first
+    // read above: a deactivation needs that table to itself, so it finishes
+    // before this transaction reads anything or waits until it ends. This
+    // re-read is a second check, under the lock on her row: without either, a
+    // book moves to an account nobody can sign in as, and the refusal only ever
+    // arrives when somebody tries to end the coverage.
     const heldCover = await tx.user.findUnique({
       where: { id: cover.id },
       select: { id: true, active: true, coveredByUserId: true },
@@ -1077,6 +1218,10 @@ export async function endConversationCoverage(formData: FormData) {
   }
 
   await prisma.$transaction(async (tx) => {
+    // Alerts move here and the returning account is written last, while a
+    // deactivation takes the two in the other order - see `announceAlertWritesTx`.
+    await announceAlertWritesTx(tx);
+
     const returning = await tx.user.findUnique({
       where: { id: returningUserId },
       select: {
@@ -1097,6 +1242,13 @@ export async function endConversationCoverage(formData: FormData) {
     }
 
     const cover = returning.coveredBy;
+
+    // Every covered thread is locked before any of its alerts is touched, the
+    // order updateConversation takes them in. Alerts move here on threads that
+    // do not, so without this the two can each hold what the other waits for.
+    await tx.$executeRaw`
+      SELECT 1 FROM "Conversation" WHERE "coveredForUserId" = ${returningUserId} ORDER BY "id" FOR NO KEY UPDATE
+    `;
 
     const covered = await tx.conversation.findMany({
       where: { coveredForUserId: returningUserId },
@@ -1348,7 +1500,23 @@ export async function endConversationCoverage(formData: FormData) {
   revalidatePath("/command-center");
 }
 
-export async function updateStaffUserStatus(formData: FormData) {
+/**
+ * Switches a staff account off or back on.
+ *
+ * Off takes the account's alerts with it, in one transaction: the ones that
+ * still need somebody go to the active managers and the rest are closed
+ * (`handOnAlertsTx`). If that cannot be written the account stays on, and the
+ * admin reads why on the row she pressed. The conversations and follow-ups stay
+ * where they are - Settings names them and points at Coverage.
+ *
+ * On brings back access and nothing else. The alerts that moved stay with the
+ * managers; the ones derived from work this account still holds are raised for
+ * it again by the next Command Center load, as they are for anybody.
+ */
+export async function updateStaffUserStatus(
+  _previous: StaffStatusResult | null,
+  formData: FormData,
+): Promise<StaffStatusResult> {
   const user = await requireUser();
   requireAdmin(user);
 
@@ -1366,54 +1534,86 @@ export async function updateStaffUserStatus(formData: FormData) {
   // Both branches report how many rows actually moved, because an audit log that
   // records something that did not happen misleads whoever reads it back while
   // reconstructing an incident - which is the only reason the table exists.
-  let changed: number;
+  try {
+    await prisma.$transaction(async (tx) => {
+      let changed: number;
+      let alerts: Awaited<ReturnType<typeof handOnAlertsTx>> | undefined;
 
-  if (active) {
-    // Reactivating leaves the cutoff alone: the sessions the person had when
-    // they were switched off must stay dead, so coming back means signing in.
-    const { count } = await prisma.user.updateMany({
-      where: { id: targetUserId, active: false },
-      data: { active: true },
-    });
+      if (active) {
+        // Reactivating leaves the cutoff alone: the sessions the person had when
+        // they were switched off must stay dead, so coming back means signing in.
+        const { count } = await tx.user.updateMany({
+          where: { id: targetUserId, active: false },
+          data: { active: true },
+        });
 
-    changed = count;
-  } else {
-    // Deactivating stamps the cutoff every session is measured against, which is
-    // also the "Access ended" time Settings shows.
-    //
-    // `active = true` in the WHERE makes only the real transition stamp it: two
-    // admins with the screen open, or one stale tab submitted five minutes late,
-    // would otherwise overwrite the cutoff with a later time and move the one
-    // number this record exists to make trustworthy. A second press on an
-    // already-inactive account matches no rows and changes nothing.
-    //
-    // The clock reading comes from the database inside the statement, not from
-    // JavaScript before it, so it is taken once the row lock is held. A value
-    // picked out here could be older than one picked by a request that commits
-    // first, which is how "access ended 2:03, last request 2:04" gets written.
-    // See recordLastSeen in src/lib/session.ts for the other half of the pair.
-    changed = await prisma.$executeRaw`
-      UPDATE "User"
-      SET "active" = false,
-          "accessEndedAt" = (clock_timestamp() AT TIME ZONE 'UTC'),
-          "updatedAt" = (clock_timestamp() AT TIME ZONE 'UTC')
-      WHERE "id" = ${targetUserId} AND "active" = true
-    `;
-  }
+        changed = count;
+      } else {
+        // First, before anything is read or locked - see the helper.
+        await stopAlertWritesTx(tx);
 
-  if (changed > 0) {
-    await prisma.auditLog.create({
-      data: {
-        userId: user.id,
-        action: "user.updateStatus",
-        entity: "User",
-        entityId: targetUserId,
-        metadata: { active },
-      },
-    });
+        // Asked again now that deactivations run one at a time. Two admins
+        // switching each other off at the same moment both passed the check
+        // above, and between them would leave nobody to take the alerts, or to
+        // sign in and undo it. With this, whoever presses Deactivate is always
+        // an active manager for the alerts to go to.
+        await tx.user.findFirstOrThrow({ where: { id: user.id, ...managerWhere }, select: { id: true } });
+
+        // Deactivating stamps the cutoff every session is measured against, which is
+        // also the "Access ended" time Settings shows.
+        //
+        // `active = true` in the WHERE makes only the real transition stamp it: two
+        // admins with the screen open, or one stale tab submitted five minutes late,
+        // would otherwise overwrite the cutoff with a later time and move the one
+        // number this record exists to make trustworthy. A second press on an
+        // already-inactive account matches no rows and changes nothing.
+        //
+        // The clock reading comes from the database inside the statement, not from
+        // JavaScript before it, so it is taken once the row lock is held. A value
+        // picked out here could be older than one picked by a request that commits
+        // first, which is how "access ended 2:03, last request 2:04" gets written.
+        // See recordLastSeen in src/lib/session.ts for the other half of the pair.
+        changed = await tx.$executeRaw`
+          UPDATE "User"
+          SET "active" = false,
+              "accessEndedAt" = (clock_timestamp() AT TIME ZONE 'UTC'),
+              "updatedAt" = (clock_timestamp() AT TIME ZONE 'UTC')
+          WHERE "id" = ${targetUserId} AND "active" = true
+        `;
+
+        if (changed > 0) {
+          alerts = await handOnAlertsTx(tx, targetUserId);
+        }
+      }
+
+      if (changed > 0) {
+        await tx.auditLog.create({
+          data: {
+            userId: user.id,
+            action: "user.updateStatus",
+            entity: "User",
+            entityId: targetUserId,
+            metadata: { active, ...(alerts ? { alerts } : {}) },
+          },
+        });
+      }
+    }, stopAlertWritesTimeout);
+  } catch (error) {
+    // The code only: a refused row can quote a customer.
+    console.error(`A staff account's status could not be changed. userId=${targetUserId} code=${databaseErrorCode(error)}`);
+
+    return {
+      ok: false,
+      message: active
+        ? "That did not save. The account is still inactive. Try again."
+        : "That did not save. The account is still active and its alerts have not moved. Try again.",
+    };
   }
 
   revalidatePath("/settings");
+  revalidatePath("/command-center");
+
+  return { ok: true };
 }
 
 export async function resetStaffPassword(formData: FormData) {

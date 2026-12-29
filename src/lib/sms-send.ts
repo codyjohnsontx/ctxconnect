@@ -11,8 +11,8 @@
  * landing in the webhook at the same instant is either in the ledger the gate
  * reads or waits for the send's row to commit; it cannot fall between them.
  * The narrow window between that commit and Twilio accepting the text is
- * Twilio's own STOP block, and when Twilio refuses with 21610 the carrier's
- * STOP becomes part of the ledger here.
+ * Twilio's own STOP block, and when Twilio answers 21610, to the send or later
+ * in its status callback, the carrier's STOP becomes part of the ledger here.
  *
  * A refusal writes no `Message`: any outbound row after the customer's last
  * text counts as attending to them (`src/lib/sla.ts`), so a refused send that
@@ -36,23 +36,29 @@ import {
   ConsentEventKind,
   ConsentMethod,
   DeliveryStatus,
-  type Department,
   type Message,
   MessageDirection,
   MessageKind,
   NotificationType,
-  type Priority,
   type Prisma,
 } from "@/generated/prisma/client";
-import { type ConsentState, classifyConsentReply, consentState } from "@/lib/consent";
+import type { ConsentState } from "@/lib/consent";
 import { lockCustomerConsent, recordConsentEvent } from "@/lib/consent-ledger";
+import { readConsentRecord, syncConsentReviewAlert } from "@/lib/consent-review";
+import { databaseErrorCode } from "@/lib/database-error";
 import { dealershipTimeZone } from "@/lib/dealership-day";
 import { getTwilioConfig } from "@/lib/env";
 import { TEXTING_NOT_CONNECTED } from "@/lib/message-delivery";
-import { notifyManagers, resolveAnsweredNotificationsTx, resolveConversationNotifications } from "@/lib/notifications";
+import {
+  logAlertNotSaved,
+  notifyManagersTx,
+  resolveAnsweredNotificationsTx,
+  resolveConversationNotifications,
+} from "@/lib/notifications";
 import { prisma } from "@/lib/prisma";
 import {
   CONTACT_WINDOW,
+  SEND_BLOCKED_ACTION,
   type SendBlock,
   type SendDecision,
   type SendPermit,
@@ -120,8 +126,6 @@ export type SendTarget = {
   conversation: {
     id: string;
     customerId: string;
-    department: Department;
-    priority: Priority;
     customer: { name: string; phone: string };
   };
   body: string;
@@ -140,9 +144,16 @@ export type SendTestHooks = {
   lookupTimeoutMs?: number;
   /** Runs inside the transaction, under the customer's lock, before the ledger is read. */
   afterLock?: (tx: Prisma.TransactionClient) => Promise<void>;
+  /** The moment the gate decides at, so a test's answer does not depend on the hour it runs. */
+  now?: Date;
 };
 
-type GateRead = { decision: SendDecision; consent: ConsentState };
+type GateRead = {
+  decision: SendDecision;
+  consent: ConsentState;
+  openReview: { askedAt: Date } | null;
+  recipientTimeZone: string;
+};
 
 /** Everything the gate reads for one send, from the ledger and the thread. */
 async function readGate(
@@ -150,12 +161,8 @@ async function readGate(
   target: { customerId: string; conversationId: string },
   now: Date,
 ): Promise<GateRead> {
-  const consent = consentState(
-    await db.consentEvent.findMany({
-      where: { customerId: target.customerId },
-      select: { id: true, channel: true, kind: true, method: true, occurredAt: true, createdAt: true },
-    }),
-  );
+  const { consent, open } = await readConsentRecord(db, target.customerId);
+  const openReview = open.length > 0 ? { askedAt: open[0].createdAt } : null;
   const lastCustomerText = await db.message.findFirst({
     where: { direction: MessageDirection.INBOUND, conversation: { customerId: target.customerId } },
     orderBy: { createdAt: "desc" },
@@ -174,50 +181,33 @@ async function readGate(
     },
     select: { createdAt: true },
   });
-  const threadReply = await db.message.findFirst({
-    where: {
-      conversationId: target.conversationId,
-      direction: MessageDirection.OUTBOUND,
-      deliveryStatus: { not: DeliveryStatus.FAILED },
-    },
-    orderBy: { createdAt: "desc" },
-    select: { createdAt: true },
+
+  const customer = await db.customer.findUniqueOrThrow({
+    where: { id: target.customerId },
+    select: { timeZone: true },
   });
+  const recipientTimeZone = customer.timeZone?.trim() || dealershipTimeZone();
 
   const decision = decideSend({
     customerId: target.customerId,
     consent,
+    openReview,
     lastCustomerTextAt: lastCustomerText?.createdAt ?? null,
-    outbound: classifyOutbound({
-      latestCustomerTextAt: threadText?.createdAt ?? null,
-      latestReplyAt: threadReply?.createdAt ?? null,
-      now,
-    }),
+    outbound: classifyOutbound({ latestCustomerTextAt: threadText?.createdAt ?? null, now }),
     sendInFlight: inFlight ? { since: inFlight.createdAt } : null,
     now,
-    recipientTimeZone: dealershipTimeZone(),
+    recipientTimeZone,
     policy: CONTACT_WINDOW,
   });
 
-  return { decision, consent };
+  return { decision, consent, openReview, recipientTimeZone };
 }
 
-async function blockFor(
-  db: Prisma.TransactionClient,
+function blockFor(
   refusal: { reason: SendRefusal; opensAt: Date | null },
-  consent: ConsentState,
-  conversationId: string,
-): Promise<SendBlock> {
-  const awaitingReview =
-    refusal.reason === "NO_CONSENT" &&
-    (
-      await db.message.findMany({
-        where: { conversationId, direction: MessageDirection.INBOUND },
-        select: { body: true },
-      })
-    ).some((text) => classifyConsentReply(text.body) === "REVIEW");
-
-  return describeRefusal(refusal, { event: consent.event, awaitingReview });
+  { consent, openReview, recipientTimeZone }: Omit<GateRead, "decision">,
+): SendBlock {
+  return describeRefusal(refusal, { event: consent.event, openReview, recipientTimeZone });
 }
 
 /** What the composer shows when the preview could not read the gate's inputs. */
@@ -227,6 +217,7 @@ export const PREVIEW_UNREADABLE: SendBlock = {
   at: null,
   instruction: "Sending stays off until it can. Reload the page to try again.",
   opensAt: null,
+  recipientTimeZone: null,
 };
 
 /**
@@ -241,14 +232,14 @@ export const PREVIEW_UNREADABLE: SendBlock = {
 export async function previewSendBlock(
   target: { customerId: string; conversationId: string },
   db: Prisma.TransactionClient = prisma,
-  hooks: Pick<SendTestHooks, "lookup" | "lookupTimeoutMs"> = {},
+  hooks: Pick<SendTestHooks, "lookup" | "lookupTimeoutMs" | "now"> = {},
 ): Promise<SendBlock | null> {
   await settleSendInFlight(target.conversationId, hooks);
 
   try {
-    const { decision, consent } = await readGate(db, target, new Date());
+    const { decision, ...read } = await readGate(db, target, hooks.now ?? new Date());
 
-    return decision.allowed ? null : await blockFor(db, decision, consent, target.conversationId);
+    return decision.allowed ? null : blockFor(decision, read);
   } catch (error) {
     console.error("The send gate's preview could not read the consent record; sending is shown as blocked.", {
       conversationId: target.conversationId,
@@ -267,7 +258,7 @@ async function auditBlocked(
   await db.auditLog.create({
     data: {
       userId: target.userId,
-      action: "sms.send.blocked",
+      action: SEND_BLOCKED_ACTION,
       entity: "Conversation",
       entityId: target.conversation.id,
       metadata: {
@@ -282,7 +273,14 @@ async function auditBlocked(
 }
 
 function refused(block: SendBlock): SendOutcome {
-  return { status: 403, payload: { error: refusalSentence(block), reason: block.reason } };
+  return {
+    status: 403,
+    payload: {
+      error: refusalSentence(block),
+      reason: block.reason,
+      ...(block.opensAt ? { opensAt: block.opensAt.toISOString() } : {}),
+    },
+  };
 }
 
 function twilioClient() {
@@ -395,15 +393,104 @@ async function recordCarrierBlock(target: SendTarget, messageId: string) {
     await tx.message.delete({ where: { id: messageId } });
     await lockCustomerConsent(tx, target.conversation.customerId);
     const [{ learnedAt }] = await tx.$queryRaw<Array<{ learnedAt: Date }>>`SELECT clock_timestamp() AS "learnedAt"`;
-    await recordConsentEvent(tx, {
-      customerId: target.conversation.customerId,
-      kind: ConsentEventKind.REVOKED,
-      method: ConsentMethod.PROVIDER_BLOCK,
-      occurredAt: learnedAt,
-      providerRef: String(TWILIO_UNSUBSCRIBED),
-    });
+    await recordProviderBlockTx(tx, target.conversation.customerId, learnedAt);
     await auditBlocked(tx, target, "REVOKED", { carrierBlock: true });
   });
+}
+
+function recordProviderBlockTx(tx: Prisma.TransactionClient, customerId: string, occurredAt: Date) {
+  return recordConsentEvent(tx, {
+    customerId,
+    kind: ConsentEventKind.REVOKED,
+    method: ConsentMethod.PROVIDER_BLOCK,
+    occurredAt,
+    providerRef: String(TWILIO_UNSUBSCRIBED),
+  });
+}
+
+/**
+ * The same block when Twilio took the text first and reported 21610 in its
+ * status callback. The text keeps its row, which the callback marks FAILED.
+ *
+ * Dated when the text was written, not when the callback arrived: callbacks
+ * come late and in any order, and a START the customer sent since the text has
+ * lifted the block, so it has to outrank this. That date is also what makes a
+ * repeated callback record nothing. The event does not name the text, because
+ * a consent event's message is shown as the customer's own words.
+ *
+ * Never throws; a block that could not be written is logged.
+ */
+export async function recordReportedCarrierBlock(text: Pick<Message, "id" | "createdAt">, customerId: string) {
+  try {
+    const recorded = await prisma.$transaction(async (tx) => {
+      await lockCustomerConsent(tx, customerId);
+      const already = await tx.consentEvent.findFirst({
+        where: { customerId, method: ConsentMethod.PROVIDER_BLOCK, occurredAt: text.createdAt },
+        select: { id: true },
+      });
+
+      if (already) {
+        return false;
+      }
+
+      await recordProviderBlockTx(tx, customerId, text.createdAt);
+
+      return true;
+    });
+
+    if (recorded) {
+      await syncConsentReviewAlert(customerId);
+    }
+  } catch (error) {
+    console.error(`A carrier block Twilio reported could not be recorded. messageId=${text.id} code=${databaseErrorCode(error)}`);
+  }
+}
+
+/**
+ * Tells managers a text already marked FAILED did not reach the customer, at
+ * the rank its thread has now. The thread's row is locked before it is read, so
+ * a priority change either is seen here or finds this alert and re-ranks it.
+ *
+ * Its own transaction, after the mark has committed: an alert that cannot be
+ * written is logged, never thrown, and leaves the text marked. The message is
+ * locked first, and still has to be FAILED, because Twilio may have reported it
+ * delivered since. Message, then thread, then alerts is the order every write
+ * that settles a send takes.
+ */
+export async function raiseFailedTextAlert(alert: {
+  title: string;
+  body: string;
+  conversationId: string;
+  messageId: string;
+}) {
+  try {
+    await prisma.$transaction(async (tx) => {
+      const failed = await tx.$queryRaw<unknown[]>`
+        SELECT 1 FROM "Message"
+        WHERE "id" = ${alert.messageId} AND "deliveryStatus" = 'FAILED'
+        FOR NO KEY UPDATE
+      `;
+
+      if (failed.length === 0) {
+        return;
+      }
+
+      await tx.$executeRaw`SELECT 1 FROM "Conversation" WHERE "id" = ${alert.conversationId} FOR NO KEY UPDATE`;
+      const current = await tx.conversation.findUniqueOrThrow({
+        where: { id: alert.conversationId },
+        select: { department: true, priority: true },
+      });
+
+      await notifyManagersTx(tx, {
+        type: NotificationType.MESSAGE_FAILED,
+        ...alert,
+        department: current.department,
+        subjectPriority: current.priority,
+      });
+    });
+  } catch (error) {
+    logAlertNotSaved(NotificationType.MESSAGE_FAILED, alert.conversationId, error);
+  }
 }
 
 /**
@@ -423,14 +510,11 @@ async function recordFailedSend(conversation: SendTarget["conversation"], messag
       return;
     }
 
-    await notifyManagers({
-      type: NotificationType.MESSAGE_FAILED,
+    await raiseFailedTextAlert({
       title: "Message failed",
       body: `${conversation.customer.name}: ${detail}`,
       conversationId: conversation.id,
       messageId,
-      department: conversation.department,
-      subjectPriority: conversation.priority,
     });
   } catch (writeError) {
     console.error("A text that did not go could not be recorded as failed.", {
@@ -560,16 +644,16 @@ export async function sendCustomerText(target: SendTarget, hooks: SendTestHooks 
       await lockCustomerConsent(tx, conversation.customerId);
       await hooks.afterLock?.(tx);
 
-      const { decision, consent } = await readGate(
+      const { decision, ...read } = await readGate(
         tx,
         { customerId: conversation.customerId, conversationId: conversation.id },
-        new Date(),
+        hooks.now ?? new Date(),
       );
 
       if (!decision.allowed) {
         await auditBlocked(tx, target, decision.reason);
 
-        return { block: await blockFor(tx, decision, consent, conversation.id) };
+        return { block: blockFor(decision, read) };
       }
 
       const message = await tx.message.create({
@@ -698,7 +782,7 @@ export async function sendCustomerText(target: SendTarget, hooks: SendTestHooks 
     return refused(
       describeRefusal(
         { reason: "REVOKED", opensAt: null },
-        { event: { method: ConsentMethod.PROVIDER_BLOCK, occurredAt: new Date() }, awaitingReview: false },
+        { event: { method: ConsentMethod.PROVIDER_BLOCK, occurredAt: new Date() }, openReview: null, recipientTimeZone: null },
       ),
     );
   }

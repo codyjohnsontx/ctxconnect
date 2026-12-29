@@ -2,13 +2,14 @@
  * Whether a text may leave for a customer right now, decided by plain code.
  *
  * The owner's rule: no recorded consent, outside quiet hours, or after a STOP
- * reply means the send is blocked, with no model involved. So does a text on
+ * reply means the send is blocked, with no model involved. So does a text that
+ * may be a stop request in other words, until a person answers it, and a text on
  * the thread that Attend handed to Twilio and has not heard back about:
  * sending is not idempotent, so a second text while the first is unconfirmed
  * may be the customer's second copy of it. This module is that rule and
  * nothing else. Its inputs are the consent ledger's answer, the clock, the
- * recipient's time zone, whether the text answers the customer or starts
- * something, whether a send is in flight on the thread, and the
+ * recipient's time zone, whether a possible stop request is open, whether the
+ * text answers the customer or starts something, whether a send is in flight on the thread, and the
  * contact-window policy. Nothing from the AI brief,
  * the draft or any model output is a parameter, and the signature is what
  * makes that visible in review.
@@ -24,12 +25,20 @@
  */
 import { ConsentMethod, SmsConsentStatus } from "@/generated/prisma/enums";
 import type { ConsentEventFacts, ConsentState } from "@/lib/consent";
+import { dailyWindow } from "@/lib/contact-window";
 
-export type SendRefusal = "NO_CONSENT" | "REVOKED" | "LAPSED" | "QUIET_HOURS" | "SEND_UNCONFIRMED";
+export type SendRefusal =
+  | "NO_CONSENT"
+  | "REVOKED"
+  | "CONSENT_REVIEW"
+  | "LAPSED"
+  | "QUIET_HOURS"
+  | "SEND_UNCONFIRMED";
 
 /**
- * `REPLY` answers a customer text from the last day that nobody has answered
- * yet; `INITIATED` is everything else, including a reply after a long silence.
+ * `REPLY` is any text on a thread the customer texted in the last day, the
+ * store's second and third included; `INITIATED` is everything else, including
+ * a reply after a long silence.
  */
 export type OutboundClass = "REPLY" | "INITIATED";
 
@@ -41,12 +50,13 @@ export type ContactWindowPolicy = (now: Date, timeZone: string) => ContactWindow
 export const ALWAYS_OPEN: ContactWindowPolicy = () => ({ open: true });
 
 /**
- * The window every send is held to. Always open until quiet hours ship; owner
- * decision 11 keeps it a one-line setting, and this is the line.
+ * The window every text the store starts is held to: 8am to 9pm where the
+ * customer is, every day (owner decision 1). Decision 11 keeps it a one-line
+ * setting, and this is the line; `ALWAYS_OPEN` in its place turns it off.
  */
-export const CONTACT_WINDOW: ContactWindowPolicy = ALWAYS_OPEN;
+export const CONTACT_WINDOW: ContactWindowPolicy = dailyWindow({ opensAtHour: 8, closesAtHour: 21 });
 
-/** How long a customer text stays one a reply answers (owner decision 1b). */
+/** How long after a customer's newest text the store may text back at any hour (owner decision 1b). */
 export const REPLY_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 /**
@@ -79,6 +89,11 @@ export type SendGateInput = {
   customerId: string;
   /** `consentState` over the customer's ledger, never the cached column. */
   consent: ConsentState;
+  /**
+   * The customer's newest possible stop request nobody has answered, on any
+   * thread, from `openStopReview`; null when there is none.
+   */
+  openReview: { askedAt: Date } | null;
   /** The customer's newest text to the store, on any thread. */
   lastCustomerTextAt: Date | null;
   outbound: OutboundClass;
@@ -89,27 +104,19 @@ export type SendGateInput = {
    */
   sendInFlight: { since: Date } | null;
   now: Date;
+  /** The zone on the customer's card, or the dealership's when the card has none. */
   recipientTimeZone: string;
   policy: ContactWindowPolicy;
 };
 
 /**
- * A text answers the customer while their newest text on this thread is newer
- * than the store's newest reply that did not fail, and no more than a day old.
- * A failed reply never reached them, so they are still waiting on an answer.
+ * A text answers the customer while their newest text on this thread is no more
+ * than a day old, whether or not the store has already replied to it.
  */
-export function classifyOutbound(thread: {
-  latestCustomerTextAt: Date | null;
-  latestReplyAt: Date | null;
-  now: Date;
-}): OutboundClass {
-  const { latestCustomerTextAt, latestReplyAt, now } = thread;
+export function classifyOutbound(thread: { latestCustomerTextAt: Date | null; now: Date }): OutboundClass {
+  const { latestCustomerTextAt, now } = thread;
 
-  if (!latestCustomerTextAt || (latestReplyAt && latestReplyAt >= latestCustomerTextAt)) {
-    return "INITIATED";
-  }
-
-  return now.getTime() - latestCustomerTextAt.getTime() <= REPLY_WINDOW_MS ? "REPLY" : "INITIATED";
+  return latestCustomerTextAt && now.getTime() - latestCustomerTextAt.getTime() <= REPLY_WINDOW_MS ? "REPLY" : "INITIATED";
 }
 
 /** The same wall-clock moment `months` calendar months earlier, in UTC, clamped to the month's last day. */
@@ -128,6 +135,11 @@ export function decideSend(input: SendGateInput): SendDecision {
 
   if (consent.status === SmsConsentStatus.REVOKED) {
     return { allowed: false, reason: "REVOKED", opensAt: null };
+  }
+
+  // Before "no consent": both refuse, and this one says what a person has to do.
+  if (input.openReview) {
+    return { allowed: false, reason: "CONSENT_REVIEW", opensAt: null };
   }
 
   if (consent.status !== SmsConsentStatus.GRANTED || !consent.event) {
@@ -171,7 +183,9 @@ export function decideSend(input: SendGateInput): SendDecision {
  * What the composer says when it will not send. `at` is the moment the
  * headline is about, finished by the composer as "on <time>" through
  * `LocalTimestamp`, because a moment printed on the server is printed in UTC
- * (see `src/lib/dealership-day.ts`); `opensAt` is when quiet hours end.
+ * (see `src/lib/dealership-day.ts`); `opensAt` is when quiet hours end, which
+ * the composer prints on her clock and on the customer's, in
+ * `recipientTimeZone`.
  */
 export type SendBlock = {
   /** `UNREADABLE` is no refusal of the gate's: the composer's preview could not ask it. */
@@ -180,6 +194,7 @@ export type SendBlock = {
   at: Date | null;
   instruction: string;
   opensAt: Date | null;
+  recipientTimeZone: string | null;
 };
 
 const RESUME_AFTER_STOP = "A START from their phone resumes texting; until then, call or email.";
@@ -189,11 +204,13 @@ export function describeRefusal(
   context: {
     /** The event the consent state rests on. */
     event: Pick<ConsentEventFacts, "method" | "occurredAt"> | null;
-    /** Whether a text of theirs was read as a possible stop request awaiting review. */
-    awaitingReview: boolean;
+    /** The open review the gate read, if any. */
+    openReview: { askedAt: Date } | null;
+    /** The zone the gate read the customer's clock in; null when the gate was not what refused. */
+    recipientTimeZone: string | null;
   },
 ): SendBlock {
-  const blank = { reason: refusal.reason, at: null, opensAt: null };
+  const blank = { reason: refusal.reason, at: null, opensAt: null, recipientTimeZone: null };
 
   switch (refusal.reason) {
     case "REVOKED": {
@@ -210,18 +227,19 @@ export function describeRefusal(
         instruction: RESUME_AFTER_STOP,
       };
     }
+    case "CONSENT_REVIEW":
+      return {
+        ...blank,
+        headline: "Possible stop request",
+        at: context.openReview?.askedAt ?? null,
+        instruction: "The store cannot text them until somebody answers it on the customer card.",
+      };
     case "NO_CONSENT":
-      return context.awaitingReview
-        ? {
-            ...blank,
-            headline: "Their text looks like it may be a stop request",
-            instruction: "A person needs to review it before the store can text them.",
-          }
-        : {
-            ...blank,
-            headline: "No consent on record, so Attend will not text this customer",
-            instruction: "A text from them to the store starts the conversation.",
-          };
+      return {
+        ...blank,
+        headline: "No consent on record, so Attend will not text this customer",
+        instruction: "A text from them to the store starts the conversation.",
+      };
     case "LAPSED":
       return {
         ...blank,
@@ -232,8 +250,9 @@ export function describeRefusal(
       return {
         ...blank,
         headline: "It is outside texting hours for this customer",
-        instruction: "The draft stays here until then.",
+        instruction: "Your draft is kept, and Attend does not send it for you.",
         opensAt: refusal.opensAt,
+        recipientTimeZone: context.recipientTimeZone,
       };
     case "SEND_UNCONFIRMED":
       return {
@@ -247,4 +266,61 @@ export function describeRefusal(
 /** The block as one sentence, for a response body that has no clock to print `at` in. */
 export function refusalSentence(block: SendBlock) {
   return `${block.headline}. ${block.instruction}`;
+}
+
+/** The `AuditLog` action a refused send is recorded under. The row holds the reason and the body's length, never the body. */
+export const SEND_BLOCKED_ACTION = "sms.send.blocked";
+
+/** How far back Settings counts refused sends. */
+export const BLOCKED_SENDS_DAYS = 7;
+
+/**
+ * Why a send was refused, as Settings lists it. A `Record` over the refusals,
+ * so a new one does not compile until it has a line here.
+ */
+const BLOCKED_SEND_LABELS: Record<SendRefusal, string> = {
+  REVOKED: "The customer had opted out",
+  CONSENT_REVIEW: "A possible stop request was waiting for an answer",
+  NO_CONSENT: "No consent on record",
+  LAPSED: `No consent and no text from the customer in ${RELATIONSHIP_MONTHS} months`,
+  QUIET_HOURS: "Outside texting hours for the customer",
+  SEND_UNCONFIRMED: "An earlier text was still being confirmed",
+};
+
+// Recorded as REVOKED with `carrierBlock`, and counted apart: Attend's record
+// allowed the text and the carrier's did not, which is the one refusal that
+// says the two records had drifted.
+const CARRIER_BLOCK = { key: "CARRIER_BLOCK", label: "The carrier held a STOP that Attend had not recorded" };
+const UNKNOWN_REASON = { key: "OTHER", label: "Another reason" };
+
+export type BlockedSendSummary = {
+  total: number;
+  /** Most frequent first; only reasons that refused something. */
+  byReason: Array<{ key: string; label: string; count: number }>;
+};
+
+/**
+ * Counts refused sends by reason from the `metadata` of their audit rows. It
+ * reads the reason and the carrier mark and nothing else, and a row it cannot
+ * read is still counted, under "Another reason".
+ */
+export function summarizeBlockedSends(metadata: readonly unknown[]): BlockedSendSummary {
+  const lines = [
+    ...Object.entries(BLOCKED_SEND_LABELS).map(([key, label]) => ({ key, label, count: 0 })),
+    { ...CARRIER_BLOCK, count: 0 },
+    { ...UNKNOWN_REASON, count: 0 },
+  ];
+
+  for (const entry of metadata) {
+    const row = typeof entry === "object" && entry !== null ? (entry as { reason?: unknown; carrierBlock?: unknown }) : {};
+    const key = row.carrierBlock === true ? CARRIER_BLOCK.key : row.reason;
+    const line = lines.find((candidate) => candidate.key === key) ?? lines[lines.length - 1];
+    line.count += 1;
+  }
+
+  return {
+    total: metadata.length,
+    // A stable sort, so reasons that tie keep the order they are declared in.
+    byReason: lines.filter((line) => line.count > 0).sort((a, b) => b.count - a.count),
+  };
 }

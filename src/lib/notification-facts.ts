@@ -78,7 +78,7 @@ export const perMessageTypes = [NotificationType.MESSAGE_FAILED] as const;
  * still waiting. The rank is not, so it is decided here, once, for every writer.
  *
  * Two kinds of alert. Most describe a thread or a follow-up and inherit its
- * rank, so an escalated thread's alert escalates with it. The three below carry
+ * rank, so an escalated thread's alert escalates with it. The four below carry
  * a floor of their own because the event is the severity: a missed response
  * clock is the dealership's worst kind of failure whatever the thread was
  * ranked at, and a text that never reached the customer is urgent work on a
@@ -102,6 +102,7 @@ const notificationRankFloors: Partial<Record<NotificationType, Priority>> = {
   [NotificationType.SLA_MISSED]: Priority.URGENT,
   [NotificationType.MESSAGE_FAILED]: Priority.HIGH,
   [NotificationType.FOLLOW_UP_OVERDUE]: Priority.HIGH,
+  [NotificationType.CONSENT_REVIEW]: Priority.HIGH,
 };
 
 // Lowest first, as prisma/schema.prisma declares the enum: the order Postgres
@@ -124,10 +125,30 @@ export function notificationPriority(
     : subjectPriority;
 }
 
+/** How long a possible stop request may wait before its alert ranks URGENT. */
+export const REVIEW_ESCALATES_AFTER_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * How the question behind a CONSENT_REVIEW alert is ranked: as its thread is,
+ * until nobody has answered it for a day. An unanswered stop request gets worse
+ * with time and nothing else about the thread shows it, so the alert climbs.
+ */
+export function reviewSubjectPriority(threadPriority: Priority, askedAt: Date, now: Date): Priority {
+  return now.getTime() - askedAt.getTime() >= REVIEW_ESCALATES_AFTER_MS ? Priority.URGENT : threadPriority;
+}
+
 /** The alerts with no floor, which rank exactly where the thread or follow-up they are about ranks. */
 export const subjectRankedNotificationTypes: NotificationType[] = Object.values(
   NotificationType,
 ).filter((type) => !(type in notificationRankFloors));
+
+/**
+ * The alerts that closing a conversation leaves standing. Closing says the
+ * thread is done; it does not say what a customer who may have asked the store
+ * to stop texting meant. Only the answer withdraws that one
+ * (`syncConsentReviewAlert` in `src/lib/consent-review.ts`).
+ */
+export const outlivesConversationTypes: NotificationType[] = [NotificationType.CONSENT_REVIEW];
 
 /**
  * The alerts that opening a conversation withdraws.
@@ -194,7 +215,8 @@ export function answeredAlertsWhere(answer: { conversationId: string; createdAt:
  * rail can show - the work is still there and the one person now doing it is
  * not told about it.
  *
- * The three types here are the ones written to `conversation.assignedUserId`.
+ * The types here are the ones written to `conversation.assignedUserId`
+ * (or to the managers, while nobody active holds the thread - `notifyAssigneeTx`).
  * Everything else on a thread is addressed to managers, who are not the ones
  * changing, and a follow-up's alerts go to the *task's* assignee - coverage
  * moves conversations, not follow-ups, and `src/lib/task-access.ts` already
@@ -204,6 +226,7 @@ export const assigneeAddressedTypes: NotificationType[] = [
   NotificationType.NEW_INBOUND_MESSAGE,
   NotificationType.CONVERSATION_ASSIGNED,
   NotificationType.CONVERSATION_REASSIGNED,
+  NotificationType.CONSENT_REVIEW,
 ];
 
 // The two lists are fixed tuples so the shapes a writer may build can be
@@ -212,6 +235,23 @@ export const assigneeAddressedTypes: NotificationType[] = [
 function names(types: readonly NotificationType[]): readonly string[] {
   return types;
 }
+
+/**
+ * The alerts that only told one person something. "This conversation is yours
+ * now" is news to whoever it was written for and asks nobody else for anything:
+ * nothing in Attend ever counts it as done, short of the thread closing.
+ *
+ * Every other type is open work - a customer waiting, a text that failed, a
+ * thread with no owner, a missed response clock, a follow-up, a possible stop
+ * request - and something real has to happen before it is withdrawn. So this
+ * names the exceptions: a type added later counts as open work until somebody
+ * decides otherwise, and is handed on rather than closed when the person holding
+ * it is switched off (`handOnAlertsTx` in `src/lib/notifications.ts`).
+ */
+export const informingNotificationTypes: NotificationType[] = [
+  NotificationType.CONVERSATION_ASSIGNED,
+  NotificationType.CONVERSATION_REASSIGNED,
+];
 
 export function notificationFactKey(notification: NotificationFact): string {
   const subject = names(followUpTypes).includes(notification.type)
@@ -234,7 +274,8 @@ export function notificationFactKey(notification: NotificationFact): string {
  * re-addressing exists to prevent, one hop later. Nothing is preserved by
  * skipping it either: `recipientUserId` is the addressee, there is no column
  * saying who resolved a row, and a thread's alerts are resolved for every
- * recipient at once.
+ * recipient at once, except a `CONSENT_REVIEW` copy whose recipient is no longer
+ * the one to tell (`syncConsentReviewAlert`).
  */
 export function assigneeAddressedNotificationsWhere(conversationIds: string[]) {
   return {
@@ -253,23 +294,21 @@ export function assigneeAddressedNotificationsWhere(conversationIds: string[]) {
  * (content/decisions/2026-08-19-thread-alerts-keep-the-text-that-raised-them.md).
  * This is the wider one, and it is the scope a rank has to be corrected over: a
  * row raised from one inbound text is never revisited by its writer - that text
- * will not arrive again - so a thread re-ranked afterwards would leave that copy
- * standing at the old rank forever. The rail reads rows in priority order before
- * collapsing them, so the stale copy decides where the whole fact is listed.
+ * will not arrive again - so a copy left at an old rank would stay there until
+ * the thread's priority is next edited (`rerankConversationNotificationsTx`).
+ * The rail reads rows in priority order before collapsing them, so the stale
+ * copy decides where the whole fact is listed.
  *
  * The recipient is deliberately not part of it, and that is what makes this the
  * whole fact rather than one person's share of it. A rank is recipient-independent
  * by construction: `notificationPriority` is given the type and the subject's
  * priority and never the recipient, so two copies of one fact cannot legitimately
  * hold different ranks. Scoping the correction per recipient therefore fixed
- * nothing and left copies that nothing would ever reach. A deactivated manager is
- * the concrete case: `updateStaffUserStatus` resolves none of their rows, and
- * `assigneeAddressedTypes` leaves UNASSIGNED_CONVERSATION out so coverage
- * re-addressing never reaches them either, while the sweep raises only for active
- * managers. That copy kept its old rank for good, and a manager's rail scope is
- * `{}`, so the rail read it, ordered it first at the stale rank, and
- * `dedupeNotificationFacts` kept the fact at that first copy's rank - a quiet
- * LOW thread sitting at the top of the rail ahead of genuinely urgent work.
+ * nothing and left copies no writer would return to - a former assignee's, on a
+ * thread reassigned by hand. Such a copy kept its old rank for good, and a
+ * manager's rail scope is `{}`, so the rail read it, ordered it first at the stale
+ * rank, and `dedupeNotificationFacts` kept the fact at that first copy's rank - a
+ * quiet LOW thread sitting at the top of the rail ahead of genuinely urgent work.
  * Widening it is also strictly fewer writes: once the first recipient's raise has
  * converged every copy, each later recipient's update in the same sweep matches
  * nothing.
@@ -646,6 +685,42 @@ export function dedupeNotificationFacts<T extends NotificationCopy>(
   return [...facts.values()]
     .sort((a, b) => a.tier - b.tier || b.shown.createdAt.getTime() - a.shown.createdAt.getTime())
     .map((fact) => fact.shown);
+}
+
+/**
+ * What each manager gets of the alerts standing on an account that has been
+ * switched off, given what each manager already has standing about the same
+ * threads and follow-ups.
+ *
+ * One alert per fact per manager, chosen the way the rail chooses between copies
+ * (`dedupeNotificationFacts`): a manager who already has the fact keeps their own
+ * row, unless the other one says more - the customer's later text, or a follow-up
+ * now late rather than due - in which case theirs is superseded by it.
+ */
+export function handOnPlan<T extends NotificationCopy & { id: string }>(
+  standing: T[],
+  heldByManagers: T[],
+  managerIds: string[],
+) {
+  const openWork = dedupeNotificationFacts(standing);
+  const copies: Array<{ alert: T; recipientUserId: string }> = [];
+  const supersededIds: string[] = [];
+
+  for (const managerId of managerIds) {
+    const held = heldByManagers.filter((row) => row.recipientUserId === managerId);
+
+    for (const alert of dedupeNotificationFacts([...held, ...openWork], managerId)) {
+      if (alert.recipientUserId === managerId) {
+        continue;
+      }
+
+      const fact = notificationFactKey(alert);
+      copies.push({ alert, recipientUserId: managerId });
+      supersededIds.push(...held.filter((row) => notificationFactKey(row) === fact).map((row) => row.id));
+    }
+  }
+
+  return { openWork, copies, supersededIds };
 }
 
 /**

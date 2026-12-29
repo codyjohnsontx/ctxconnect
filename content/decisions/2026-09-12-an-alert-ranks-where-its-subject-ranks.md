@@ -92,7 +92,11 @@ would ever reach. A manager who has been deactivated is the concrete one:
 `assigneeAddressedTypes` leaves `UNASSIGNED_CONVERSATION` out so coverage
 re-addressing never reaches them either, while the sweep raises only for active
 managers. A manager's rail scope is `{}`, so the rail reads that copy, orders it
-first at its stale rank, and lists the whole fact at that rank.
+first at its stale rank, and lists the whole fact at that rank. **Changed on
+2026-12-28:** switching an account off now takes its alerts off it
+([Alerts Leave With the Account](./2026-12-28-alerts-leave-with-the-account.md)),
+so that example no longer happens. The rule stands for a former assignee's copy
+on a thread reassigned by hand.
 
 The reconcile is cheap rather than churn: because the rank is derived, every
 writer of one fact computes the same value, so the update matches no rows unless
@@ -186,7 +190,18 @@ nothing.
   lowered, or stay HIGH on a thread later raised to URGENT, until a delivered
   status callback or closing the thread resolves it. Putting the re-rank where a
   thread's priority is edited would close it and is a write path this change
-  deliberately does not add.
+  deliberately does not add. **Narrowed on 2026-12-25, not
+  closed:** `updateConversation` now re-ranks every alert about the thread,
+  resolved ones included, in the transaction that changes the priority
+  (`rerankConversationNotificationsTx`), and an assignment, a customer's text and
+  a failed text each raise their alert from the priority read under the thread's
+  row lock. So new alerts and priority edits keep the rank right from here on,
+  with one exception. A Command Center load that began before a priority edit can
+  put the thread's unassigned and failed-message alerts back to the old rank
+  until the next load, which corrects a failed text's alert only while that text
+  is still among the newest 25.
+  Nothing corrects the rows already stored: an alert stored earlier with an old
+  rank keeps it until its conversation's priority is changed or it is cleared.
 - **The guard against a new writer is textual.** A scan over the alert writers
   fails on a rank handed in as a constant. It matches the code as written today
   and a sufficiently indirect writer would slip past, the same best-effort bar

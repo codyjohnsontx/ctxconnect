@@ -4,8 +4,10 @@ import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, it } from "node:test";
 import {
+  REVIEW_ESCALATES_AFTER_MS,
   notificationFactKey,
   notificationPriority,
+  reviewSubjectPriority,
   sameFactNotificationsWhere,
   subjectRankedNotificationTypes,
 } from "../src/lib/notification-facts";
@@ -75,6 +77,19 @@ describe("how an alert ranks", () => {
       notificationPriority(NotificationType.FOLLOW_UP_OVERDUE, Priority.LOW),
       Priority.HIGH,
     );
+    assert.equal(notificationPriority(NotificationType.CONSENT_REVIEW, Priority.LOW), Priority.HIGH);
+  });
+
+  it("raises a possible stop request to URGENT once it has waited a day", () => {
+    const askedAt = new Date("2026-10-20T15:00:00Z");
+    const ranked = (waited: number) =>
+      notificationPriority(
+        NotificationType.CONSENT_REVIEW,
+        reviewSubjectPriority(Priority.LOW, askedAt, new Date(askedAt.getTime() + waited)),
+      );
+
+    assert.equal(ranked(REVIEW_ESCALATES_AFTER_MS - 1), Priority.HIGH);
+    assert.equal(ranked(REVIEW_ESCALATES_AFTER_MS), Priority.URGENT);
   });
 
   it("keeps an URGENT follow-up URGENT when it goes late", () => {
@@ -163,10 +178,9 @@ describe("which rows one raise re-ranks", () => {
 
   it("does not constrain the recipient, so one raise converges every copy", () => {
     // A rank is recipient-independent by construction, so there is no copy this
-    // may legitimately skip. The one it used to skip belonged to a manager since
-    // deactivated: nothing resolves their rows, the sweep never raises for them
-    // again, and a manager's rail reads every recipient's rows, so that stale
-    // copy took the fact's slot at the top of the list.
+    // may legitimately skip. The one it used to skip belonged to somebody no
+    // writer raises for any more, and a manager's rail reads every recipient's
+    // rows, so that stale copy took the fact's slot at the top of the list.
     const clause = sameFactNotificationsWhere({
       ...threadAlert,
       type: NotificationType.UNASSIGNED_CONVERSATION,

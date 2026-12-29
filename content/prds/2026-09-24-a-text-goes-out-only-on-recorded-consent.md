@@ -2,7 +2,10 @@
 
 ## Status
 
-In Progress - PRs 1 (the consent ledger) and 2 (the single choke point) of 5 built.
+Built - PRs 1 (the consent ledger), 2 (the single choke point), 3 (review
+alerts and staff records), 4 (quiet hours) and 5 (audit surfaces, runbook and demo). PR 3 ships only after the Twilio console
+steps of decision 8. The runbook's consent scenarios have not been run against a
+real Twilio number yet; only the owner can run them.
 
 ## Date
 
@@ -103,14 +106,14 @@ Five PRs, in order:
    call, a permit type only the gate can make, no Message row on a refusal, an
    `AuditLog` row instead, `Message.consentEventId`, Twilio 21610 recorded as a
    revocation, and the 18-month rule for business-initiated texts (decision 6).
-3. **Keywords, review alerts and staff-recorded events.** The review alert for
+3. **Keywords, review alerts and staff-recorded events** (built). The review alert for
    stop requests in other words, HELP stored with no reply, and the profile
    card actions to record a stop request, a verbal or written consent, or a
    correction.
-4. **Quiet hours.** 8am to 9pm in the customer's zone (decision 1), with the
+4. **Quiet hours** (built). 8am to 9pm in the customer's zone (decision 1), with the
    24-hour reply exemption (decision 1b), and `Customer.timeZone` on the card.
-5. **Audit surfaces, runbook and demo.** Consent history on the card, a
-   blocked-sends count, runbook scenarios and a demo beat.
+5. **Audit surfaces, runbook and demo** (built). Consent history on the card, a
+   blocked-texts count in Settings, runbook scenarios and a demo step.
 
 ## Non-Goals
 
@@ -134,6 +137,22 @@ Five PRs, in order:
 3. The customer texts START. Texting is allowed again, since that moment.
 4. A customer imported with no text and no recorded consent reads "No consent
    on record" everywhere and cannot be texted until a record exists.
+5. A customer texts "please stop texting me". Their consent does not change, but
+   every text to them is blocked and an alert goes to whoever holds the thread.
+   The composer says "Possible stop request" and leads to the customer card,
+   where a person reads the text and presses "Record opt-out" or "Not a stop
+   request".
+6. A customer agrees to texts in person, signs a form, or asks by phone not to be
+   texted. The advisor records it on the customer card with what was said, and
+   reads what the record will do before saving it.
+7. An advisor starts a text at 10pm. Attend refuses it and says when texting opens,
+   on their clock and on the customer's. They can go on writing: the draft is kept, Send
+   is held until texting opens, and nothing sends it for them.
+8. Anyone who can open one of a customer's conversations reads the consent
+   history on the customer card: every event, oldest first, with how it
+   happened, the evidence and who recorded it.
+9. A manager or admin opens Settings and reads how many texts Attend refused in
+   the last 7 days, by reason.
 
 ## Requirements
 
@@ -175,7 +194,86 @@ PR 1:
 - Given `docs/twilio-local-verification.md` scenario 3 replayed, then STOP and
   START each write exactly one `ConsentEvent` and a replay writes nothing.
 
-PRs 2 to 5 carry the acceptance checks in the plan's section 11, amended by
+PR 3:
+
+- Given a customer with consent texts a possible stop request, then no consent
+  event is written, the next text to them on any thread is refused with 403
+  `CONSENT_REVIEW`, and a HIGH alert quoting the text goes to the thread's
+  assignee, or to the managers when nobody holds it.
+- Given an open possible stop request, when the customer texts something
+  ordinary, or staff read, answer, reassign or close the thread, then the block
+  and the alert stay. An exact STOP or START, or a staff record made since,
+  settles both.
+- Given "Record opt-out", then a `REVOKED / STAFF_RECORDED_REQUEST` event names
+  the text as its evidence. Given "Not a stop request", then an `AuditLog` row
+  says who answered. If the customer has no consent event and no other open
+  possible stop request, that text is also recorded as texting first
+  (`GRANTED / CUSTOMER_TEXTED_FIRST`, dated when they sent it), and the card says
+  so before the press. Otherwise no event is written.
+- Given the alert cannot be saved, then the text is stored, the block holds, the
+  log names an error code and not the customer's words, and the next Command
+  Center load raises the alert.
+- Given a staff record with an empty evidence box, then the form says so and
+  nothing is saved.
+- Given a consent recorded with a date before the customer's STOP, then they stay
+  opted out.
+- Given HELP arrives, then it is stored, no event is written and Attend sends
+  nothing.
+
+PR 4:
+
+- Given a text the store starts, then on a Tuesday it is refused at 07:59, goes at
+  08:00 and at 20:59, and is refused at 21:00 with the opening at 08:00 on
+  Wednesday. Sunday is the same as any other day.
+- Given 2026-03-08 and 2026-11-01, when the clocks change, then the customer's wall
+  clock decides, not the UTC offset.
+- Given a customer whose card says Mountain, at 08:30 Central, then a text to them is
+  refused and one to a Central customer goes.
+- Given a text the store starts at 22:00, then the answer is 403 `QUIET_HOURS` with
+  the opening time, no message is saved, and the composer says when texting opens on
+  the advisor's clock and on the customer's.
+- Given quiet hours, then the message box still takes a draft and only Send is held.
+  Given a STOP, no consent or an open possible stop request, then the box stays locked.
+- Given a thread open when texting opens, then Send becomes usable and the draft is
+  still there. The server decides again when it is pressed. Given the server still
+  answers with quiet hours, or cannot be reached, then the page asks again.
+- Given the demo account outside the hours, then its composer holds Send the same way.
+- Given a customer text from the last 24 hours, then any text on that thread goes at
+  any hour, also when the store has already replied: the customer texts at 21:30, the
+  store replies at 21:31, and a second text at 21:32 goes. A text more than 24 hours
+  after the customer's newest one is held to the window.
+- Given a STOP or an open possible stop request at 22:00, then that is the reason
+  shown, not quiet hours.
+- Given a time zone Attend does not know, then the customer card refuses to save it.
+
+PR 5:
+
+- Given Lena Ortiz's card in the seeded data, then `Consent history` shows
+  "Texting allowed", "they texted first" and "Opted out", "they replied STOP",
+  each with its date, and the message box says why it will not send. Her own
+  words show under each event only on a freshly seeded database (see Risks).
+- Given any customer, then the history lists every event of the ledger, oldest
+  first, ends on the event the badge rests on, and says each one in the badge's
+  words (`tests/consent-history.test.ts`).
+- Given a staff-recorded event, then its line names who recorded it and when,
+  beside when the customer acted.
+- Given an event recorded from a text on a conversation the reader cannot open,
+  then the event is listed and its words are not sent to her browser.
+- Given a long history, about 12 events on a 360 pixel wide screen, then every
+  event is on the card with nothing to press, nothing cut off and no sideways
+  scroll.
+- Given Settings opened by a manager or an admin, then `Blocked texts` shows
+  how many sends were refused in the last 7 days, by reason, or "No texts were
+  blocked in the last 7 days." Other roles do not see it.
+- Given `docs/twilio-local-verification.md`, then scenarios 12 to 19 cover OPT
+  OUT, "stop please", HELP, a send after STOP, the carrier block 21610, a
+  possible stop request answered both ways, and quiet hours, each marked as not
+  yet run against a real Twilio number.
+- **Not met yet:** the scenarios run once against a real Twilio number, with
+  the `OptOutType` values Twilio sent written into the runbook's results table.
+  That needs the owner's phone and the Twilio console, so the table is empty.
+
+PR 2 carries the acceptance checks in the plan's section 11, amended by
 owner decisions 1, 1b and 6 above.
 
 ## Edge Cases
@@ -186,8 +284,15 @@ owner decisions 1, 1b and 6 above.
   consent event.
 - An ordinary text after STOP restores nothing (decision 4).
 - A possible stop request in other words ("stop texting me") writes no event in
-  PR 1 and, in particular, does not count as texting first. PR 3 raises the
-  review alert.
+  the ledger when it arrives, and does not count as texting first. It blocks
+  until somebody answers it (PR 3). Once a person has decided it was ordinary
+  ("Can I stop by Saturday? Text me"), it does count as texting first when the
+  customer has no consent event.
+- A possible stop request landing while an advisor presses Send: both take the
+  customer's lock, so the text is either sent before the request was stored or
+  refused after it.
+- A consent being saved while a STOP lands: the record is refused, because the
+  customer's record is no longer the one the advisor read.
 - A staff-recorded event dated before a later STOP does not outrank the STOP:
   the ledger orders by when the customer acted.
 - A STOP and a START landing together are recorded one after the other; the
@@ -203,6 +308,23 @@ owner decisions 1, 1b and 6 above.
   matching where they ended up comes last; then by id. Never by a random
   event id.
 
+- A thread left open overnight asks the server again a few seconds after texting
+  opens, and every half minute while it is still refused, so the composer does not go
+  on refusing.
+- A browser that does not know the customer's zone prints the opening time on the
+  advisor's clock alone.
+- A thread left open past 9pm still shows an open composer; the send is refused and
+  the draft stays.
+- "Not a stop request" is not in the consent history (PR 5): the answer is an
+  audit row and no event of the ledger. Where it also records the text as the
+  customer texting first, that event is listed. "Record opt-out" is an event and
+  is listed.
+- An event whose text was since deleted keeps its line in the history, with no
+  words under it.
+- A refused send is counted when Send is pressed and the gate says no. A message
+  box that was already locked when the thread opened refuses nothing, so it adds
+  nothing to the count in Settings.
+
 ## Data Requirements
 
 - `ConsentEvent`: customer, phone copied at write time, channel, kind, method,
@@ -211,14 +333,18 @@ owner decisions 1, 1b and 6 above.
 - `Customer.smsConsent` and `Customer.smsConsentEventId`, replacing
   `smsOptedIn`, `smsOptedOut`, `optedInAt`, `optedOutAt`. `OptInEvent` is
   dropped once backfilled.
+- `Customer.timeZone` (PR 4): nullable, an IANA zone; null means the dealership's.
 - Before the migration runs against production, the owner runs the read-only
   count in the plan's section 4.6 and puts the numbers in the PR.
+- PR 5 adds no column and no migration. The history reads `ConsentEvent`; the
+  count reads the `AuditLog` rows with action `sms.send.blocked`, which hold a
+  reason and the body's length and never the body.
 
 ## Analytics / Success Metrics
 
 No real usage metrics yet. Signals to track after launch: blocked sends by
-reason (PR 5's Settings count), customers at `NONE` after the DMS import, and
-review alerts older than one business day.
+reason (on Settings since PR 5, for the last 7 days), customers at `NONE` after
+the DMS import, and review alerts older than one business day.
 
 ## Risks
 
@@ -228,14 +354,49 @@ review alerts older than one business day.
 - Deploy skew: the old columns are dropped, so code still running from the
   previous deploy fails on customer reads until the new build takes over.
 - A review alert nobody acts on (PR 3) is a violation at ten business days; the
-  alert must escalate.
-- Clock and zone bugs are invisible locally (PR 4).
+  alert ranks URGENT after a day and nothing but an answer withdraws it. It
+  climbs when somebody opens the Command Center, which is where the sweep runs.
+- Texts already stored when PR 3 ships are read by the same rule, so a customer
+  whose old text reads as a possible stop request is blocked, and alerted about,
+  until somebody answers it.
+- Merged before the console steps of decision 8, customers get Twilio's
+  standard replies, which do not name the dealership, while Attend stays silent;
+  and if YES is not an opt-in keyword there, a YES after a STOP shows texting
+  allowed in Attend while Twilio refuses the text.
+- Known limit (PR 5): a demo reseed, which the demo deployment runs nightly,
+  leaves a seeded customer's consent history alone but deletes the texts its
+  events quote. After the first one the events are listed without the
+  customer's words, and their dates stay those of the first seed while the
+  thread's texts carry newer ones. Presenting the words needs a freshly seeded
+  database.
+- Clock and zone bugs are invisible locally (PR 4), so every test names its instant and
+  its zone, and the suite is run on machines set to UTC and to Pacific time.
 
 ## Open Questions
 
 - The three legal questions in decision 11, for counsel.
 - Reassigned numbers: decision 6's 18-month rule limits exposure but does not
   detect a number that changed hands.
+
+- Who may record consent. Built as whoever may edit the customer's details, the
+  smallest rule the app already had. Limiting a grant over an opt-out to managers
+  is one check in `recordCustomerConsent`.
+- How long a possible stop request waits before its alert ranks URGENT. Built as
+  24 hours by the clock (`REVIEW_ESCALATES_AFTER_MS`), not business hours.
+
+
+- Whether the demo should show a blocked customer in the advisor's own lane.
+  Answered 2026-12-26: yes. Lena Ortiz's seeded conversation was a general
+  enquiry held by the manager, so `View demo` could not open it and the demo
+  step signed in as the general manager. Her thread is now a Service one held
+  by the service advisor, `View demo` opens it, and the queue the script
+  describes has seven rows where it had six.
+- Whether a "Not a stop request" answer belongs on the customer card. Left off:
+  it is an audit row, not a consent event, and listing it means reading a second
+  source into the history.
+- Whether Settings should also count a message box that was locked before
+  anyone pressed Send. Built as refused sends only, which is what the audit log
+  holds.
 
 ## Tickets
 
@@ -312,16 +473,14 @@ PR 2:
   (decision 6) or `QUIET_HOURS`. The permit's brand is a symbol the module
   never exports. `describeRefusal` is the composer's copy and replaces PR 1's
   `consentBlockMessage`.
-- A reply answers the customer's newest text on the thread while it is newer
-  than the store's newest reply that did not fail and no more than 24 hours
-  old. A failed reply never reached them, so they are still owed one.
+- A text is a `REPLY` while the customer's newest text on the thread is no more than
+  24 hours old, whether or not the store has already replied to it.
 - Decision 6 is checked only for `INITIATED` texts: the grant or the
   customer's newest text on any thread must be within 18 calendar months
   (UTC, clamped to the month's end). A reply always rests on a text from the
   last day, so it cannot lapse.
-- Quiet hours are wired with `CONTACT_WINDOW = ALWAYS_OPEN`; PR 4 replaces that
-  one line. A reply already skips the window (decision 1b), and the recipient's
-  zone is the dealership's until `Customer.timeZone` exists.
+- The gate takes the contact window as a policy, `CONTACT_WINDOW`, and a reply
+  skips it (decision 1b). PR 4 below sets the hours and the recipient's zone.
 - `src/lib/sms-send.ts` `sendCustomerText` locks the customer row, reads the
   ledger and the thread, and either writes the `Message` as `QUEUED` with
   `consentEventId` or writes `AuditLog` `sms.send.blocked` (reason, user,
@@ -339,6 +498,64 @@ PR 2:
   (`UNREADABLE`) rather than taking the thread page down, never as allowed.
 - `Message.consentEventId` is nullable: texts sent before PR 2 name no grant.
 
+PR 3:
+
+- The open question is never stored. `openStopReview` in `src/lib/consent.ts`
+  derives it from the customer's texts, the ledger and the answers staff gave,
+  and the send gate reads it under the customer's lock. So the block does not
+  depend on the alert.
+- What settles a text is `answersReview` on `consentMethodRules`, decided for
+  every method. A customer texting first does not, and neither does a record of
+  something that happened before the text.
+- "Not a stop request" is an `AuditLog` row (`consent.review.not_a_stop`), not a
+  `ConsentEvent`, because the answer is staff's act and not the customer's. The
+  text is the customer's act, so when their ledger is empty and no other question
+  is open, the same transaction records it as `CUSTOMER_TEXTED_FIRST` at the
+  text's own time. A STOP since then outranks it.
+- `syncConsentReviewAlert` in `src/lib/consent-review.ts` is the only thing that
+  raises or withdraws the `CONSENT_REVIEW` alert. It runs after the text or the
+  answer has committed, when the thread's holder, department or priority is
+  changed by hand, and again for everyone on each Command Center load.
+- `previewConsentRecord` in `src/lib/consent-record.ts` says what a record will
+  do; the card shows it and the action decides again from it. A grant is refused
+  if the record changed since she read it, and over an opt-out she has to tick a
+  box. A stop request dated before the consent in force is refused, because it
+  would stop nothing. A consent dated after a STOP but before a possible stop
+  request they sent since lifts the STOP and leaves texts blocked on that
+  request, and the card says so.
+- `OptOutType` is kept as the event's `providerRef`. Attend's own keyword rule
+  decides; the one thing Twilio's value adds is a STOP on a word Attend does not
+  list. It never grants.
+- The demo account cannot save a consent record: its visitors share one account
+  and the ledger is never reset.
+
+PR 4:
+
+- `CONTACT_WINDOW` in `src/lib/send-gate.ts` is still the one line that sets the hours:
+  `dailyWindow({ opensAtHour: 8, closesAtHour: 21 })`, from `src/lib/contact-window.ts`.
+- The wall-clock helpers `dealership-day.ts` had moved to `src/lib/time-zones.ts`,
+  because the customer's hours and the dealership's day read a clock the same way.
+- The gate reads `Customer.timeZone` under the customer's lock, with the ledger. A
+  reply never asks for the zone, so a zone nobody can read does not hold one.
+- The opening time leaves the server as an instant and is printed in the browser on
+  both clocks; the scan in `tests/dealership-day.test.ts` refuses it anywhere else.
+
+PR 5:
+
+- `src/lib/consent-history.ts` is database-free: `consentHistory` puts the
+  ledger in `consentHistoryOrder`, the order `consentState` picks the newest by,
+  and says each event through `describeConsentEvent`, which reads the same words
+  as `describeConsent`. The card never reads the cached status for it.
+- Evidence is a staff note or the customer's text. It is shown only to a reader
+  who can open one of the customer's conversations, and a text on a thread she
+  cannot open is withheld on the server. `getConsentHistory` in
+  `src/lib/data.ts` logs the customer id and an error code, never the row.
+- `summarizeBlockedSends` in `src/lib/send-gate.ts` counts by reason from the
+  audit rows' `metadata`. A carrier refusal (21610) is recorded as `REVOKED`
+  with `carrierBlock` and is counted on a line of its own, because it is the one
+  refusal that says Attend's record and the carrier's had drifted.
+- The window is the last 7 days by the clock, not 7 dealership days.
+
 ## Feature Notes
 
 A compliance rule turned into product design: the owner's "hard rule, not a
@@ -347,3 +564,14 @@ single pure function every surface reads, rather than a model or a checkbox.
 The scope was cut into five reviewable PRs, and the twelve owner decisions were
 taken one at a time, two of them against the recommendation. No live usage
 metrics yet.
+
+The last PR is the audit surface: the record a dispute would be answered from is
+on the customer card in the words the badge uses, and the count of refused sends
+is the first number the feature produces. It counts refusals, not customers
+protected, and the real-number verification is written down as still owed
+rather than assumed.
+
+Captures, in `content/feature-assets/2026-12-26-consent-history/`: the seeded
+opted-out customer's card on a phone, and the blocked-texts card in Settings on
+a phone, counting sends refused on a local database. The README has the card at
+desktop width (`public/screenshots/consent-history.png`).

@@ -676,9 +676,16 @@ describe("the cached consent status", { skip: !databaseUrl && "TEST_DATABASE_URL
   });
 
   it("equals consentState over the ledger for every customer in the database", async () => {
-    const customers = await prisma.customer.findMany({
-      select: { id: true, name: true, smsConsent: true, smsConsentEventId: true, consentEvents: true },
-    });
+    // Prisma reads the customers and their events in two statements, and other
+    // suites write to this database meanwhile. One snapshot for both, or an
+    // event committed between them reads as a cache that is wrong.
+    const customers = await prisma.$transaction(
+      (tx) =>
+        tx.customer.findMany({
+          select: { id: true, name: true, smsConsent: true, smsConsentEventId: true, consentEvents: true },
+        }),
+      { isolationLevel: "RepeatableRead" },
+    );
 
     for (const customer of customers) {
       const truth = consentState(customer.consentEvents);

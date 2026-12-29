@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ConsentBadge } from "@/components/consent-badge";
 import { cachedConsentState, describeConsent } from "@/lib/consent";
+import { customersWithOpenReview } from "@/lib/consent-review";
 import { describeOtherDepartments } from "@/lib/conversation-access";
 import { getCustomers } from "@/lib/data";
 import { requireUser } from "@/lib/session";
@@ -15,7 +16,7 @@ const rowClassName = `grid gap-1 border-b border-border px-4 py-3 last:border-0 
 
 export default async function CustomersPage() {
   const user = await requireUser();
-  const customers = await getCustomers(user);
+  const [customers, underReview] = await Promise.all([getCustomers(user), customersWithOpenReview()]);
 
   return (
     <div className="p-4 lg:p-6">
@@ -47,7 +48,7 @@ export default async function CustomersPage() {
                 {elsewhere ? <div className="text-200 text-text-muted">{elsewhere}</div> : null}
               </div>
               <div>
-                <ConsentBadge consent={describeConsent(cachedConsentState(customer))} />
+                <ConsentBadge consent={describeConsent(cachedConsentState(customer), underReview.has(customer.id) ? { askedAt: null } : null)} />
               </div>
             </>
           );

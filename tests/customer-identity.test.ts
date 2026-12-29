@@ -8,6 +8,7 @@ import {
   CUSTOMER_NAME_TOO_LONG,
   CUSTOMER_NOTES_MAX_LENGTH,
   CUSTOMER_NOTES_TOO_LONG,
+  CUSTOMER_TIME_ZONE_INVALID,
   UNNAMED_CUSTOMER_PROMPT,
   checkCustomerProfile,
   customerProfileDraft,
@@ -17,8 +18,8 @@ import {
   preferredContactLabel,
 } from "../src/lib/customer-identity";
 
-function draft(overrides: Partial<{ name: string; email: string; notes: string }> = {}) {
-  return { name: "Marcus Hale", email: "", notes: "", ...overrides };
+function draft(overrides: Partial<{ name: string; email: string; notes: string; timeZone: string }> = {}) {
+  return { name: "Marcus Hale", email: "", notes: "", timeZone: "", ...overrides };
 }
 
 describe("placeholderCustomerName", () => {
@@ -70,6 +71,7 @@ describe("checkCustomerProfile", () => {
       name: "Marcus Hale",
       email: null,
       notes: null,
+      timeZone: null,
     });
   });
 
@@ -135,30 +137,59 @@ describe("checkCustomerProfile", () => {
   });
 });
 
+describe("the customer's time zone", () => {
+  it("stores the same as the store as nothing, and any real zone by its name", () => {
+    for (const [timeZone, stored] of [
+      ["", null],
+      ["  ", null],
+      ["America/Denver", "America/Denver"],
+      [" Europe/London ", "Europe/London"],
+    ] as const) {
+      const result = checkCustomerProfile(draft({ timeZone }));
+
+      assert.equal(result.ok && result.values.timeZone, stored);
+    }
+  });
+
+  it("refuses a zone nobody can read a clock in, before it can hold a text", () => {
+    for (const timeZone of ["America/Phonix", "Mountain", "-06:00"]) {
+      const result = checkCustomerProfile(draft({ timeZone }));
+
+      assert.equal(!result.ok && result.message, CUSTOMER_TIME_ZONE_INVALID, timeZone);
+    }
+  });
+
+  it("is a change worth saving on its own", () => {
+    assert.equal(isSameCustomerProfile(draft(), draft({ timeZone: "America/Denver" })), false);
+  });
+});
+
 describe("customerProfileDraft", () => {
   it("turns the stored row into fields, with nothing standing in for empty", () => {
     assert.deepEqual(
-      customerProfileDraft({ name: "Marcus Hale", phone: "+15125559911", email: null, notes: null }),
-      { name: "Marcus Hale", email: "", notes: "" },
+      customerProfileDraft({ name: "Marcus Hale", phone: "+15125559911", email: null, notes: null, timeZone: null }),
+      { name: "Marcus Hale", email: "", notes: "", timeZone: "" },
     );
   });
 
   it("leaves the name box empty rather than making her delete Attend's guess", () => {
     assert.deepEqual(
-      customerProfileDraft({ name: "Unknown 9911", phone: "+15125559911", email: null, notes: null }),
-      { name: "", email: "", notes: "" },
+      customerProfileDraft({ name: "Unknown 9911", phone: "+15125559911", email: null, notes: null, timeZone: null }),
+      { name: "", email: "", notes: "", timeZone: "" },
     );
   });
 
   it("round-trips a saved profile back to the same values", () => {
-    const saved = checkCustomerProfile(draft({ email: "marcus@example.com", notes: "Wants Saturday." }));
+    const saved = checkCustomerProfile(
+      draft({ email: "marcus@example.com", notes: "Wants Saturday.", timeZone: "America/Denver" }),
+    );
 
     assert.equal(saved.ok, true);
     assert.equal(
       saved.ok &&
         isSameCustomerProfile(
           customerProfileDraft({ ...saved.values, phone: "+15125559911" }),
-          draft({ email: "marcus@example.com", notes: "Wants Saturday." }),
+          draft({ email: "marcus@example.com", notes: "Wants Saturday.", timeZone: "America/Denver" }),
         ),
       true,
     );
@@ -201,6 +232,7 @@ describe("what an unnamed customer costs", () => {
       CUSTOMER_NAME_REQUIRED,
       CUSTOMER_EMAIL_INVALID,
       CUSTOMER_NOTES_TOO_LONG,
+      CUSTOMER_TIME_ZONE_INVALID,
     ]) {
       for (const jargon of ["null", "database", "field", "Customer.", "record", "API", "_ID"]) {
         assert.ok(!sentence.includes(jargon), `${sentence} should not say ${jargon}`);
