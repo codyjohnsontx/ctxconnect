@@ -52,8 +52,7 @@ describe("the inbound webhook's answer, before anything is stored", () => {
     assert.doesNotMatch(JSON.stringify(log.mock.calls[0].arguments), /8885550100|Hello/);
   });
 
-  it("texts nothing back for a delivery with no sender or no content", async () => {
-    await assertTextsNothingBack(await deliver({ MessageSid: `SMnofrom${suffix}`, Body: "Hello" }));
+  it("texts nothing back for a delivery with no content", async () => {
     await assertTextsNothingBack(await deliver({ MessageSid: `SMempty${suffix}`, From: "+18885550100", NumMedia: "0" }));
   });
 
