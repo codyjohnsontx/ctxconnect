@@ -42,8 +42,9 @@ import {
   NotificationType,
   type Prisma,
 } from "@/generated/prisma/client";
-import { type ConsentState, classifyConsentReply, consentState } from "@/lib/consent";
+import type { ConsentState } from "@/lib/consent";
 import { lockCustomerConsent, recordConsentEvent } from "@/lib/consent-ledger";
+import { readConsentRecord } from "@/lib/consent-review";
 import { dealershipTimeZone } from "@/lib/dealership-day";
 import { getTwilioConfig } from "@/lib/env";
 import { TEXTING_NOT_CONNECTED } from "@/lib/message-delivery";
@@ -143,7 +144,7 @@ export type SendTestHooks = {
   afterLock?: (tx: Prisma.TransactionClient) => Promise<void>;
 };
 
-type GateRead = { decision: SendDecision; consent: ConsentState };
+type GateRead = { decision: SendDecision; consent: ConsentState; openReview: { askedAt: Date } | null };
 
 /** Everything the gate reads for one send, from the ledger and the thread. */
 async function readGate(
@@ -151,12 +152,8 @@ async function readGate(
   target: { customerId: string; conversationId: string },
   now: Date,
 ): Promise<GateRead> {
-  const consent = consentState(
-    await db.consentEvent.findMany({
-      where: { customerId: target.customerId },
-      select: { id: true, channel: true, kind: true, method: true, occurredAt: true, createdAt: true },
-    }),
-  );
+  const { consent, open } = await readConsentRecord(db, target.customerId);
+  const openReview = open.length > 0 ? { askedAt: open[0].createdAt } : null;
   const lastCustomerText = await db.message.findFirst({
     where: { direction: MessageDirection.INBOUND, conversation: { customerId: target.customerId } },
     orderBy: { createdAt: "desc" },
@@ -188,6 +185,7 @@ async function readGate(
   const decision = decideSend({
     customerId: target.customerId,
     consent,
+    openReview,
     lastCustomerTextAt: lastCustomerText?.createdAt ?? null,
     outbound: classifyOutbound({
       latestCustomerTextAt: threadText?.createdAt ?? null,
@@ -200,25 +198,14 @@ async function readGate(
     policy: CONTACT_WINDOW,
   });
 
-  return { decision, consent };
+  return { decision, consent, openReview };
 }
 
-async function blockFor(
-  db: Prisma.TransactionClient,
+function blockFor(
   refusal: { reason: SendRefusal; opensAt: Date | null },
-  consent: ConsentState,
-  conversationId: string,
-): Promise<SendBlock> {
-  const awaitingReview =
-    refusal.reason === "NO_CONSENT" &&
-    (
-      await db.message.findMany({
-        where: { conversationId, direction: MessageDirection.INBOUND },
-        select: { body: true },
-      })
-    ).some((text) => classifyConsentReply(text.body) === "REVIEW");
-
-  return describeRefusal(refusal, { event: consent.event, awaitingReview });
+  { consent, openReview }: Omit<GateRead, "decision">,
+): SendBlock {
+  return describeRefusal(refusal, { event: consent.event, openReview });
 }
 
 /** What the composer shows when the preview could not read the gate's inputs. */
@@ -247,9 +234,9 @@ export async function previewSendBlock(
   await settleSendInFlight(target.conversationId, hooks);
 
   try {
-    const { decision, consent } = await readGate(db, target, new Date());
+    const { decision, ...read } = await readGate(db, target, new Date());
 
-    return decision.allowed ? null : await blockFor(db, decision, consent, target.conversationId);
+    return decision.allowed ? null : blockFor(decision, read);
   } catch (error) {
     console.error("The send gate's preview could not read the consent record; sending is shown as blocked.", {
       conversationId: target.conversationId,
@@ -605,7 +592,7 @@ export async function sendCustomerText(target: SendTarget, hooks: SendTestHooks 
       await lockCustomerConsent(tx, conversation.customerId);
       await hooks.afterLock?.(tx);
 
-      const { decision, consent } = await readGate(
+      const { decision, ...read } = await readGate(
         tx,
         { customerId: conversation.customerId, conversationId: conversation.id },
         new Date(),
@@ -614,7 +601,7 @@ export async function sendCustomerText(target: SendTarget, hooks: SendTestHooks 
       if (!decision.allowed) {
         await auditBlocked(tx, target, decision.reason);
 
-        return { block: await blockFor(tx, decision, consent, conversation.id) };
+        return { block: blockFor(decision, read) };
       }
 
       const message = await tx.message.create({
@@ -743,7 +730,7 @@ export async function sendCustomerText(target: SendTarget, hooks: SendTestHooks 
     return refused(
       describeRefusal(
         { reason: "REVOKED", opensAt: null },
-        { event: { method: ConsentMethod.PROVIDER_BLOCK, occurredAt: new Date() }, awaitingReview: false },
+        { event: { method: ConsentMethod.PROVIDER_BLOCK, occurredAt: new Date() }, openReview: null },
       ),
     );
   }

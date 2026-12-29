@@ -2,13 +2,14 @@
  * Whether a text may leave for a customer right now, decided by plain code.
  *
  * The owner's rule: no recorded consent, outside quiet hours, or after a STOP
- * reply means the send is blocked, with no model involved. So does a text on
+ * reply means the send is blocked, with no model involved. So does a text that
+ * may be a stop request in other words, until a person answers it, and a text on
  * the thread that Attend handed to Twilio and has not heard back about:
  * sending is not idempotent, so a second text while the first is unconfirmed
  * may be the customer's second copy of it. This module is that rule and
  * nothing else. Its inputs are the consent ledger's answer, the clock, the
- * recipient's time zone, whether the text answers the customer or starts
- * something, whether a send is in flight on the thread, and the
+ * recipient's time zone, whether a possible stop request is open, whether the
+ * text answers the customer or starts something, whether a send is in flight on the thread, and the
  * contact-window policy. Nothing from the AI brief,
  * the draft or any model output is a parameter, and the signature is what
  * makes that visible in review.
@@ -25,7 +26,13 @@
 import { ConsentMethod, SmsConsentStatus } from "@/generated/prisma/enums";
 import type { ConsentEventFacts, ConsentState } from "@/lib/consent";
 
-export type SendRefusal = "NO_CONSENT" | "REVOKED" | "LAPSED" | "QUIET_HOURS" | "SEND_UNCONFIRMED";
+export type SendRefusal =
+  | "NO_CONSENT"
+  | "REVOKED"
+  | "CONSENT_REVIEW"
+  | "LAPSED"
+  | "QUIET_HOURS"
+  | "SEND_UNCONFIRMED";
 
 /**
  * `REPLY` answers a customer text from the last day that nobody has answered
@@ -79,6 +86,11 @@ export type SendGateInput = {
   customerId: string;
   /** `consentState` over the customer's ledger, never the cached column. */
   consent: ConsentState;
+  /**
+   * The customer's newest possible stop request nobody has answered, on any
+   * thread, from `openStopReview`; null when there is none.
+   */
+  openReview: { askedAt: Date } | null;
   /** The customer's newest text to the store, on any thread. */
   lastCustomerTextAt: Date | null;
   outbound: OutboundClass;
@@ -128,6 +140,11 @@ export function decideSend(input: SendGateInput): SendDecision {
 
   if (consent.status === SmsConsentStatus.REVOKED) {
     return { allowed: false, reason: "REVOKED", opensAt: null };
+  }
+
+  // Before "no consent": both refuse, and this one says what a person has to do.
+  if (input.openReview) {
+    return { allowed: false, reason: "CONSENT_REVIEW", opensAt: null };
   }
 
   if (consent.status !== SmsConsentStatus.GRANTED || !consent.event) {
@@ -189,8 +206,8 @@ export function describeRefusal(
   context: {
     /** The event the consent state rests on. */
     event: Pick<ConsentEventFacts, "method" | "occurredAt"> | null;
-    /** Whether a text of theirs was read as a possible stop request awaiting review. */
-    awaitingReview: boolean;
+    /** The open review the gate read, if any. */
+    openReview: { askedAt: Date } | null;
   },
 ): SendBlock {
   const blank = { reason: refusal.reason, at: null, opensAt: null };
@@ -210,18 +227,19 @@ export function describeRefusal(
         instruction: RESUME_AFTER_STOP,
       };
     }
+    case "CONSENT_REVIEW":
+      return {
+        ...blank,
+        headline: "Possible stop request",
+        at: context.openReview?.askedAt ?? null,
+        instruction: "The store cannot text them until somebody answers it on the customer card.",
+      };
     case "NO_CONSENT":
-      return context.awaitingReview
-        ? {
-            ...blank,
-            headline: "Their text looks like it may be a stop request",
-            instruction: "A person needs to review it before the store can text them.",
-          }
-        : {
-            ...blank,
-            headline: "No consent on record, so Attend will not text this customer",
-            instruction: "A text from them to the store starts the conversation.",
-          };
+      return {
+        ...blank,
+        headline: "No consent on record, so Attend will not text this customer",
+        instruction: "A text from them to the store starts the conversation.",
+      };
     case "LAPSED":
       return {
         ...blank,

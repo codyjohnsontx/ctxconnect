@@ -1210,6 +1210,7 @@ describe("the alerts that follow a thread", () => {
     // conversations, not follow-ups, and src/lib/task-access.ts already lets
     // the department work one either way.
     assert.deepEqual([...assigneeAddressedTypes].sort(), [
+      NotificationType.CONSENT_REVIEW,
       NotificationType.CONVERSATION_ASSIGNED,
       NotificationType.CONVERSATION_REASSIGNED,
       NotificationType.NEW_INBOUND_MESSAGE,

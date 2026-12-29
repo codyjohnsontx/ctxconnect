@@ -6,11 +6,12 @@ import { useRouter } from "next/navigation";
 import { addInternalNote } from "@/app/actions";
 import { LocalTimestamp } from "@/components/local-timestamp";
 import { Alert } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonLink } from "@/components/ui/button";
 import { Select, Textarea } from "@/components/ui/field";
 import { SHOW_NOTE_EVENT } from "@/lib/brief-forms";
 import { addDemoReply, demoRepliesKey } from "@/lib/demo-replies";
 import { type Draft, draftStorageKey, parseDraft, serializeDraft } from "@/lib/drafts";
+import { CUSTOMER_CONSENT_ID } from "@/lib/consent-record";
 import { type SendOutcome, demoSendOutcome, sendOutcome, showsSendError } from "@/lib/send-answer";
 import type { SendBlock } from "@/lib/send-gate";
 import { smsTooLong } from "@/lib/sms-length";
@@ -454,7 +455,17 @@ export function MessageComposer({
       {sendBlock ? (
         // A wait is a warning; a customer who cannot be texted is critical, the
         // same tone the consent badge in the header already carries.
-        <Alert variant={sendBlock.reason === "SEND_UNCONFIRMED" || sendBlock.reason === "QUIET_HOURS" ? "warning" : "critical"} inline>
+        <Alert
+          variant={sendBlock.reason === "SEND_UNCONFIRMED" || sendBlock.reason === "QUIET_HOURS" ? "warning" : "critical"}
+          inline
+          action={
+            sendBlock.reason === "CONSENT_REVIEW" ? (
+              <ButtonLink href={`#${CUSTOMER_CONSENT_ID}`} variant="secondary" size="sm">
+                Answer it
+              </ButtonLink>
+            ) : null
+          }
+        >
           {sendBlock.headline}
           {sendBlock.at ? (
             <>

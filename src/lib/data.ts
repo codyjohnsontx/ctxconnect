@@ -18,6 +18,7 @@ import {
   scopedConversationWhere,
   unreachableDepartments,
 } from "@/lib/conversation-access";
+import { syncConsentReviewAlerts } from "@/lib/consent-review";
 import { coverageLandsOn, openConversationWhere } from "@/lib/coverage";
 import { withoutHeldBack } from "@/lib/demo-visit";
 import { getIntegrationHealth } from "@/lib/env";
@@ -681,7 +682,7 @@ export async function getCommandCenterData(
   focusParam?: string,
   { heldBackBriefPhone }: HeldBackBrief = {},
 ) {
-  await syncOperationalNotifications();
+  await Promise.all([syncOperationalNotifications(), syncConsentReviewAlerts()]);
 
   const scope = scopedConversationWhere(user);
   const now = new Date();

@@ -129,6 +129,7 @@ describe("nothing hands a server action a wall clock", () => {
     assert.deepEqual(
       pickers,
       [
+        join("src", "components", "customer-consent.tsx"),
         join("src", "components", "follow-up-due-date.tsx"),
         join("src", "components", "reschedule-follow-up.tsx"),
       ].sort(),

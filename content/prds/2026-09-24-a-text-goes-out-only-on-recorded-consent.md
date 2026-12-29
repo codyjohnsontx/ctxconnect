@@ -2,7 +2,9 @@
 
 ## Status
 
-In Progress - PRs 1 (the consent ledger) and 2 (the single choke point) of 5 built.
+In Progress - PRs 1 (the consent ledger), 2 (the single choke point) and 3 (review
+alerts and staff records) of 5 built. PR 3 ships only after the Twilio console
+steps of decision 8.
 
 ## Date
 
@@ -103,7 +105,7 @@ Five PRs, in order:
    call, a permit type only the gate can make, no Message row on a refusal, an
    `AuditLog` row instead, `Message.consentEventId`, Twilio 21610 recorded as a
    revocation, and the 18-month rule for business-initiated texts (decision 6).
-3. **Keywords, review alerts and staff-recorded events.** The review alert for
+3. **Keywords, review alerts and staff-recorded events** (built). The review alert for
    stop requests in other words, HELP stored with no reply, and the profile
    card actions to record a stop request, a verbal or written consent, or a
    correction.
@@ -134,6 +136,14 @@ Five PRs, in order:
 3. The customer texts START. Texting is allowed again, since that moment.
 4. A customer imported with no text and no recorded consent reads "No consent
    on record" everywhere and cannot be texted until a record exists.
+5. A customer texts "please stop texting me". Their consent does not change, but
+   every text to them is blocked and an alert goes to whoever holds the thread.
+   The composer says "Possible stop request" and leads to the customer card,
+   where a person reads the text and presses "Record opt-out" or "Not a stop
+   request".
+6. A customer agrees to texts in person, signs a form, or asks by phone not to be
+   texted. The advisor records it on the customer card with what was said, and
+   reads what the record will do before saving it.
 
 ## Requirements
 
@@ -175,7 +185,33 @@ PR 1:
 - Given `docs/twilio-local-verification.md` scenario 3 replayed, then STOP and
   START each write exactly one `ConsentEvent` and a replay writes nothing.
 
-PRs 2 to 5 carry the acceptance checks in the plan's section 11, amended by
+PR 3:
+
+- Given a customer with consent texts a possible stop request, then no consent
+  event is written, the next text to them on any thread is refused with 403
+  `CONSENT_REVIEW`, and a HIGH alert quoting the text goes to the thread's
+  assignee, or to the managers when nobody holds it.
+- Given an open possible stop request, when the customer texts something
+  ordinary, or staff read, answer, reassign or close the thread, then the block
+  and the alert stay. An exact STOP or START, or a staff record made since,
+  settles both.
+- Given "Record opt-out", then a `REVOKED / STAFF_RECORDED_REQUEST` event names
+  the text as its evidence. Given "Not a stop request", then an `AuditLog` row
+  says who answered. If the customer has no consent event and no other open
+  possible stop request, that text is also recorded as texting first
+  (`GRANTED / CUSTOMER_TEXTED_FIRST`, dated when they sent it), and the card says
+  so before the press. Otherwise no event is written.
+- Given the alert cannot be saved, then the text is stored, the block holds, the
+  log names an error code and not the customer's words, and the next Command
+  Center load raises the alert.
+- Given a staff record with an empty evidence box, then the form says so and
+  nothing is saved.
+- Given a consent recorded with a date before the customer's STOP, then they stay
+  opted out.
+- Given HELP arrives, then it is stored, no event is written and Attend sends
+  nothing.
+
+PRs 2, 4 and 5 carry the acceptance checks in the plan's section 11, amended by
 owner decisions 1, 1b and 6 above.
 
 ## Edge Cases
@@ -186,8 +222,15 @@ owner decisions 1, 1b and 6 above.
   consent event.
 - An ordinary text after STOP restores nothing (decision 4).
 - A possible stop request in other words ("stop texting me") writes no event in
-  PR 1 and, in particular, does not count as texting first. PR 3 raises the
-  review alert.
+  the ledger when it arrives, and does not count as texting first. It blocks
+  until somebody answers it (PR 3). Once a person has decided it was ordinary
+  ("Can I stop by Saturday? Text me"), it does count as texting first when the
+  customer has no consent event.
+- A possible stop request landing while an advisor presses Send: both take the
+  customer's lock, so the text is either sent before the request was stored or
+  refused after it.
+- A consent being saved while a STOP lands: the record is refused, because the
+  customer's record is no longer the one the advisor read.
 - A staff-recorded event dated before a later STOP does not outrank the STOP:
   the ledger orders by when the customer acted.
 - A STOP and a START landing together are recorded one after the other; the
@@ -228,7 +271,15 @@ review alerts older than one business day.
 - Deploy skew: the old columns are dropped, so code still running from the
   previous deploy fails on customer reads until the new build takes over.
 - A review alert nobody acts on (PR 3) is a violation at ten business days; the
-  alert must escalate.
+  alert ranks URGENT after a day and nothing but an answer withdraws it. It
+  climbs when somebody opens the Command Center, which is where the sweep runs.
+- Texts already stored when PR 3 ships are read by the same rule, so a customer
+  whose old text reads as a possible stop request is blocked, and alerted about,
+  until somebody answers it.
+- Merged before the console steps of decision 8, customers get Twilio's
+  standard replies, which do not name the dealership, while Attend stays silent;
+  and if YES is not an opt-in keyword there, a YES after a STOP shows texting
+  allowed in Attend while Twilio refuses the text.
 - Clock and zone bugs are invisible locally (PR 4).
 
 ## Open Questions
@@ -236,6 +287,12 @@ review alerts older than one business day.
 - The three legal questions in decision 11, for counsel.
 - Reassigned numbers: decision 6's 18-month rule limits exposure but does not
   detect a number that changed hands.
+
+- Who may record consent. Built as whoever may edit the customer's details, the
+  smallest rule the app already had. Limiting a grant over an opt-out to managers
+  is one check in `recordCustomerConsent`.
+- How long a possible stop request waits before its alert ranks URGENT. Built as
+  24 hours by the clock (`REVIEW_ESCALATES_AFTER_MS`), not business hours.
 
 ## Tickets
 
@@ -338,6 +395,37 @@ PR 2:
   `LocalTimestamp` in the browser. A read that throws shows sending as blocked
   (`UNREADABLE`) rather than taking the thread page down, never as allowed.
 - `Message.consentEventId` is nullable: texts sent before PR 2 name no grant.
+
+PR 3:
+
+- The open question is never stored. `openStopReview` in `src/lib/consent.ts`
+  derives it from the customer's texts, the ledger and the answers staff gave,
+  and the send gate reads it under the customer's lock. So the block does not
+  depend on the alert.
+- What settles a text is `answersReview` on `consentMethodRules`, decided for
+  every method. A customer texting first does not, and neither does a record of
+  something that happened before the text.
+- "Not a stop request" is an `AuditLog` row (`consent.review.not_a_stop`), not a
+  `ConsentEvent`, because the answer is staff's act and not the customer's. The
+  text is the customer's act, so when their ledger is empty and no other question
+  is open, the same transaction records it as `CUSTOMER_TEXTED_FIRST` at the
+  text's own time. A STOP since then outranks it.
+- `syncConsentReviewAlert` in `src/lib/consent-review.ts` is the only thing that
+  raises or withdraws the `CONSENT_REVIEW` alert. It runs after the text or the
+  answer has committed, when the thread's holder, department or priority is
+  changed by hand, and again for everyone on each Command Center load.
+- `previewConsentRecord` in `src/lib/consent-record.ts` says what a record will
+  do; the card shows it and the action decides again from it. A grant is refused
+  if the record changed since she read it, and over an opt-out she has to tick a
+  box. A stop request dated before the consent in force is refused, because it
+  would stop nothing. A consent dated after a STOP but before a possible stop
+  request they sent since lifts the STOP and leaves texts blocked on that
+  request, and the card says so.
+- `OptOutType` is kept as the event's `providerRef`. Attend's own keyword rule
+  decides; the one thing Twilio's value adds is a STOP on a word Attend does not
+  list. It never grants.
+- The demo account cannot save a consent record: its visitors share one account
+  and the ledger is never reset.
 
 ## Feature Notes
 
