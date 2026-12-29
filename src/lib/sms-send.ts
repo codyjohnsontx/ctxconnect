@@ -11,8 +11,8 @@
  * landing in the webhook at the same instant is either in the ledger the gate
  * reads or waits for the send's row to commit; it cannot fall between them.
  * The narrow window between that commit and Twilio accepting the text is
- * Twilio's own STOP block, and when Twilio refuses with 21610 the carrier's
- * STOP becomes part of the ledger here.
+ * Twilio's own STOP block, and when Twilio answers 21610, to the send or later
+ * in its status callback, the carrier's STOP becomes part of the ledger here.
  *
  * A refusal writes no `Message`: any outbound row after the customer's last
  * text counts as attending to them (`src/lib/sla.ts`), so a refused send that
@@ -44,7 +44,8 @@ import {
 } from "@/generated/prisma/client";
 import type { ConsentState } from "@/lib/consent";
 import { lockCustomerConsent, recordConsentEvent } from "@/lib/consent-ledger";
-import { readConsentRecord } from "@/lib/consent-review";
+import { readConsentRecord, syncConsentReviewAlert } from "@/lib/consent-review";
+import { databaseErrorCode } from "@/lib/database-error";
 import { dealershipTimeZone } from "@/lib/dealership-day";
 import { getTwilioConfig } from "@/lib/env";
 import { TEXTING_NOT_CONNECTED } from "@/lib/message-delivery";
@@ -392,15 +393,57 @@ async function recordCarrierBlock(target: SendTarget, messageId: string) {
     await tx.message.delete({ where: { id: messageId } });
     await lockCustomerConsent(tx, target.conversation.customerId);
     const [{ learnedAt }] = await tx.$queryRaw<Array<{ learnedAt: Date }>>`SELECT clock_timestamp() AS "learnedAt"`;
-    await recordConsentEvent(tx, {
-      customerId: target.conversation.customerId,
-      kind: ConsentEventKind.REVOKED,
-      method: ConsentMethod.PROVIDER_BLOCK,
-      occurredAt: learnedAt,
-      providerRef: String(TWILIO_UNSUBSCRIBED),
-    });
+    await recordProviderBlockTx(tx, target.conversation.customerId, learnedAt);
     await auditBlocked(tx, target, "REVOKED", { carrierBlock: true });
   });
+}
+
+function recordProviderBlockTx(tx: Prisma.TransactionClient, customerId: string, occurredAt: Date) {
+  return recordConsentEvent(tx, {
+    customerId,
+    kind: ConsentEventKind.REVOKED,
+    method: ConsentMethod.PROVIDER_BLOCK,
+    occurredAt,
+    providerRef: String(TWILIO_UNSUBSCRIBED),
+  });
+}
+
+/**
+ * The same block when Twilio took the text first and reported 21610 in its
+ * status callback. The text keeps its row, which the callback marks FAILED.
+ *
+ * Dated when the text was written, not when the callback arrived: callbacks
+ * come late and in any order, and a START the customer sent since the text has
+ * lifted the block, so it has to outrank this. That date is also what makes a
+ * repeated callback record nothing. The event does not name the text, because
+ * a consent event's message is shown as the customer's own words.
+ *
+ * Never throws; a block that could not be written is logged.
+ */
+export async function recordReportedCarrierBlock(text: Pick<Message, "id" | "createdAt">, customerId: string) {
+  try {
+    const recorded = await prisma.$transaction(async (tx) => {
+      await lockCustomerConsent(tx, customerId);
+      const already = await tx.consentEvent.findFirst({
+        where: { customerId, method: ConsentMethod.PROVIDER_BLOCK, occurredAt: text.createdAt },
+        select: { id: true },
+      });
+
+      if (already) {
+        return false;
+      }
+
+      await recordProviderBlockTx(tx, customerId, text.createdAt);
+
+      return true;
+    });
+
+    if (recorded) {
+      await syncConsentReviewAlert(customerId);
+    }
+  } catch (error) {
+    console.error(`A carrier block Twilio reported could not be recorded. messageId=${text.id} code=${databaseErrorCode(error)}`);
+  }
 }
 
 /**
