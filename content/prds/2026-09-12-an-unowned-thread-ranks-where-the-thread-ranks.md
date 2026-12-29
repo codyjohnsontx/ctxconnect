@@ -125,11 +125,9 @@ rail can be trusted.
   re-ranking its alerts. What is still open is recorded under "The re-rank
   reaches a fact only when a writer raises it again" in the
   [decision log](../decisions/2026-09-12-an-alert-ranks-where-its-subject-ranks.md).
-- Deactivating a staff member resolves none of their notification rows, so those
-  copies stand indefinitely; after this change they at least converge to the
-  right rank and collapse into one rail slot, which makes it row-growth hygiene
-  for people who have left rather than a wrong-rank harm, and it is filed as its
-  own piece of work.
+- **Deactivating a staff member resolved none of their notification rows.**
+  Closed on 2026-12-28 by
+  [Alerts Leave With the Account](./2026-12-28-alerts-leave-with-the-account.md).
 - The guard against a future writer ranking an alert itself is a textual scan
   over the writers, which is best-effort rather than a proof.
 - **The sweep now reads one more statement on every Command Center load**, to

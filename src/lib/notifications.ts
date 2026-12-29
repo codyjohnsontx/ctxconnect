@@ -21,6 +21,8 @@ import {
   answeredAlertsWhere,
   assigneeAddressedNotificationsWhere,
   followUpTypes,
+  handOnPlan,
+  informingNotificationTypes,
   latestCustomerTextsQuery,
   notificationFactCountQuery,
   notificationPriority,
@@ -179,11 +181,12 @@ async function createIfMissingWithClient(
   await client.notification.createMany({ data: [data], skipDuplicates: true });
 }
 
+async function activeManagers(client: NotificationDbClient) {
+  return client.user.findMany({ where: managerWhere, select: { id: true } });
+}
+
 async function notifyManagersWithClient(client: NotificationDbClient, draft: NotificationDraft) {
-  const managers = await client.user.findMany({
-    where: managerWhere,
-    select: { id: true },
-  });
+  const managers = await activeManagers(client);
 
   await Promise.all(
     managers.map((manager) =>
@@ -314,6 +317,9 @@ async function reviveNotifications(where: Prisma.NotificationWhereInput) {
       }
     }),
   );
+
+  // A row goes back to whoever it was addressed to, who may have left since.
+  await handOnAlertsOfInactiveStaff();
 }
 
 /**
@@ -329,15 +335,196 @@ export function logAlertNotSaved(type: NotificationType, conversationId: string,
   );
 }
 
+/**
+ * Says this transaction will write alerts, before it reads who is active.
+ *
+ * Switching an account off (`stopAlertWritesTx`) waits for every transaction
+ * that has said so, and holds back any that has not. So a writer that calls this
+ * first and then finds somebody active can address an alert to them, and the
+ * deactivation will see it; and one held back reads them as inactive. It is the
+ * lock any write to the table takes anyway, only taken sooner, and writers never
+ * wait for each other on it.
+ *
+ * A transaction that locks a staff row and also writes alerts has to call this
+ * before it takes the staff row - both coverage actions do - because a
+ * deactivation takes the two in that order. The alert about a customer's text and
+ * the possible stop request call it before they lock the thread or the customer,
+ * so that the customer's next text never waits for a deactivation to be stored.
+ */
+export async function announceAlertWritesTx(client: Prisma.TransactionClient) {
+  await client.$executeRaw`LOCK TABLE "Notification" IN ROW EXCLUSIVE MODE`;
+}
+
+/**
+ * Holds every alert writer back until this transaction ends. Reading alerts is
+ * unaffected.
+ *
+ * A row lock cannot do this job, because the alert that would be left behind is
+ * one another transaction has not inserted yet. And because nobody else can be
+ * part way through writing alerts while this is held, a deactivation never waits
+ * for an alert row, so it cannot deadlock with a writer over one. Call it before
+ * the transaction locks anything else, for the same reason, and run the
+ * transaction with `stopAlertWritesTimeout`.
+ *
+ * The writers held back give up after Prisma's default of five seconds, and an
+ * alert about a customer's text is not raised a second time. So this one has to
+ * give up first: a second for each statement, waiting for a lock included, on
+ * top of the three `stopAlertWritesTimeout` allows, is four at the most.
+ */
+export async function stopAlertWritesTx(client: Prisma.TransactionClient) {
+  await client.$executeRaw`SET LOCAL statement_timeout = '1s'`;
+  await client.$executeRaw`LOCK TABLE "Notification" IN SHARE ROW EXCLUSIVE MODE`;
+}
+
+/** For every transaction that calls `stopAlertWritesTx`, which says why it is short. */
+export const stopAlertWritesTimeout = { timeout: 3_000 };
+
 export async function notifyManagersTx(client: Prisma.TransactionClient, draft: NotificationDraft) {
+  await announceAlertWritesTx(client);
   await notifyManagersWithClient(client, draft);
 }
 
+/**
+ * Tells whoever holds the thread or follow-up. An account that has been switched
+ * off holds it in name only: open work goes to the managers instead, and an
+ * alert that would only have informed that person goes to nobody.
+ */
 export async function notifyAssigneeTx(
   client: Prisma.TransactionClient,
   draft: AddressedNotificationDraft,
 ) {
-  await createIfMissingWithClient(client, draft);
+  await announceAlertWritesTx(client);
+  const recipient = await client.user.findUnique({
+    where: { id: draft.recipientUserId },
+    select: { active: true },
+  });
+
+  if (!recipient || recipient.active) {
+    await createIfMissingWithClient(client, draft);
+  } else if (!informingNotificationTypes.includes(draft.type)) {
+    await notifyManagersWithClient(client, draft);
+  }
+}
+
+/**
+ * Takes every standing alert off an account that has been switched off.
+ *
+ * 1. What only informed that person is closed.
+ * 2. All open work goes to the active managers, also on a thread a colleague
+ *    holds by now. They get copies of the stored rows rather than fresh alerts,
+ *    so each keeps its wording, rank, department, due time and age: a customer
+ *    has been waiting since they texted, not since somebody left. What each
+ *    manager gets is `handOnPlan`'s to decide.
+ *
+ * The account's own rows are resolved, never deleted.
+ *
+ * Runs under `stopAlertWritesTx`, after the account is inactive, so
+ * `managerWhere` already leaves out a manager being switched off. Throws rather
+ * than close open work nobody is there to receive.
+ */
+export async function handOnAlertsTx(client: Prisma.TransactionClient, userId: string) {
+  return handOnStandingAlertsTx(client, { recipientUserId: userId });
+}
+
+async function handOnStandingAlertsTx(client: Prisma.TransactionClient, which: Prisma.NotificationWhereInput) {
+  const active = { ...which, ...activeNotificationWhere };
+  const resolved = () => ({ status: NotificationStatus.RESOLVED, resolvedAt: new Date() });
+
+  const { count: closed } = await client.notification.updateMany({
+    where: { AND: [active, { type: { in: informingNotificationTypes } }] },
+    data: resolved(),
+  });
+
+  const standing = await client.notification.findMany({ where: active });
+  const managers = (await activeManagers(client)).map((manager) => manager.id);
+  const held = await client.notification.findMany({
+    where: {
+      recipientUserId: { in: managers },
+      ...activeNotificationWhere,
+      OR: [
+        { conversationId: { in: standing.flatMap((row) => row.conversationId ?? []) } },
+        { taskId: { in: standing.flatMap((row) => row.taskId ?? []) } },
+      ],
+    },
+  });
+  const { openWork, copies, supersededIds } = handOnPlan(standing, held, managers);
+
+  if (openWork.length > 0 && managers.length === 0) {
+    throw new Error("There is no active manager to take these alerts.");
+  }
+
+  const handedOnIds = standing
+    .filter((row) => !row.recipientUserId || !managers.includes(row.recipientUserId))
+    .map((row) => row.id);
+
+  // Before the copies go in: one may stand for the same stored alert.
+  await client.notification.updateMany({
+    where: { id: { in: [...handedOnIds, ...supersededIds] } },
+    data: resolved(),
+  });
+  await client.notification.createMany({
+    data: copies.map(({ alert, recipientUserId }) => ({
+      type: alert.type,
+      status: alert.status,
+      title: alert.title,
+      body: alert.body,
+      recipientUserId,
+      actorUserId: alert.actorUserId,
+      conversationId: alert.conversationId,
+      taskId: alert.taskId,
+      messageId: alert.messageId,
+      department: alert.department,
+      priority: alert.priority,
+      dueAt: alert.dueAt,
+      createdAt: alert.createdAt,
+    })),
+    skipDuplicates: true,
+  });
+
+  return { toManagers: openWork.length, closed };
+}
+
+/**
+ * The same for any account already switched off that still has an alert standing.
+ *
+ * Two things leave one. The operational sweep and a revived alert are written
+ * outside a transaction, so an account can be switched off between their reading
+ * who is active and writing the row. And accounts switched off before Attend
+ * handed alerts on kept all of theirs. One small query when there is nothing to
+ * do, which is nearly always.
+ *
+ * Never throws: the alerts stand where they are until the next Command Center
+ * load, which is what they did before.
+ */
+export async function handOnAlertsOfInactiveStaff() {
+  let left: Array<{ id: string }>;
+
+  try {
+    left = await prisma.user.findMany({
+      where: { active: false, notifications: { some: activeNotificationWhere } },
+      select: { id: true },
+    });
+  } catch (error) {
+    console.error(`Alerts on inactive accounts could not be looked up. code=${databaseErrorCode(error)}`);
+    return;
+  }
+
+  for (const { id } of left) {
+    try {
+      await prisma.$transaction(async (tx) => {
+        await stopAlertWritesTx(tx);
+
+        // Switched back on since the list was read: those alerts are theirs.
+        if (await tx.user.findFirst({ where: { id, active: false }, select: { id: true } })) {
+          await handOnAlertsTx(tx, id);
+        }
+      }, stopAlertWritesTimeout);
+    } catch (error) {
+      console.error(
+        `Alerts on an inactive account could not be handed on. userId=${id} code=${databaseErrorCode(error)}`,
+      );
+    }
+  }
 }
 
 /**
@@ -452,9 +639,10 @@ export async function recordStaffNote(note: { conversationId: string; senderUser
  *
  * Takes only the thread's new holder, never the old one. Every row of these
  * types belongs to whoever was holding the conversation - they are
- * written by `notifyAssignee` to `Conversation.assignedUserId`. The exception is
- * `CONSENT_REVIEW`, which managers hold only while nobody has the thread, so
- * their copies are out of date too once it has a holder. The alerts always
+ * written by `notifyAssigneeTx` to `Conversation.assignedUserId`. The exception is
+ * the copies managers hold because nobody active had the thread, or because the
+ * person they were addressed to was switched off, and those are out of date too
+ * once coverage gives the thread an active holder. The alerts always
  * addressed to managers (`SLA_MISSED`, `MESSAGE_FAILED`,
  * `UNASSIGNED_CONVERSATION`) are other types that `assigneeAddressedTypes`
  * already excludes. So there is no manager's copy a `from` filter should
@@ -487,6 +675,10 @@ export async function recordStaffNote(note: { conversationId: string; senderUser
  * where any long-lived thread already stands and is not something a hand-off
  * creates - see `notificationScanLimit` for where the bound belongs and why it
  * is filed separately.
+ *
+ * A holder who has been switched off holds the thread in name only, so the
+ * outstanding open work goes to the managers instead (`handOnStandingAlertsTx`)
+ * and only the resolved history is re-addressed to that account.
  */
 export async function readdressAssigneeNotificationsTx(
   client: Prisma.TransactionClient,
@@ -498,6 +690,16 @@ export async function readdressAssigneeNotificationsTx(
   }
 
   const onTheseThreads = assigneeAddressedNotificationsWhere(conversationIds);
+  const holder = await client.user.findUniqueOrThrow({ where: { id: to }, select: { active: true } });
+
+  if (!holder.active) {
+    await handOnStandingAlertsTx(client, onTheseThreads);
+    await client.notification.updateMany({
+      where: { ...onTheseThreads, status: NotificationStatus.RESOLVED, recipientUserId: { not: to } },
+      data: { recipientUserId: to },
+    });
+    return;
+  }
 
   // Withdraw the copies before moving anything. Which copies stand does not
   // depend on who holds them - the fact key leaves the recipient out - so the
@@ -631,7 +833,7 @@ export async function syncOperationalNotifications() {
         status: { in: [TaskStatus.OPEN, TaskStatus.IN_PROGRESS] },
         dueDate: { lte: todayEnd },
       },
-      include: { customer: true },
+      include: { customer: true, assignedUser: { select: { active: true } } },
     }),
     prisma.conversation.findMany({
       where: {
@@ -705,7 +907,9 @@ export async function syncOperationalNotifications() {
 
       await notifyManagers(notification);
 
-      if (task.assignedUserId) {
+      // The managers have just been told, so an assignee whose account is
+      // switched off needs no copy.
+      if (task.assignedUserId && task.assignedUser?.active) {
         await notifyAssignee({
           ...notification,
           recipientUserId: task.assignedUserId,
@@ -750,4 +954,6 @@ export async function syncOperationalNotifications() {
       });
     }),
   );
+
+  await handOnAlertsOfInactiveStaff();
 }
