@@ -33,8 +33,9 @@ already had.
 - The first turn carries how many follow-ups are open, overdue, and high or urgent priority,
   so those still count as a risk when the model does not look them up.
 - Any refused, unknown or failed tool ends in no brief, the same as a provider failure.
-- A reply template with a blank in it is not offered, because the message box does not
-  hold Send on a blank that arrives inside a brief's reply.
+- A reply template with a blank in it is not offered. In a brief's reply the message box
+  holds Send only on a missing customer or dealership name, so any other blank could be
+  texted.
 - The trace stores how many rows each tool returned, and each row's id with the short facts
   that can change later: a follow-up's status, priority and due time, a vehicle's mileage
   and relationship, and when each row was last updated. Text is left out on purpose:

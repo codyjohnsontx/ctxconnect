@@ -223,9 +223,9 @@ const TOOLS: Record<string, { description: string; read: (scope: ToolScope) => P
         dealershipName,
         unit: vehicles[0] ? `${vehicles[0].year} ${vehicles[0].make} ${vehicles[0].model}` : null,
       };
-      // A template with a blank left in it is not offered. The composer holds
-      // Send on the blanks a template inserts itself, not on one that reaches
-      // the box inside a brief's reply, so the blank could be texted.
+      // A template with a blank left in it is not offered. In a brief's reply
+      // the composer holds Send only on the customer's and the dealership's
+      // name, so any other blank could be texted.
       const ready = templates
         .map(({ id, name, body, updatedAt }) => ({ id, name, updatedAt, filled: fillTemplate(body, context) }))
         .filter(({ filled }) => filled.blanks.length === 0)
