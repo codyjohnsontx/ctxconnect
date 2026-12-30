@@ -933,6 +933,14 @@ export async function startConversationCoverage(formData: FormData) {
       throw new Error(heldRefusal);
     }
 
+    // Locked by id, the order endConversationCoverage and the possible stop
+    // request alert take a customer's threads in.
+    await tx.$executeRaw`
+      SELECT 1 FROM "Conversation"
+      WHERE "assignedUserId" = ${awayUserId} AND "status" <> 'CLOSED'
+      ORDER BY "id" FOR NO KEY UPDATE
+    `;
+
     const moving = await tx.conversation.findMany({
       where: { assignedUserId: awayUserId, ...openConversationWhere },
       select: { id: true, coveredForUserId: true },
@@ -996,24 +1004,31 @@ export async function startConversationCoverage(formData: FormData) {
       // holding the same threads: everything below - the in-thread note, the
       // re-addressed alerts, the audit rows - describes this move, so it may
       // only be written for the threads this move actually took.
+      const onHerAccount = { id: { in: movingIds }, assignedUserId: awayUserId, ...openConversationWhere };
+
+      // The mark goes only where nothing is recorded yet. A thread this advisor
+      // was herself covering already names the advisor it goes back to, and
+      // overwriting that would strand it with her when she returns - it belongs
+      // to somebody further back who is still away.
+      //
+      // Written with the move, so each thread is updated once. Postgres
+      // re-checks the foreign keys of a row one transaction updates twice, which
+      // locks the thread's customer after the thread. An inbound text takes the
+      // two in the other order, and the pair would deadlock.
+      const newlyMarked =
+        kind === "temporary"
+          ? await tx.conversation.updateMany({
+              where: { ...onHerAccount, coveredForUserId: null },
+              data: { assignedUserId: cover.id, coveredForUserId: awayUserId },
+            })
+          : { count: 0 };
       const moved = await tx.conversation.updateMany({
-        where: { id: { in: movingIds }, assignedUserId: awayUserId, ...openConversationWhere },
+        where: onHerAccount,
         data: { assignedUserId: cover.id },
       });
 
-      if (moved.count !== movingIds.length) {
+      if (newlyMarked.count + moved.count !== movingIds.length) {
         throw new Error("Those conversations moved while this was saving. Open the board again.");
-      }
-
-      // Only where nothing is recorded yet. A thread this advisor was herself
-      // covering already names the advisor it goes back to, and overwriting
-      // that would strand it with her when she returns - it belongs to somebody
-      // further back who is still away.
-      if (kind === "temporary") {
-        await tx.conversation.updateMany({
-          where: { id: { in: movingIds }, coveredForUserId: null },
-          data: { coveredForUserId: awayUserId },
-        });
       }
 
       await tx.message.createMany({
@@ -1340,7 +1355,9 @@ export async function endConversationCoverage(formData: FormData) {
       for (const [assignedUserId, ids] of byHolder) {
         const { count } = await tx.conversation.updateMany({
           where: { id: { in: ids }, assignedUserId, ...openConversationWhere },
-          data: { assignedUserId: to },
+          // The mark is cleared with the move, never in a second update of the
+          // same row - see the hand-off in startConversationCoverage.
+          data: { assignedUserId: to, coveredForUserId: null },
         });
 
         movedCount += count;
@@ -1413,7 +1430,7 @@ export async function endConversationCoverage(formData: FormData) {
     }
 
     // Every covered thread loses its mark, whichever way this ended: one that
-    // returned has arrived, and one that did not is now wherever it has got to.
+    // moved lost it with the move, and the rest are now wherever they have got to.
     await tx.conversation.updateMany({
       where: { coveredForUserId: returningUserId },
       data: { coveredForUserId: null },
