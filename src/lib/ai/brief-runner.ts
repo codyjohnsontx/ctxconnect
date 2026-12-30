@@ -12,6 +12,7 @@ import {
   isAiOpsBriefConfigured,
   redactProviderSecrets,
 } from "@/lib/ai/ops-brief";
+import { isUnnamedCustomer } from "@/lib/customer-identity";
 import { prisma } from "@/lib/prisma";
 
 const AI_CONTEXT_MESSAGE_DAYS = 90;
@@ -104,6 +105,8 @@ export async function loadConversationBriefContext(conversationId: string) {
       customer: {
         select: {
           name: true,
+          // Tells a name from the one Attend made up; never sent to the model.
+          phone: true,
           smsConsent: true,
           notes: true,
         },
@@ -164,7 +167,9 @@ export function briefInputFrom(
       priority: conversation.priority,
       subject: truncateForAi(conversation.subject, MAX_SUBJECT_CHARS),
       customer: {
-        name: truncateForAi(conversation.customer.name, 120) ?? conversation.customer.name,
+        name: isUnnamedCustomer(conversation.customer.name, conversation.customer.phone)
+          ? null
+          : truncateForAi(conversation.customer.name, 120),
         smsConsent: conversation.customer.smsConsent,
         notes: truncateForAi(conversation.customer.notes, MAX_CUSTOMER_NOTES_CHARS),
       },
