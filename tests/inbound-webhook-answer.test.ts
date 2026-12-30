@@ -64,13 +64,14 @@ describe("the inbound webhook's answer, before anything is stored", () => {
   });
 
   for (const [label, sender] of NO_SENDER) {
-    it(`texts nothing back for a delivery with ${label}, and logs only a code`, async (t) => {
+    it(`texts nothing back for a delivery with ${label}, and logs only its MessageSid`, async (t) => {
       const log = t.mock.method(console, "warn", () => {});
+      const MessageSid = `SMnosender${suffix}`;
 
-      await assertTextsNothingBack(await deliver({ MessageSid: `SMnosender${suffix}`, ...sender, To: "+18885550199", Body: "Hello" }));
+      await assertTextsNothingBack(await deliver({ MessageSid, ...sender, To: "+18885550199", Body: "Hello" }));
       assert.deepEqual(
         log.mock.calls.map((call) => call.arguments),
-        [["[twilio-webhook] missing-sender", { route: "inbound" }]],
+        [["[twilio-webhook] missing-sender", { route: "inbound", twilioSid: MessageSid }]],
       );
     });
   }

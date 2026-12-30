@@ -40,7 +40,7 @@ export async function POST(request: Request) {
   }
 
   if (!hasFrom) {
-    logAuthenticatedTwilioPayloadIssue("inbound", "missing-sender", {});
+    logAuthenticatedTwilioPayloadIssue("inbound", "missing-sender", { twilioSid });
     return takenWithoutReply();
   }
 
