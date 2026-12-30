@@ -3,8 +3,10 @@ import { randomUUID } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, before, beforeEach, describe, it } from "node:test";
+import { PrismaClient } from "../src/generated/prisma/client";
 import { Department, MessageDirection, Priority, ProductEventType, Role } from "../src/generated/prisma/enums";
 import { demoUnbriefedCustomerPhone } from "../src/lib/demo-fixtures";
+import { openOwnSchema } from "./own-schema";
 import { type Browser, postAs, runAs, signIn } from "./signed-in-request";
 
 // Gemini's free tier allows 20 calls a day per Google project, so the demo's
@@ -15,8 +17,9 @@ import { type Browser, postAs, runAs, signIn } from "./signed-in-request";
 //
 // It writes, so it runs only when TEST_DATABASE_URL names a migrated,
 // disposable database, and is skipped otherwise. CI's build job points it at
-// its throwaway Postgres. Every row it writes hangs off fixtures it creates and
-// deletes, and today's allowance rows, which it clears before and after.
+// its throwaway Postgres. It runs in a Postgres schema of its own, which
+// tests/own-schema.ts explains: loading the Command Center raises alerts on
+// every open thread it can see, other suites' threads included.
 const databaseUrl = process.env.TEST_DATABASE_URL;
 
 type DemoCap = typeof import("../src/lib/ai/demo-cap");
@@ -24,6 +27,7 @@ type Db = typeof import("../src/lib/prisma").prisma;
 
 const suffix = randomUUID();
 const cronSecret = `cron-${suffix}`;
+let own: Awaited<ReturnType<typeof openOwnSchema>>;
 let demoCap: DemoCap;
 let prisma: Db;
 let provider: Server;
@@ -88,7 +92,10 @@ async function sweep() {
 
 describe("the demo's daily AI allowance", { skip: !databaseUrl && "TEST_DATABASE_URL is not set" }, () => {
   before(async () => {
-    process.env.DATABASE_URL = databaseUrl;
+    own = await openOwnSchema(databaseUrl!, "cap");
+    // src/lib/prisma.ts uses the client already on globalThis, so this has to be
+    // there before anything in src is imported.
+    (globalThis as unknown as { prisma?: PrismaClient }).prisma = new PrismaClient({ adapter: own.adapter });
 
     // Refuses every call with a 400 unless a test gives it a brief to answer
     // with. The provider client does not retry a 400, so each brief attempted
@@ -135,8 +142,6 @@ describe("the demo's daily AI allowance", { skip: !databaseUrl && "TEST_DATABASE
     prisma = (await import("../src/lib/prisma")).prisma;
 
     customerId = (await prisma.customer.create({ data: { name: "Cap Customer", phone: `+1555${suffix}` } })).id;
-    // Owned, so another suite's Command Center sweep has no unowned thread here
-    // to raise an alert on while this one is deleting it.
     advisorId = (
       await prisma.user.create({
         data: {
@@ -174,13 +179,8 @@ describe("the demo's daily AI allowance", { skip: !databaseUrl && "TEST_DATABASE
 
   after(async () => {
     try {
-      if (prisma) {
-        await prisma.auditLog.deleteMany({ where: { entity: allowanceEntity } });
-        await prisma.conversation.deleteMany({ where: { customerId } });
-        await prisma.customer.deleteMany({ where: { id: customerId } });
-        await prisma.user.deleteMany({ where: { id: advisorId } });
-        await prisma.$disconnect();
-      }
+      await prisma?.$disconnect();
+      await own?.drop();
     } finally {
       // Closed whatever the cleanup above did, so a failed delete cannot leave
       // the provider listening and the test process running.
@@ -448,20 +448,7 @@ describe("the demo's daily AI allowance", { skip: !databaseUrl && "TEST_DATABASE
       const { default: CommandCenterPage } = await import("../src/app/(app)/command-center/page");
       const { renderToStaticMarkup } = await import("react-dom/server");
 
-      // The page raises alerts for every manager in the database, and a suite
-      // running beside this one may delete its own manager in the middle of
-      // that. Only that collision is worth loading the page again for.
-      for (let attempt = 1; ; attempt += 1) {
-        try {
-          return renderToStaticMarkup(
-            await runAs(browser, () => CommandCenterPage({ searchParams: Promise.resolve({}) })),
-          );
-        } catch (error) {
-          if ((error as { code?: string }).code !== "P2003" || attempt === 5) {
-            throw error;
-          }
-        }
-      }
+      return renderToStaticMarkup(await runAs(browser, () => CommandCenterPage({ searchParams: Promise.resolve({}) })));
     }
 
     const highRiskCount = (html: string) =>

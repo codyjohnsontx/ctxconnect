@@ -79,6 +79,7 @@ describe("what a notification row is about", () => {
         NotificationType.CONVERSATION_REASSIGNED,
         NotificationType.SLA_MISSED,
         NotificationType.UNASSIGNED_CONVERSATION,
+        NotificationType.CONSENT_REVIEW,
       ],
       "a new alert type has to be declared per-message, a follow-up, or about the thread",
     );

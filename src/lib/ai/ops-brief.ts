@@ -23,7 +23,8 @@ export type AiOpsBriefInput = {
     priority: Priority;
     subject: string | null;
     customer: {
-      name: string;
+      /** null while the customer still carries the name Attend invented from their number. */
+      name: string | null;
       smsConsent: SmsConsentStatus;
       notes: string | null;
     };
@@ -433,12 +434,15 @@ export const BRIEF_SYSTEM_PROMPT = [
 ].join(" ");
 
 /**
- * Added only when no dealership name is configured. The reply leaves the blank
- * a template would, which withDealershipBlank has the composer hold Send on.
+ * Added only for a name that is not on file. The reply leaves the blank a
+ * template would, which withBriefBlanks has the composer hold Send on.
  */
-const UNNAMED_DEALERSHIP_PROMPT =
-  `The dealership's name is not on file. Where suggestedReply would name the dealership, write ${blankFor("dealershipName")} ` +
-  "exactly as shown for the advisor to fill in, and never guess a name.";
+function unnamedPrompt(who: "customer" | "dealership") {
+  return (
+    `The ${who}'s name is not on file. Where suggestedReply would name the ${who}, write ${blankFor(`${who}Name`)} ` +
+    "exactly as shown for the advisor to fill in, and never guess a name."
+  );
+}
 
 /** Added only when the model has tools. */
 const TOOLS_PROMPT = [
@@ -475,7 +479,8 @@ export function briefRequest(
         role: "system" as const,
         content: [
           BRIEF_SYSTEM_PROMPT,
-          ...(input.dealershipName ? [] : [UNNAMED_DEALERSHIP_PROMPT]),
+          ...(input.dealershipName ? [] : [unnamedPrompt("dealership")]),
+          ...(input.conversation.customer.name ? [] : [unnamedPrompt("customer")]),
           ...(options.tools ? [TOOLS_PROMPT] : []),
         ].join(" "),
       },

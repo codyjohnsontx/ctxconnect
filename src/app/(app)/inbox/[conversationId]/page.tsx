@@ -1,7 +1,8 @@
 import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
 import { InboxView } from "@/components/inbox-view";
-import { getInboxData } from "@/lib/data";
+import { stopReviewFor } from "@/lib/consent-review";
+import { getConsentHistory, getInboxData } from "@/lib/data";
 import { DEMO_BRIEF_COOKIE, demoVisit, heldBackBriefPhone } from "@/lib/demo-visit";
 import { canAccessConversation } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
@@ -42,18 +43,35 @@ export default async function ConversationPage({ params, searchParams }: PagePro
     heldBackBriefPhone: heldBackBriefPhone(user, (await cookies()).get(DEMO_BRIEF_COOKIE)?.value),
   });
 
+  // Neither throws: each comes back empty-handed and the card says so.
+  const [{ review: stopReview, latestRequest }, consent] = await Promise.all([
+    stopReviewFor(user, conversation.customerId),
+    getConsentHistory(user, conversation.customerId),
+  ]);
+
   if (!data.selectedConversation) {
     notFound();
   }
 
+  // The badge reads the events the history lists, not the status cached on the
+  // customer a moment earlier. The cached one stands if they could not be read.
+  const selectedConversation = {
+    ...data.selectedConversation,
+    customer: { ...data.selectedConversation.customer, ...consent?.status },
+  };
+
   return (
     <InboxView
       {...data}
+      selectedConversation={selectedConversation}
       selectedId={conversationId}
       searchParams={query}
       demoVisit={demoVisit(user)}
       currentUser={user}
       sendBlock={sendBlock}
+      stopReview={stopReview}
+      latestStopRequest={latestRequest}
+      consentHistory={consent?.entries ?? null}
     />
   );
 }

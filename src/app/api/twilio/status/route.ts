@@ -1,8 +1,13 @@
 import { NextResponse } from "next/server";
 import { DeliveryStatus, MessageDirection, NotificationType } from "@/generated/prisma/client";
-import { notifyManagersTx, resolveConversationNotificationsTx } from "@/lib/notifications";
+import { resolveConversationNotificationsTx } from "@/lib/notifications";
 import { prisma } from "@/lib/prisma";
-import { recordLateSentReply } from "@/lib/sms-send";
+import {
+  TWILIO_UNSUBSCRIBED,
+  raiseFailedTextAlert,
+  recordLateSentReply,
+  recordReportedCarrierBlock,
+} from "@/lib/sms-send";
 import { logAuthenticatedTwilioPayloadIssue, twilioStatusMap, verifyTwilioWebhook } from "@/lib/twilio";
 
 export async function POST(request: Request) {
@@ -57,6 +62,13 @@ export async function POST(request: Request) {
     return new NextResponse("ignored", { status: 200 });
   }
 
+  // The text is marked and alerted on whether or not the block could be written.
+  // Twilio does not retry this callback on an error, so a failed write is only
+  // logged, and the next send's own 21610 corrects the record.
+  if (webhook.get("ErrorCode") === String(TWILIO_UNSUBSCRIBED)) {
+    await recordReportedCarrierBlock(message, message.conversation.customerId);
+  }
+
   const normalizedErrorMessage = errorMessage || null;
   const isUnchanged =
     message.twilioSid === sid &&
@@ -77,10 +89,6 @@ export async function POST(request: Request) {
     message.deliveryStatus === DeliveryStatus.SENDING && mappedStatus !== DeliveryStatus.FAILED;
 
   await prisma.$transaction(async (tx) => {
-    if (settlesUnconfirmedSend) {
-      await recordLateSentReply(tx, message);
-    }
-
     await tx.message.update({
       where: { id: message.id },
       data: {
@@ -90,20 +98,23 @@ export async function POST(request: Request) {
       },
     });
 
-    if (enteredFailed) {
-      await notifyManagersTx(tx, {
-        type: NotificationType.MESSAGE_FAILED,
-        title: "Message delivery failed",
-        body: `${message.conversation.customer.name}: ${errorMessage || "Twilio reported delivery failure."}`,
-        conversationId: message.conversationId,
-        messageId: message.id,
-        department: message.conversation.department,
-        subjectPriority: message.conversation.priority,
-      });
-    } else if (enteredDelivered) {
+    if (settlesUnconfirmedSend) {
+      await recordLateSentReply(tx, message);
+    }
+
+    if (enteredDelivered) {
       await resolveConversationNotificationsTx(tx, message.conversationId, [NotificationType.MESSAGE_FAILED]);
     }
   });
+
+  if (enteredFailed) {
+    await raiseFailedTextAlert({
+      title: "Message delivery failed",
+      body: `${message.conversation.customer.name}: ${errorMessage || "Twilio reported delivery failure."}`,
+      conversationId: message.conversationId,
+      messageId: message.id,
+    });
+  }
 
   return new NextResponse("ok", { status: 200 });
 }

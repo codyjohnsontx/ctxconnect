@@ -708,6 +708,7 @@ describe("readResolvesNotificationTypes", () => {
     [NotificationType.UNASSIGNED_CONVERSATION, "the thread still has no owner"],
     [NotificationType.FOLLOW_UP_DUE, "the follow-up still has to be done today"],
     [NotificationType.FOLLOW_UP_OVERDUE, "the follow-up is still late"],
+    [NotificationType.CONSENT_REVIEW, "nobody has said whether the customer asked to stop"],
     [NotificationType.CONVERSATION_ASSIGNED, "the thread handed to her is still hers to work"],
     [NotificationType.CONVERSATION_REASSIGNED, "the thread handed to her is still hers to work"],
   ];

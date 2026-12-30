@@ -16,6 +16,9 @@ import {
 } from "../src/generated/prisma/enums";
 import type { BriefToolbox, BriefToolTraceEntry } from "../src/lib/ai/brief-tools";
 import { type AiOpsBriefInput, generateAiOpsBrief, MAX_BRIEF_TURNS } from "../src/lib/ai/ops-brief";
+import { placeholderCustomerName } from "../src/lib/customer-identity";
+import { remainingBlanks } from "../src/lib/templates";
+import { draftWithReply } from "../src/lib/use-reply";
 import { openOwnSchema } from "./own-schema";
 import { postAs, signIn } from "./signed-in-request";
 
@@ -536,6 +539,47 @@ describe("the brief's tools", { skip: !databaseUrl && "TEST_DATABASE_URL is not 
       const everything = JSON.stringify([requests, result.insight, await storedTrace()]);
       for (const other of ["squeal", "trade-in offer", sameDepartmentId, salesId]) {
         assert.ok(!everything.includes(other), `"${other}" came from another thread`);
+      }
+    });
+  }
+
+  // The name Attend made up from the number is not one to greet anybody by. The
+  // brief that looks everything up and the demo sweep's single request both leave the blank.
+  for (const maxTurns of [MAX_BRIEF_TURNS, 1]) {
+    it(`leaves a blank for a customer nobody has named in a brief of at most ${maxTurns} model call(s)`, async (t) => {
+      const madeUp = placeholderCustomerName(phone);
+      await prisma.customer.update({ where: { id: customerId }, data: { name: madeUp } });
+      const nameless = await prisma.template.create({
+        data: { name: `nameless ${suffix}`, department: Department.SERVICE, body: "Your {{unit}} is checked in.", variables: [] },
+      });
+      t.after(async () => {
+        await prisma.customer.update({ where: { id: customerId }, data: { name: "Jordan" } });
+        await prisma.template.delete({ where: { id: nameless.id } });
+      });
+
+      // A model that greets the customer with whatever its last request told it to write.
+      const written = { ...brief };
+      const lookups = ["get_follow_ups", "get_customer_vehicles", "get_reply_templates"].map((name) => ({ name }));
+      script = maxTurns > 1 ? [{ calls: lookups }, { brief: written }] : [{ brief: written }];
+      onRequest = async (turn) => {
+        const blank = /\[customer[^\]]*\]/.exec(requests[turn - 1].messages[0].content ?? "")?.[0];
+        written.suggestedReply = `Hi ${blank}, we are checking on this now.`;
+      };
+
+      const result = await runner.generateAndSaveBrief({ conversationId, userId: users.advisor, source: "inbox", maxTurns });
+
+      assert.ok(result.ok);
+      assert.equal(requests.length, script.length);
+      assert.equal(JSON.parse(requests[0].messages[1].content ?? "").customer.name, null);
+      const draft = draftWithReply({ body: "", blanks: [] }, result.insight.suggestedReply ?? "");
+      assert.equal(draft.body, "Hi [customer name], we are checking on this now.");
+      assert.deepEqual(remainingBlanks(draft.body, draft.blanks), ["[customer name]"], "Send is held");
+      assert.ok(!JSON.stringify([requests, result.insight, await storedTrace()]).includes(madeUp));
+
+      if (maxTurns > 1) {
+        // Approved wording that greets the customer is not offered; the rest still is.
+        const wording = JSON.parse(requests[1].messages.at(-1)?.content ?? "") as Array<{ body: string }>;
+        assert.deepEqual(wording.map(({ body }) => body), ["Your 2022 Honda Rebel 500 is checked in."]);
       }
     });
   }

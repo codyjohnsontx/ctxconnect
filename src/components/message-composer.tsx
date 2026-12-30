@@ -1,21 +1,23 @@
 "use client";
 
-import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { MessageCircle, SendHorizonal, StickyNote } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { addInternalNote } from "@/app/actions";
-import { LocalTimestamp } from "@/components/local-timestamp";
+import { LocalTimestamp, TextingOpensAt } from "@/components/local-timestamp";
 import { Alert } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonLink } from "@/components/ui/button";
 import { Select, Textarea } from "@/components/ui/field";
 import { SHOW_NOTE_EVENT } from "@/lib/brief-forms";
 import { addDemoReply, demoRepliesKey } from "@/lib/demo-replies";
 import { type Draft, draftStorageKey, parseDraft, serializeDraft } from "@/lib/drafts";
-import { type SendOutcome, demoSendOutcome, sendOutcome, showsSendError } from "@/lib/send-answer";
+import { CUSTOMER_CONSENT_ID } from "@/lib/consent-record";
+import { type SendOutcome, demoSendOutcome, locksDraft, maySend, sendOutcome, showsSendError, standingSendError } from "@/lib/send-answer";
 import type { SendBlock } from "@/lib/send-gate";
 import { smsTooLong } from "@/lib/sms-length";
 import { fillTemplate, listBlanks, remainingBlanks } from "@/lib/templates";
-import { USE_REPLY_EVENT, type UseReplyDetail, draftWithReply, withDealershipBlank } from "@/lib/use-reply";
+import { askOnceTextingOpens } from "@/lib/texting-opens";
+import { USE_REPLY_EVENT, type UseReplyDetail, draftWithReply, withBriefBlanks } from "@/lib/use-reply";
 import { cn } from "@/lib/utils";
 import type { Department } from "@/generated/prisma/client";
 
@@ -118,12 +120,21 @@ export function MessageComposer({
   demoVisit = null,
   unsentBody,
 }: MessageComposerProps) {
-  const disabled = Boolean(sendBlock);
+  // The box and Send are held apart: outside texting hours she can still write.
+  const locked = locksDraft(sendBlock);
+  // Names the line that says why, so a control the lock turns off can point at it.
+  const sendBlockId = useId();
   const router = useRouter();
   // What she has typed here in this visit, or null while the box is still
   // showing whatever she left behind last time.
   const [edited, setEdited] = useState<Draft | null>(null);
   const [error, setError] = useState<{ message: string; deliveryUnknown: boolean } | null>(null);
+  const standingError = standingSendError(error, sendBlock);
+
+  if (standingError !== error) {
+    setError(standingError);
+  }
+
   const [isPending, startTransition] = useTransition();
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   const noteRef = useRef<HTMLTextAreaElement>(null);
@@ -159,11 +170,12 @@ export function MessageComposer({
   // Read from the body on every render, because where the line is depends on
   // what is in the box: one pasted emoji moves it from 1600 characters to 700.
   const tooLong = smsTooLong(body);
+  const sendable = maySend({ sendBlock, body, unfilled, tooLong: Boolean(tooLong) });
 
   // The unsent reply is only worth offering back while the box is empty. Once
   // she has started typing, replacing what she wrote would cost more than the
   // retyping it saves.
-  const canRestoreUnsent = Boolean(unsentBody) && !body.trim() && !disabled && !isPending;
+  const canRestoreUnsent = Boolean(unsentBody) && !body.trim() && !locked && !isPending;
 
   // A draft too old to put back is cleared rather than left behind: the read
   // above already refused it, and a shared front-desk browser must not still be
@@ -173,6 +185,22 @@ export function MessageComposer({
   useEffect(() => {
     purgeUnusableDraft(storageKey);
   }, [storageKey]);
+
+  // The block names the minute texting opens, so a page left open must not go on
+  // refusing past it. The server's clock decides, not this one: it is asked a
+  // few seconds late, and again while it still answers with quiet hours.
+  const opensAtMs = sendBlock?.opensAt?.getTime() ?? null;
+
+  useEffect(() => {
+    if (opensAtMs === null) {
+      return;
+    }
+
+    return askOnceTextingOpens(opensAtMs, {
+      reach: () => fetch("/favicon.ico", { method: "HEAD", cache: "no-store", signal: AbortSignal.timeout(10_000) }),
+      refresh: () => router.refresh(),
+    });
+  }, [opensAtMs, router]);
 
   // Keeping the draft is what her typing does, not what rendering does, so the
   // write lives with the edit instead of in an effect watching for one. Two
@@ -193,7 +221,9 @@ export function MessageComposer({
   function applyTemplate(templateId: string) {
     const template = templates.find((item) => item.id === templateId);
 
-    if (!template) {
+    // A locked box takes nothing, as with "Use reply" below: a template put
+    // there would replace a draft she cannot see to or change.
+    if (!template || locked) {
       return;
     }
 
@@ -222,7 +252,7 @@ export function MessageComposer({
     function takeReply(event: Event) {
       const { conversationId: forConversation, reply } = (event as CustomEvent<UseReplyDetail>).detail;
 
-      if (forConversation !== conversationId || disabled || isPending) {
+      if (forConversation !== conversationId || locked || isPending) {
         return;
       }
 
@@ -259,7 +289,7 @@ export function MessageComposer({
   }, []);
 
   async function sendMessage() {
-    if (!body.trim() || unfilled.length > 0 || tooLong) {
+    if (!sendable) {
       return;
     }
 
@@ -314,7 +344,7 @@ export function MessageComposer({
           variant="critical"
           inline
           action={
-            <Button type="button" size="sm" variant="secondary" onClick={() => setEdited(withDealershipBlank({ body: unsentBody ?? "", blanks: [] }))}>
+            <Button type="button" size="sm" variant="secondary" onClick={() => setEdited(withBriefBlanks({ body: unsentBody ?? "", blanks: [] }))}>
               Rewrite it
             </Button>
           }
@@ -347,6 +377,10 @@ export function MessageComposer({
           {mode === "text" ? (
             <Select
               aria-label="Template"
+              // Off while the box is locked, and pointed at the line that says
+              // why. Quiet hours do not lock the box, so templates still work.
+              disabled={locked}
+              aria-describedby={locked ? sendBlockId : undefined}
               defaultValue=""
               // Starts narrow and grows, so it shares the switch's line on a
               // phone and only drops under it when there is no room at all.
@@ -376,16 +410,16 @@ export function MessageComposer({
           <Textarea
             ref={bodyRef}
             value={body}
-            onChange={(event) => commitDraft(withDealershipBlank({ body: event.target.value, blanks }))}
+            onChange={(event) => commitDraft(withBriefBlanks({ body: event.target.value, blanks }))}
             aria-label="Reply"
             placeholder={
               sendBlock?.reason === "SEND_UNCONFIRMED"
                 ? "Waiting to hear whether your last text went."
-                : sendBlock
+                : locked
                   ? "Texting is blocked for this customer."
                   : "Type a customer message..."
             }
-            disabled={disabled || isPending}
+            disabled={locked || isPending}
             className={boxClass}
           />
           <div className="flex items-center justify-between gap-2 border-t border-border px-2 py-2 text-200 text-text-faint">
@@ -410,7 +444,7 @@ export function MessageComposer({
             </span>
             <Button
               onClick={sendMessage}
-              disabled={disabled || isPending || !body.trim() || unfilled.length > 0 || Boolean(tooLong)}
+              disabled={!sendable || isPending}
               title="Send message"
               className="shrink-0"
             >
@@ -454,7 +488,18 @@ export function MessageComposer({
       {sendBlock ? (
         // A wait is a warning; a customer who cannot be texted is critical, the
         // same tone the consent badge in the header already carries.
-        <Alert variant={sendBlock.reason === "SEND_UNCONFIRMED" || sendBlock.reason === "QUIET_HOURS" ? "warning" : "critical"} inline>
+        <Alert
+          id={sendBlockId}
+          variant={sendBlock.reason === "SEND_UNCONFIRMED" || sendBlock.reason === "QUIET_HOURS" ? "warning" : "critical"}
+          inline
+          action={
+            sendBlock.reason === "CONSENT_REVIEW" ? (
+              <ButtonLink href={`#${CUSTOMER_CONSENT_ID}`} variant="secondary" size="sm">
+                Answer it
+              </ButtonLink>
+            ) : null
+          }
+        >
           {sendBlock.headline}
           {sendBlock.at ? (
             <>
@@ -465,13 +510,14 @@ export function MessageComposer({
           .{" "}
           {sendBlock.opensAt ? (
             <>
-              Texting opens again <LocalTimestamp value={sendBlock.opensAt} />.{" "}
+              Texting opens again{" "}
+              <TextingOpensAt value={sendBlock.opensAt} customerTimeZone={sendBlock.recipientTimeZone} />.{" "}
             </>
           ) : null}
           {sendBlock.instruction}
         </Alert>
       ) : null}
-      {error && showsSendError(error, sendBlock) ? (
+      {error && showsSendError(sendBlock) ? (
         <Alert variant="critical" inline>
           {error.message}
         </Alert>
