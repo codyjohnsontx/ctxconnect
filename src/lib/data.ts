@@ -256,7 +256,7 @@ export async function getInboxData(
               include: {
                 vehicles: true,
                 // The event the cached consent status rests on, so the card can
-                // say since when and why.
+                // still say since when and why if `getConsentHistory` fails.
                 smsConsentEvent: {
                   select: { id: true, channel: true, kind: true, method: true, occurredAt: true, createdAt: true },
                 },
