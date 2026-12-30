@@ -18,7 +18,8 @@ import {
   scopedConversationWhere,
   unreachableDepartments,
 } from "@/lib/conversation-access";
-import { type ConsentHistoryEntry, consentHistory } from "@/lib/consent-history";
+import { consentState } from "@/lib/consent";
+import { consentHistory } from "@/lib/consent-history";
 import { syncConsentReviewAlerts } from "@/lib/consent-review";
 import { coverageLandsOn, openConversationWhere } from "@/lib/coverage";
 import { databaseErrorCode } from "@/lib/database-error";
@@ -1246,12 +1247,15 @@ export async function getCoverageBoard(): Promise<CoverageRow[]> {
 /**
  * A customer's consent history for the card, read from the ledger; null when
  * it could not be read, so the card can say so rather than show an empty list.
+ * `status` is what those same events say, in the shape `Customer` caches it,
+ * so the badge above the list rests on the list's last line even when a text
+ * is stored while the page loads.
  * Who may read the evidence is decided in `src/lib/consent-history.ts`.
  *
  * The log names the customer and the error's code. Evidence is a customer's
  * words and never goes in a log.
  */
-export async function getConsentHistory(user: AppUser, customerId: string): Promise<ConsentHistoryEntry[] | null> {
+export async function getConsentHistory(user: AppUser, customerId: string) {
   try {
     const customer = await prisma.customer.findUnique({
       where: { id: customerId },
@@ -1279,7 +1283,29 @@ export async function getConsentHistory(user: AppUser, customerId: string): Prom
       },
     });
 
-    return customer ? consentHistory(customer, (thread) => canAccessConversation(user, thread)) : [];
+    if (!customer) {
+      return null;
+    }
+
+    const { status, event } = consentState(customer.consentEvents);
+
+    return {
+      entries: consentHistory(customer, (thread) => canAccessConversation(user, thread)),
+      status: {
+        smsConsent: status,
+        smsConsentEventId: event?.id ?? null,
+        // Field by field: the event also holds its evidence, which only the
+        // entries may carry to the browser.
+        smsConsentEvent: event && {
+          id: event.id,
+          channel: event.channel,
+          kind: event.kind,
+          method: event.method,
+          occurredAt: event.occurredAt,
+          createdAt: event.createdAt,
+        },
+      },
+    };
   } catch (error) {
     console.error(
       `The customer card could not read the consent history. customerId=${customerId} code=${databaseErrorCode(error)}`,
