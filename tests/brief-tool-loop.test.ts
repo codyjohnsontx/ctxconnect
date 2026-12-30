@@ -621,9 +621,25 @@ describe("the brief's tools", { skip: !databaseUrl && "TEST_DATABASE_URL is not 
     assert.ok(!JSON.stringify(failure.metadata).includes("Jordan"));
   });
 
-  it("stores what a refused call sent by type, and none of its text", async () => {
+  it("stores the record ids a refused call sent, and none of its text", async () => {
+    const sending = (sent: Record<string, unknown>) => ({ name: "get_follow_ups", arguments: JSON.stringify(sent) });
+
     for (const [call, stored] of [
-      [{ name: "get_follow_ups", arguments: '{"conversationId":"Jordan","Jordan":1,"Jordan_Reyes":true}' }, "(string, number, boolean)"],
+      [sending({ conversationId: salesId }), `(conversationId: ${salesId})`],
+      [sending({ customer_id: customerId, Jordan: salesId }), `(customer_id: ${customerId}, (other): ${salesId})`],
+      [{ ...sending({ conversationId: salesId }), name: "text_Jordan" }, `(conversationId: ${salesId})`],
+      [sending({ conversationId: "Jordan", Jordan: 1, Jordan_Reyes: true }), "(conversationId: string, (other): number, (other): boolean)"],
+      [sending({ conversationId: "Jordan, your bike is ready" }), "(conversationId: string)"],
+      [sending({ customerId: "+15125550142" }), "(customerId: string)"],
+      // Twenty-five lower-case letters and digits starting with "c", as an id is.
+      [sending({ customerId: "callme5125550142afternoon" }), "(customerId: string)"],
+      [sending({ conversationId: `${salesId} for Jordan` }), "(conversationId: string)"],
+      [sending({ conversationId: `${salesId}\n` }), "(conversationId: string)"],
+      [sending({ conversationId: [salesId] }), "(conversationId: object)"],
+      [
+        sending(Object.fromEntries(Array.from({ length: 1000 }, (_, at) => [`Jordan ${at}`, "Jordan ".repeat(20)]))),
+        "((other): string, (other): string, (other): string, (other): string, (other): string, 995 more)",
+      ],
       [{ name: "get_follow_ups", arguments: "Jordan, your bike is ready" }, "(not JSON)"],
       [{ name: "get_follow_ups", arguments: '["Jordan"]' }, "(not an object)"],
       [{ name: "Jordan" }, "{}"],

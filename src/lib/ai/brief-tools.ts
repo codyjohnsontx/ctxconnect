@@ -28,6 +28,13 @@ const MAX_TASKS = 12;
 const MAX_VEHICLES = 5;
 const MAX_TEMPLATES = 8;
 
+/** Most arguments of one refused call the trace describes. */
+const MAX_TRACED_ARGUMENTS = 5;
+/** The argument names the trace may repeat. */
+const TRACED_ARGUMENT_NAMES = ["conversationId", "conversation_id", "customerId", "customer_id"];
+/** Attend's first commit: no record id is older. */
+const FIRST_RECORD_AT = Date.UTC(2026, 4, 8);
+
 export type BriefToolOutcome =
   | "OK"
   | "UNKNOWN_TOOL"
@@ -56,7 +63,7 @@ type TracedRows = {
 export type BriefToolTraceEntry = {
   turn: number;
   tool: string;
-  /** "{}" for a valid call; only the types of what a refused one sent. See describeArguments. */
+  /** "{}" for a valid call; a reduced form of what a refused one sent. See describeArguments. */
   arguments: string;
   outcome: BriefToolOutcome;
   returned?: number;
@@ -243,9 +250,26 @@ const TOOLS: Record<string, { description: string; read: (scope: ToolScope) => P
 };
 
 /**
+ * Whether a value has exactly the shape of the ids Prisma's cuid() gives every
+ * record: "c", the time it was made in eight base-36 digits, then sixteen more.
+ * The time is checked because words run together can match the letters alone.
+ */
+function isRecordId(value: unknown): value is string {
+  if (typeof value !== "string" || !/^c[0-9a-z]{24}$/.test(value)) {
+    return false;
+  }
+
+  const madeAt = parseInt(value.slice(1, 9), 36);
+
+  return madeAt >= FIRST_RECORD_AT && madeAt <= Date.now();
+}
+
+/**
  * A call's arguments as the trace keeps them: "{}" for none, which is the only
  * valid call. The model wrote anything else, and it may have copied a
- * customer's words there, names of arguments included, so only the types are kept.
+ * customer's words there, names of arguments included. So a value is kept only when
+ * it is shaped like a record id, a name only when it is in TRACED_ARGUMENT_NAMES,
+ * and every other value is reduced to its type.
  */
 function describeArguments(rawArguments: string) {
   if (rawArguments.trim() === "") {
@@ -264,9 +288,19 @@ function describeArguments(rawArguments: string) {
     return "(not an object)";
   }
 
-  const types = Object.values(parsed).map((value) => typeof value);
+  const sent = Object.entries(parsed);
+  const described = sent
+    .slice(0, MAX_TRACED_ARGUMENTS)
+    .map(
+      ([name, value]) =>
+        `${TRACED_ARGUMENT_NAMES.includes(name) ? name : "(other)"}: ${isRecordId(value) ? value : typeof value}`,
+    );
 
-  return types.length === 0 ? "{}" : `(${types.slice(0, 5).join(", ")})`;
+  if (sent.length > MAX_TRACED_ARGUMENTS) {
+    described.push(`${sent.length - MAX_TRACED_ARGUMENTS} more`);
+  }
+
+  return sent.length === 0 ? "{}" : `(${described.join(", ")})`;
 }
 
 /** The tools for one brief, tied to its conversation and to whoever asked for it. */

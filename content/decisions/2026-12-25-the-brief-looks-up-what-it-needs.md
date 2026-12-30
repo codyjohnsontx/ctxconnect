@@ -39,9 +39,13 @@ already had.
 - The trace stores how many rows each tool returned, and each row's id with the short facts
   that can change later: a follow-up's status, priority and due time, a vehicle's mileage
   and relationship, and when each row was last updated. Text is left out on purpose:
-  titles, names, notes, messages and template wording stay in their own tables only. If
-  the model sends arguments, only their types are stored, and a tool it made up is stored
-  without its name, since it may have copied a customer's words into either.
+  titles, names, notes, messages and template wording stay in their own tables only.
+- A refused call that aimed at another conversation is the one worth reading, so the trace
+  describes up to five of the arguments it sent. A value is stored only when the whole of
+  it is shaped like one of Attend's record ids; anything else is reduced to its type. A
+  name is stored only when it is `conversationId` or `customerId` (or the same in snake
+  case); any other becomes `(other)`. A tool the model made up is stored as
+  `(unknown tool)`. The model may have copied a customer's words into any of these.
 - On the demo, the scheduled sweep writes each brief in one call with no tools.
 
 ## Reasoning
