@@ -8,7 +8,7 @@ import {
   DEMO_DAILY_CAP_MESSAGE,
   DEMO_PROVIDER_FAILURE_MESSAGE,
   DEMO_SAVED_BRIEF_MESSAGE,
-  recordDemoAiCall,
+  demoCallAllowance,
   remainingDemoAiCallsToday,
   remainingDemoBriefQuota,
   storedBriefToServe,
@@ -134,8 +134,6 @@ export async function POST(request: Request) {
         { status: 429 },
       );
     }
-
-    await recordDemoAiCall({ source: "inbox", userId: user.id, conversationId: parsed.data.conversationId });
   }
 
   // The brief is streamed: one JSON line for each draft of the panel's fields
@@ -167,6 +165,7 @@ export async function POST(request: Request) {
           userId: user.id,
           source: "inbox",
           onDraft: (draft) => send({ draft }),
+          allowance: user.isDemo ? demoCallAllowance({ source: "inbox", userId: user.id }) : undefined,
         });
 
         if (result.ok) {

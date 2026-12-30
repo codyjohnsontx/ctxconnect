@@ -1,6 +1,6 @@
 import { ProductEventType, type Prisma, type PrismaClient } from "@/generated/prisma/client";
 import { hasCurrentBrief } from "@/lib/ai/ambient-pass";
-import type { BriefSource } from "@/lib/ai/brief-runner";
+import type { BriefSource, CallAllowance } from "@/lib/ai/brief-runner";
 import { endOfDealershipDay } from "@/lib/dealership-day";
 import { prisma } from "@/lib/prisma";
 
@@ -183,6 +183,14 @@ export async function recordDemoAiCall(
       createdAt: now,
     },
   });
+}
+
+/** Today's allowance as a brief spends it: one call filed for each model turn. */
+export function demoCallAllowance(caller: { source: DemoAiCallSource; userId: string | null }): CallAllowance {
+  return {
+    remaining: async () => (await remainingDemoAiCallsToday()).remaining,
+    file: (conversationId) => recordDemoAiCall({ ...caller, conversationId }),
+  };
 }
 
 /** What the demo says once today's calls are spent. Plain, because it is not a fault. */

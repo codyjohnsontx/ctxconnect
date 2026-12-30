@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import type { Prisma } from "@/generated/prisma/client";
-import { maxBriefsPerPass, runAmbientBriefPass } from "@/lib/ai/ambient-pass";
-import { demoAiDailyCapApplies, recordDemoAiCall, remainingDemoAiCallsToday } from "@/lib/ai/demo-cap";
+import { runAmbientBriefPass } from "@/lib/ai/ambient-pass";
+import { demoAiDailyCapApplies, demoCallAllowance } from "@/lib/ai/demo-cap";
 import { demoStaleBriefCustomerPhone } from "@/lib/demo-fixtures";
 
 export const maxDuration = 300;
@@ -44,14 +44,13 @@ export async function GET(request: Request) {
 
   try {
     // On the demo's deployment the sweep spends the same daily allowance as
-    // everyone else, so the demo never makes more calls in a day than the cap.
-    const daily = demoAiDailyCapApplies() ? await remainingDemoAiCallsToday() : null;
+    // everyone else, so the demo never makes more calls in a day than the cap,
+    // and makes one call a brief so that visitors have the rest.
     const result = await runAmbientBriefPass({
       scope: scheduledSweepScope,
-      ...(daily && {
-        maxBriefs: Math.min(daily.remaining, maxBriefsPerPass()),
-        beforeBrief: (conversationId: string) => recordDemoAiCall({ source: "sweep", userId: null, conversationId }),
-      }),
+      ...(demoAiDailyCapApplies()
+        ? { allowance: demoCallAllowance({ source: "sweep", userId: null }), maxTurns: 1 }
+        : {}),
     });
     return NextResponse.json({ ...result, ranAt: new Date().toISOString() });
   } catch (error) {
