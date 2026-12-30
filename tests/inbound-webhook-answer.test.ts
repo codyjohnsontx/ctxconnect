@@ -18,6 +18,13 @@ const AUTH_TOKEN = "test-auth-token-not-a-secret";
 const WEBHOOK_URL = "https://attend.example.test/api/twilio/inbound";
 const suffix = randomUUID().replace(/-/g, "").slice(0, 10);
 
+const NO_SENDER: Array<[string, Record<string, string>]> = [
+  ["an empty sender", { From: "" }],
+  ["no sender field", {}],
+  ["only spaces for a sender", { From: "   " }],
+  ["only a plus sign for a sender", { From: "+" }],
+];
+
 let route: typeof import("../src/app/api/twilio/inbound/route");
 
 before(async () => {
@@ -55,6 +62,18 @@ describe("the inbound webhook's answer, before anything is stored", () => {
   it("texts nothing back for a delivery with no content", async () => {
     await assertTextsNothingBack(await deliver({ MessageSid: `SMempty${suffix}`, From: "+18885550100", NumMedia: "0" }));
   });
+
+  for (const [label, sender] of NO_SENDER) {
+    it(`texts nothing back for a delivery with ${label}, and logs only a code`, async (t) => {
+      const log = t.mock.method(console, "warn", () => {});
+
+      await assertTextsNothingBack(await deliver({ MessageSid: `SMnosender${suffix}`, ...sender, To: "+18885550199", Body: "Hello" }));
+      assert.deepEqual(
+        log.mock.calls.map((call) => call.arguments),
+        [["[twilio-webhook] missing-sender", { route: "inbound" }]],
+      );
+    });
+  }
 
   it("still refuses a bad signature with 403", async () => {
     const response = await deliver({ MessageSid: `SMbad${suffix}`, From: "+18885550100", Body: "Hello" }, "not-the-signature");
@@ -96,6 +115,36 @@ describe("the inbound webhook's answer to a text", { skip: !databaseUrl && "TEST
       await assertTextsNothingBack(await deliver(fields));
       await assertTextsNothingBack(await deliver(fields));
       assert.equal(await stored(fields.MessageSid), 1);
+    });
+  }
+
+  for (const [index, [label, sender]] of NO_SENDER.entries()) {
+    it(`stores nothing for a delivery with ${label}`, async (t) => {
+      t.mock.method(console, "warn", () => {});
+      const MessageSid = `SMnosender${suffix}${index}`;
+
+      await assertTextsNothingBack(await deliver({ MessageSid, ...sender, Body: "Hello" }));
+      assert.equal(await stored(MessageSid), 0);
+    });
+  }
+
+  // A name with no digits in it is filed under "+", which is why the route, and
+  // not `normalizePhone`, decides that a sender is missing.
+  for (const [index, [sender, phone]] of [
+    ["72645", "+72645"],
+    ["BIKESHOP", "+"],
+    ["rcs:bike_agent", "+"],
+    ["whatsapp:+18885550102", "+18885550102"],
+  ].entries()) {
+    it(`still stores a text from ${sender}`, async () => {
+      const MessageSid = `SMsender${suffix}${index}`;
+
+      await assertTextsNothingBack(await deliver({ MessageSid, From: sender, Body: "Hello" }));
+      const message = await prisma.message.findUniqueOrThrow({
+        where: { twilioSid: MessageSid },
+        select: { conversation: { select: { customer: { select: { phone: true } } } } },
+      });
+      assert.equal(message.conversation.customer.phone, phone);
     });
   }
 

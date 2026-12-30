@@ -21,7 +21,10 @@ export async function POST(request: Request) {
     return webhook.response;
   }
 
-  const from = normalizePhone(webhook.get("From"));
+  const sender = webhook.get("From");
+  // Asked of the raw field: `normalizePhone` answers "+" for no sender at all,
+  // and also for a real one with no digits in it, such as an alphanumeric name.
+  const hasFrom = sender !== "" && sender !== "+";
   const body = webhook.get("Body");
   const twilioSid = webhook.get("MessageSid");
   const mediaUrl = webhook.get("MediaUrl0");
@@ -31,16 +34,20 @@ export async function POST(request: Request) {
   if (!twilioSid) {
     logAuthenticatedTwilioPayloadIssue("inbound", "missing-message-sid", {
       url: request.url,
-      hasFrom: Boolean(from),
+      hasFrom,
     });
     return takenWithoutReply();
   }
 
-  if (!from || (!body && numMedia === 0)) {
+  if (!hasFrom) {
+    logAuthenticatedTwilioPayloadIssue("inbound", "missing-sender", {});
+    return takenWithoutReply();
+  }
+
+  if (!body && numMedia === 0) {
     logAuthenticatedTwilioPayloadIssue("inbound", "incomplete-payload", {
       url: request.url,
       twilioSid,
-      hasFrom: Boolean(from),
       hasBody: Boolean(body),
       numMedia,
     });
@@ -57,7 +64,7 @@ export async function POST(request: Request) {
       return takenWithoutReply();
     }
 
-    await receiveInboundText({ from, body, twilioSid, mediaUrl: mediaUrl || null, numMedia, optOutType });
+    await receiveInboundText({ from: normalizePhone(sender), body, twilioSid, mediaUrl: mediaUrl || null, numMedia, optOutType });
   } catch (error) {
     // Another delivery of this same text got there first and has stored it.
     if (isUniqueViolation(error, "twilioSid")) {
