@@ -72,9 +72,11 @@ export function consentState<Event extends ConsentEventFacts>(
 }
 
 /**
- * The state as the `Customer` row caches it, for a surface that reads the
- * cache rather than the ledger. `smsConsentEvent` is optional because a list
- * only needs the status; a card that says since when loads the event too.
+ * The state from the shape the `Customer` row caches it in. A conversation's
+ * page fills that shape from the ledger (`getConsentHistory` in
+ * `src/lib/data.ts`); a list passes the cached row. `smsConsentEvent` is
+ * optional because a list only needs the status; a card that says since when
+ * loads the event too.
  */
 export function cachedConsentState<Event extends ConsentEventFacts>(customer: {
   smsConsent: SmsConsentStatus;

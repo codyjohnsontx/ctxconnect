@@ -318,7 +318,7 @@ describe("the consent audit reads", { skip: !databaseUrl && "TEST_DATABASE_URL i
     const cached = await prisma.customer.findUniqueOrThrow({ where: { id: customer.id } });
     assert.equal(cached.smsConsent, SmsConsentStatus.REVOKED);
 
-    const history = await data.getConsentHistory(reader(), customer.id);
+    const history = (await data.getConsentHistory(reader(), customer.id))?.entries;
 
     assert.deepEqual(
       history?.map((entry) => [entry.label, entry.reason, entry.evidence]),
