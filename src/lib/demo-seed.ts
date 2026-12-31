@@ -424,8 +424,8 @@ async function upgradeSeededBriefsWithRealAi(prisma: PrismaClient, samples: Samp
         }),
         // The event picks up the regenerated row's model and risk so the two
         // records never disagree about what produced the brief. Its seeded
-        // source is preserved: the demo quota excludes on it, and the advisor
-        // lane deliberately reads as ambient_pass rather than as seed.
+        // source is preserved: the advisor lane deliberately reads as
+        // ambient_pass rather than as seed.
         prisma.productEvent.update({
           where: {
             type_aiInsightId: {

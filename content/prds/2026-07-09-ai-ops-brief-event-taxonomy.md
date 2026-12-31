@@ -41,11 +41,8 @@ follows the `source`:
 `userId` is null exactly when no person triggered the event, which is the same rule
 the live code follows.
 
-The demo AI quota depends on this. `remainingDemoBriefQuota` excludes seeded briefs
-by matching `source: seed` on the event, deliberately not by the insight's `model`
-column, because seed-time regeneration overwrites that column with the real model
-name. The `ambient_pass` seeded rows need no exclusion: they carry `userId: null`, so
-they can never count against any user's quota.
+The demo's AI limits do not read these events. They count their own audit log rows
+(`src/lib/ai/demo-cap.ts`), so no seeded brief counts against them.
 
 The seed also writes the downstream action events (`ai_recommendation_accepted`,
 `ai_recommendation_dismissed`, `ai_reply_copied`, `ai_note_created`,
