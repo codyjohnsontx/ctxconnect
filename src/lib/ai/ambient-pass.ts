@@ -149,9 +149,16 @@ export async function runAmbientBriefPass({
     return { status: "not_configured", eligible: 0, briefed: 0, failed: 0, deferred: 0 };
   }
 
+  const sampleIds = reserve ? Object.keys(await sampleThreads()) : null;
+
+  // No thread is a sample one yet, which is not the same as none needing a brief.
+  if (sampleIds?.length === 0) {
+    return { status: "ok", eligible: 0, briefed: 0, failed: 0, deferred: 0, stoppedBy: "demo_not_ready" };
+  }
+
   const { eligible, selected } = await findConversationsNeedingBrief(
     limit,
-    reserve ? { AND: [scope ?? {}, { id: { in: Object.keys(await sampleThreads()) } }] } : scope,
+    sampleIds ? { AND: [scope ?? {}, { id: { in: sampleIds } }] } : scope,
   );
 
   let briefed = 0;
@@ -163,7 +170,7 @@ export async function runAmbientBriefPass({
     const reserved = await reserve?.(conversationId);
 
     if (reserved && !reserved.ok) {
-      return { stoppedBy: reserved.reason };
+      return { ok: false, started: false, stoppedBy: reserved.reason };
     }
 
     const result = await generateAndSaveBrief({
@@ -174,8 +181,12 @@ export async function runAmbientBriefPass({
       maxTurns,
     });
 
-    // Another request took the day's last call part way through this brief.
-    return !result.ok && result.reason === "demo_daily_cap" ? { stoppedBy: result.reason } : result;
+    return {
+      ok: result.ok,
+      started: true,
+      // Another request took the day's last call part way through this brief.
+      stoppedBy: !result.ok && result.reason === "demo_daily_cap" ? result.reason : undefined,
+    };
   }
 
   for (const conversation of selected) {
@@ -199,20 +210,22 @@ export async function runAmbientBriefPass({
         error: error instanceof Error ? error.message : error,
       });
 
-      return null;
+      return { ok: false, started: true, stoppedBy: undefined };
     });
 
-    if (result && "stoppedBy" in result) {
-      stoppedBy = result.stoppedBy;
-      break;
+    if (result.started) {
+      reached += 1;
+
+      if (result.ok) {
+        briefed += 1;
+      } else {
+        failed += 1;
+      }
     }
 
-    reached += 1;
-
-    if (result?.ok) {
-      briefed += 1;
-    } else {
-      failed += 1;
+    if (result.stoppedBy) {
+      stoppedBy = result.stoppedBy;
+      break;
     }
   }
 

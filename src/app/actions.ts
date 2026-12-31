@@ -1794,16 +1794,16 @@ export async function runAiBriefPass(): Promise<string> {
     return "AI is not configured, so nothing was briefed.";
   }
 
-  if (result.eligible === 0) {
-    return heldBackPhone === null
-      ? "Nothing to brief. Every conversation already has a brief newer than its last message."
-      : "Nothing else to brief. To watch a brief being written, open the second conversation and press Generate brief.";
-  }
-
   const limitMessage = result.stoppedBy ? DEMO_LIMIT_MESSAGES[result.stoppedBy] : null;
 
   if (limitMessage && result.briefed + result.failed === 0) {
     return limitMessage;
+  }
+
+  if (result.eligible === 0) {
+    return heldBackPhone === null
+      ? "Nothing to brief. Every conversation already has a brief newer than its last message."
+      : "Nothing else to brief. To watch a brief being written, open the second conversation and press Generate brief.";
   }
 
   // One shape for every outcome, so no branch can report a run by the part of it

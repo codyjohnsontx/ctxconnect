@@ -299,6 +299,13 @@ describe("the demo's limits on new briefs", { skip: !databaseUrl && "TEST_DATABA
       assert.equal(await briefs(), 1);
     });
 
+    it("counts that brief as failed in Run pass, apart from the ones it never reached", async () => {
+      assert.equal(
+        await runPass(await visitor()),
+        `AI pass over 12 conversations: 0 briefed, 1 failed, 11 not briefed. ${(await demoCap()).DEMO_LIMIT_MESSAGES.demo_daily_cap}`,
+      );
+    });
+
     it("answers with the day's sentence when the thread has no saved brief", async () => {
       const answered = await ask(await visitor(), threads[0]);
 
@@ -584,6 +591,18 @@ describe("the demo's limits on new briefs", { skip: !databaseUrl && "TEST_DATABA
       assert.equal((await ask(await visitor(), id)).error, DEMO_LIMIT_MESSAGES.demo_sample_only);
       await prisma.conversation.deleteMany({ where: { id: { not: id } } });
       assert.match(await runPass(await visitor()), /^Nothing/);
+      assert.equal(requests.length, 0);
+    });
+
+    it("waits for the seed's record, and says so", async () => {
+      const { DEMO_LIMIT_MESSAGES, DEMO_SAVED_BRIEF_MESSAGES } = await demoCap();
+      const browser = await visitor();
+      await prisma.auditLog.deleteMany({ where: { entity: "DemoSampleThreads" } });
+      await saveOlderBrief(threads[0]);
+
+      assert.equal(await runPass(browser), DEMO_LIMIT_MESSAGES.demo_not_ready);
+      assert.equal((await ask(browser, threads[0])).notice, DEMO_SAVED_BRIEF_MESSAGES.demo_not_ready);
+      assert.equal((await ask(browser, threads[1])).error, DEMO_LIMIT_MESSAGES.demo_not_ready);
       assert.equal(requests.length, 0);
     });
 

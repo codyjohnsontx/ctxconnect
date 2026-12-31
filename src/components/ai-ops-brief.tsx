@@ -674,7 +674,7 @@ export function AiOpsBrief({
               // The demo's day or visit having no new brief left is not a fault:
               // it is said plainly, and the brief already on screen stays.
               variant={
-                error.reason === "demo_daily_cap" || error.reason === "demo_visit_cap"
+                ["demo_daily_cap", "demo_visit_cap", "demo_not_ready"].includes(error.reason ?? "")
                   ? "info"
                   : error.status === 429 || error.status === 503
                     ? "warning"

@@ -184,7 +184,13 @@ export function takeDemoAiCall(
 }
 
 /** Why the demo did not write a new brief. */
-export type DemoLimit = "demo_daily_cap" | "demo_visit_cap" | "demo_cap" | "demo_sample_only";
+export type DemoLimit =
+  | "demo_daily_cap"
+  | "demo_visit_cap"
+  | "demo_cap"
+  | "demo_sample_only"
+  /** The seed has not recorded its sample text in this database yet. */
+  | "demo_not_ready";
 
 /**
  * Asks for one new brief on the demo: its terms, or which limit refused it.
@@ -209,10 +215,11 @@ export async function reserveDemoBrief({
   visit: string | null;
   conversationId: string;
 }): Promise<{ ok: true; terms: DemoBriefTerms } | { ok: false; reason: DemoLimit }> {
-  const sample = (await sampleThreads())[conversationId];
+  const samples = await sampleThreads();
+  const sample = samples[conversationId];
 
   if (!sample) {
-    return { ok: false, reason: "demo_sample_only" };
+    return { ok: false, reason: Object.keys(samples).length === 0 ? "demo_not_ready" : "demo_sample_only" };
   }
 
   const reserved = await countingDemoAi(prisma, async (tx, now): Promise<{ id: string | null } | DemoLimit> => {
@@ -304,6 +311,8 @@ export const DEMO_LIMIT_MESSAGES: Record<DemoLimit, string> = {
   demo_visit_cap: `This visit has used its ${DEMO_AI_BRIEFS_PER_VISIT} new AI briefs. The briefs already written stay.`,
   demo_cap: "Demo limit reached: the shared demo writes a few new briefs an hour. Try again later.",
   demo_sample_only: "The demo writes new AI briefs for its sample conversations only.",
+  demo_not_ready:
+    "The demo writes new AI briefs again after its next daily reset. The briefs already written stay.",
 };
 
 const DEMO_SAVED_BRIEF_MESSAGE = "The demo has used its new briefs for now, so this is the saved one.";
@@ -314,6 +323,7 @@ export const DEMO_SAVED_BRIEF_MESSAGES: Record<DemoLimit, string> = {
   demo_visit_cap: `This visit has used its ${DEMO_AI_BRIEFS_PER_VISIT} new AI briefs, so this is the saved one.`,
   demo_cap: DEMO_SAVED_BRIEF_MESSAGE,
   demo_sample_only: DEMO_LIMIT_MESSAGES.demo_sample_only,
+  demo_not_ready: "The demo writes new AI briefs again after its next daily reset, so this is the saved one.",
 };
 
 /** Said with a new brief on a thread that holds something a visitor typed. */

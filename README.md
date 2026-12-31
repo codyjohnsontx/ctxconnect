@@ -386,7 +386,7 @@ The demo's briefs are about its sample conversations, and read only the text the
 A visitor can add notes and follow-ups and edit a customer's name and notes, and sees them
 like any other, but the brief does not read them and says so. The seed records which text is
 its own (`src/lib/ai/demo-sample.ts`), so a demo deployed before that record existed writes
-no new briefs until its next reseed. A conversation the seed did not write gets no new brief
+no new briefs until its next reseed, and says so. A conversation the seed did not write gets no new brief
 on the demo. Other signed-in accounts are not affected by any of this.
 
 Every model call made with `DEMO_USER_EMAIL` set carries an output limit

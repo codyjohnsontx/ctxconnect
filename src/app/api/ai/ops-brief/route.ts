@@ -109,7 +109,7 @@ export async function POST(request: Request) {
 
       // Out of briefs for the day or the hour, the panel keeps whatever brief it
       // is already showing, so only a held-back one has to be handed over.
-      if (savedBrief && (heldBack || reason === "demo_visit_cap" || reason === "demo_sample_only")) {
+      if (savedBrief && (heldBack || (reason !== "demo_daily_cap" && reason !== "demo_cap"))) {
         return NextResponse.json({ insight: savedBrief, notice: DEMO_SAVED_BRIEF_MESSAGES[reason] });
       }
 
