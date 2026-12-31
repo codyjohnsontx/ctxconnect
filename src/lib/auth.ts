@@ -136,6 +136,9 @@ export const authOptions: NextAuthOptions = {
         token.role = user.role;
         token.department = user.department;
         token.isDemo = Boolean(user.email && user.email.toLowerCase() === getDemoUserEmail());
+        // Names this one sign-in: two that begin in the same millisecond are
+        // still two visits (src/lib/demo-visit.ts).
+        token.visitId = token.isDemo ? crypto.randomUUID() : undefined;
         // Carried from `authorize`, where it was read from the database clock
         // before authentication began, and copied forward untouched from here.
         //
@@ -157,6 +160,7 @@ export const authOptions: NextAuthOptions = {
         session.user.role = token.role as string;
         session.user.department = token.department as string | null;
         session.user.isDemo = token.isDemo === true;
+        session.user.visitId = token.visitId ?? null;
         session.user.signedInAt = typeof token.signedInAt === "number" ? token.signedInAt : null;
       }
 

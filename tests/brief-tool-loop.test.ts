@@ -688,12 +688,16 @@ describe("the brief's tools", { skip: !databaseUrl && "TEST_DATABASE_URL is not 
     assert.equal(await prisma.aiBriefTrace.count({ where: { conversationId } }), 0);
   });
 
-  it("files every turn against a daily allowance, and spends a last call on one whole request", async () => {
+  it("takes a call for every turn on the demo, and spends a last call on one whole request", async () => {
     script = [{ calls: [{ name: "get_follow_ups" }] }, { brief }];
     let left = 3;
-    const allowance = { remaining: async () => left, file: async () => void (left -= 1) };
-    const ask = () =>
-      runner.generateAndSaveBrief({ conversationId, userId: users.advisor, source: "inbox", allowance });
+    const demo = {
+      sample: { customerName: "Jordan Lee", customerNotes: "", messageIds: [], taskIds: [task.id] },
+      callsLeft: async () => left,
+      takeCall: async () => (left -= 1) >= 0,
+      settle: async () => {},
+    };
+    const ask = () => runner.generateAndSaveBrief({ conversationId, userId: users.advisor, source: "inbox", demo });
 
     assert.equal((await ask()).ok, true);
     assert.equal(left, 1);

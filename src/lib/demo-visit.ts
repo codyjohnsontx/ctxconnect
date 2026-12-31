@@ -1,15 +1,18 @@
 /**
  * What tells one demo visitor from the next. They all share one account, so
- * the account cannot: the moment they signed in, already in the session, does.
+ * the account cannot: the name each sign-in is given, in the signed session, does.
  */
 import type { Prisma } from "@/generated/prisma/client";
 import { demoUnbriefedCustomerPhone } from "@/lib/demo-fixtures";
 
-type DemoSession = { isDemo?: boolean; signedInAt?: number | null };
+type DemoSession = { isDemo?: boolean; visitId?: string | null; signedInAt?: number | null };
 
-/** This demo visit's name, or null for a real account. */
+/**
+ * This demo visit's name, or null for a real account. A session from before
+ * sign-ins were named goes by the moment it began.
+ */
 export function demoVisit(user: DemoSession): string | null {
-  return user.isDemo ? String(user.signedInAt ?? "unknown") : null;
+  return user.isDemo ? (user.visitId ?? String(user.signedInAt ?? "unknown")) : null;
 }
 
 /** Holds the visit that has asked for the unbriefed thread's brief. */

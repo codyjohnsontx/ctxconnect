@@ -37,7 +37,8 @@ replacing it. Along with it:
 
 - It counts calls, not briefs: every call the deployment makes while `DEMO_USER_EMAIL`
   is set, from `Generate new brief`, `Run pass`, the scheduled sweep and the reseed.
-  Each is filed in the audit log before it is made, so a call that fails still counts.
+  Each is counted and filed in the audit log in one step before it is made, so a call
+  that fails still counts and a call past the limit is not made.
 - The demo deployment runs with `SEED_AI_BRIEFS=false`, so the nightly reseed keeps
   its written briefs and spends none of the allowance (owner: "Keep the written
   briefs").
@@ -45,8 +46,9 @@ replacing it. Along with it:
   counted call is one request. A brief was one call when this was written; it can now take
   [up to three](./2026-12-25-the-brief-looks-up-what-it-needs.md), each counted.
 - Once the allowance is spent, the demo says so plainly in an info-styled message and
-  keeps showing the briefs already written. Only the daily-cap message is info-styled;
-  the hourly-cap message keeps its existing styling.
+  keeps showing the briefs already written. The message for a visit that has had its three
+  new briefs, a limit added later, is styled the same way; the hourly-cap message keeps its
+  existing styling.
 
 The README's `DEMO_AI_DAILY_CALL_LIMIT` entry is the reference for how it behaves.
 
@@ -68,9 +70,8 @@ The README's `DEMO_AI_DAILY_CALL_LIMIT` entry is the reference for how it behave
   being tried again.
 - With the reseed not regenerating, seeded threads keep their written briefs until the
   sweep or a visitor briefs them.
-- The quota check is not atomic, the same as the hourly cap, so simultaneous requests
-  can overspend by a few calls; past the provider's quota those calls are refused and
-  recorded as failed.
+- Requests that arrive together take turns at the counting step, a short wait before
+  each call. In exchange the daily and hourly caps are exact.
 - A visitor on a busy day may find new briefs paused until midnight Pacific.
 
 ## Feature Notes

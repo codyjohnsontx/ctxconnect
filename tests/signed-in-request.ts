@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createRequire } from "node:module";
 import { encode } from "next-auth/jwt";
 
@@ -14,16 +15,22 @@ const require = createRequire(import.meta.url);
 (require("next/cache") as Record<string, unknown>).revalidatePath = () => {};
 const nextHeaders = require("next/headers") as Record<string, unknown>;
 
-let jar = new Map<string, string>();
+export type Browser = Map<string, string>;
+
+// Per call rather than one for the module, so several browsers can ask at once.
+const asking = new AsyncLocalStorage<Browser>();
+const jar = () => asking.getStore() ?? new Map<string, string>();
 
 nextHeaders.headers = async () => new Headers();
-nextHeaders.cookies = async () => ({
-  get: (name: string) => (jar.has(name) ? { name, value: jar.get(name) as string } : undefined),
-  getAll: () => [...jar].map(([name, value]) => ({ name, value })),
-  set: (name: string, value: string) => void jar.set(name, value),
-});
+nextHeaders.cookies = async () => {
+  const browser = jar();
 
-export type Browser = Map<string, string>;
+  return {
+    get: (name: string) => (browser.has(name) ? { name, value: browser.get(name) as string } : undefined),
+    getAll: () => [...browser].map(([name, value]) => ({ name, value })),
+    set: (name: string, value: string) => void browser.set(name, value),
+  };
+};
 
 /** A browser signed in as this account, at this moment. */
 export async function signIn(account: { id: string; isDemo: boolean; signedInAt?: number }): Promise<Browser> {
@@ -40,9 +47,7 @@ export async function signIn(account: { id: string; isDemo: boolean; signedInAt?
 
 /** Runs a server action or a page as that browser, keeping any cookie it sets. */
 export function runAs<Result>(browser: Browser, run: () => Promise<Result>): Promise<Result> {
-  jar = browser;
-
-  return run();
+  return asking.run(browser, run);
 }
 
 /** Calls a route's POST as that browser, keeping any cookie the route sets. */

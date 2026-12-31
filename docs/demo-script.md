@@ -90,10 +90,11 @@ And the bottom row, because the contrast is the point:
 
 If someone asks whether the AI is really running, press `Generate brief` on Nina's
 thread, not `Run pass`. The pass leaves her thread for you, and with every other thread
-already read it usually says there is nothing else to brief. The shared demo writes a few
-new briefs an hour, and has a daily allowance that runs out by itself on a busy day; once
-that is spent, `Run pass` says new briefs resume after midnight Pacific, and the briefs
-already written still show.
+already read it usually says there is nothing else to brief. One sign-in gets three new
+briefs, so do not spend them rehearsing in the same visit; sign out and press `View demo`
+for a fresh three. The shared demo also writes only a few new briefs an hour, and has a
+daily allowance that runs out by itself on a busy day; once that is spent, `Run pass` says
+new briefs resume after midnight Pacific, and the briefs already written still show.
 
 ---
 

@@ -58,7 +58,8 @@ schema's longest legal brief is about a thousand tokens, which leaves room for `
 thinking and no more, so the ceiling is sent only where thinking is set `low`, which is
 a Gemini model. Any other model keeps its own thinking default and gets no ceiling: a
 reasoning model at its default can spend more than 2,048 tokens before it writes a
-word. Risk reasons go from six to three. The schema asks for three, and because Gemini
+word. The demo's deployment was later made the exception: it sends the ceiling whichever
+model is configured. Risk reasons go from six to three. The schema asks for three, and because Gemini
 does not enforce `maxItems`, the parser keeps the first three of whatever arrives.
 
 Streaming and strict JSON do combine on this provider, so neither gives way. What is

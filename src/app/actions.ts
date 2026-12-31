@@ -4,14 +4,9 @@ import { hash } from "bcryptjs";
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { maxBriefsPerPass, runAmbientBriefPass } from "@/lib/ai/ambient-pass";
-import {
-  DEMO_DAILY_CAP_MESSAGE,
-  demoCallAllowance,
-  remainingDemoAiCallsToday,
-  remainingDemoBriefQuota,
-} from "@/lib/ai/demo-cap";
-import { DEMO_BRIEF_COOKIE, heldBackBriefPhone, withoutHeldBack } from "@/lib/demo-visit";
+import { runAmbientBriefPass } from "@/lib/ai/ambient-pass";
+import { DEMO_LIMIT_MESSAGES, reserveDemoBrief } from "@/lib/ai/demo-cap";
+import { DEMO_BRIEF_COOKIE, demoVisit, heldBackBriefPhone, withoutHeldBack } from "@/lib/demo-visit";
 import { prisma } from "@/lib/prisma";
 import {
   ConversationStatus,
@@ -1777,38 +1772,19 @@ export async function updateDealershipSettings(formData: FormData) {
 export async function runAiBriefPass(): Promise<string> {
   const user = await requireUser();
 
-  let maxBriefs: number | undefined;
-
-  if (user.isDemo) {
-    // The day's allowance first: once it is spent, waiting an hour changes
-    // nothing, so the visitor is told when new briefs actually resume.
-    const daily = await remainingDemoAiCallsToday();
-
-    if (daily.remaining <= 0) {
-      return DEMO_DAILY_CAP_MESSAGE;
-    }
-
-    const { remaining } = await remainingDemoBriefQuota(user.id);
-
-    if (remaining <= 0) {
-      return "Demo limit reached: the shared demo writes a few new briefs an hour. Try again later.";
-    }
-
-    // Every bound applies: the per-run ceiling still holds for the demo account
-    // and the hourly allowance tightens it. The daily one counts calls, not
-    // briefs, so the pass asks it before each brief.
-    maxBriefs = Math.min(remaining, maxBriefsPerPass());
-  }
-
   const heldBackPhone = heldBackBriefPhone(user, (await cookies()).get(DEMO_BRIEF_COOKIE)?.value);
 
   // Scoped to what this user can see: an advisor's button should not spend
   // briefs on the sales lane she cannot open.
   const result = await runAmbientBriefPass({
     userId: user.id,
-    maxBriefs,
     scope: withoutHeldBack(scopedConversationWhere(user), heldBackPhone),
-    allowance: user.isDemo ? demoCallAllowance({ source: "run_pass", userId: user.id }) : undefined,
+    // The demo's limits are asked before each brief, so a pass writes what the
+    // visit, the hour and the day still allow and then stops.
+    reserve: user.isDemo
+      ? (conversationId) =>
+          reserveDemoBrief({ source: "run_pass", userId: user.id, visit: demoVisit(user), conversationId })
+      : undefined,
   });
 
   revalidatePath("/inbox");
@@ -1816,6 +1792,12 @@ export async function runAiBriefPass(): Promise<string> {
 
   if (result.status === "not_configured") {
     return "AI is not configured, so nothing was briefed.";
+  }
+
+  const limitMessage = result.stoppedBy ? DEMO_LIMIT_MESSAGES[result.stoppedBy] : null;
+
+  if (limitMessage && result.briefed + result.failed === 0) {
+    return limitMessage;
   }
 
   if (result.eligible === 0) {
@@ -1830,10 +1812,10 @@ export async function runAiBriefPass(): Promise<string> {
   const outcome = [
     `${result.briefed} briefed`,
     result.failed > 0 ? `${result.failed} failed` : null,
-    result.deferred > 0 ? `${result.deferred} left for the next pass` : null,
+    result.deferred > 0 ? `${result.deferred} ${limitMessage ? "not briefed" : "left for the next pass"}` : null,
   ]
     .filter(Boolean)
     .join(", ");
 
-  return `AI pass over ${result.eligible} conversation${result.eligible === 1 ? "" : "s"}: ${outcome}.`;
+  return `AI pass over ${result.eligible} conversation${result.eligible === 1 ? "" : "s"}: ${outcome}.${limitMessage ? ` ${limitMessage}` : ""}`;
 }

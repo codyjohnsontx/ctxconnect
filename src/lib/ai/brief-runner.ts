@@ -5,6 +5,7 @@ import {
 } from "@/generated/prisma/client";
 import type { BriefDraft } from "@/lib/ai/brief-draft";
 import { briefTasksQuery, briefToolbox } from "@/lib/ai/brief-tools";
+import type { SampleThread } from "@/lib/ai/demo-sample";
 import {
   type AiOpsBriefInput,
   generateAiOpsBrief,
@@ -30,14 +31,22 @@ export type BriefFailureReason =
   | "not_found"
   | "openai_not_configured"
   | "provider_failure"
-  | "persist_failure";
+  | "persist_failure"
+  /** The demo's last call of the day went to another request while this brief was being written. */
+  | "demo_daily_cap";
 
-/** A limit on provider calls, for a caller that has one: the demo's daily allowance. */
-export type CallAllowance = {
-  remaining: () => Promise<number>;
-  /** Files one call. Runs before the call, so one that fails still counts. */
-  file: (conversationId: string) => Promise<void>;
+/** What one brief on the demo is held to; see reserveDemoBrief in demo-cap.ts. */
+export type DemoBriefTerms = {
+  /** The only text on the thread the model is given. */
+  sample: SampleThread;
+  callsLeft: () => Promise<number>;
+  /** Counts and files one call, as one step. False means the call must not be made. */
+  takeCall: () => Promise<boolean>;
+  /** Told once how the brief ended. Never throws. */
+  settle: (written: boolean) => Promise<void>;
 };
+
+class DemoCallsSpent extends Error {}
 
 export type BriefRunResult =
   | { ok: true; insight: ConversationAiInsight }
@@ -108,9 +117,10 @@ async function countExistingInsights(conversationId: string) {
 /**
  * Loads the bounded slice of a conversation that is safe and useful to send to
  * the model: recent messages and live tasks only, every free-text field capped.
+ * With `sample`, only the text in it.
  */
-export async function loadConversationBriefContext(conversationId: string) {
-  return prisma.conversation.findUnique({
+export async function loadConversationBriefContext(conversationId: string, sample?: SampleThread) {
+  const conversation = await prisma.conversation.findUnique({
     where: { id: conversationId },
     select: {
       id: true,
@@ -129,6 +139,7 @@ export async function loadConversationBriefContext(conversationId: string) {
       },
       messages: {
         where: {
+          id: { in: sample?.messageIds },
           createdAt: { gte: daysAgo(AI_CONTEXT_MESSAGE_DAYS) },
         },
         orderBy: { createdAt: "desc" },
@@ -147,9 +158,15 @@ export async function loadConversationBriefContext(conversationId: string) {
       },
       // Counted for a model that has tools, which reads them with
       // get_follow_ups, and sent whole when there is only one call to spend.
-      tasks: briefTasksQuery(),
+      tasks: briefTasksQuery(sample?.taskIds),
     },
   });
+
+  if (conversation && sample) {
+    Object.assign(conversation.customer, { name: sample.customerName, notes: sample.customerNotes });
+  }
+
+  return conversation;
 }
 
 /**
@@ -206,23 +223,38 @@ export function briefInputFrom(
  * `userId` is also whose access the brief's tools are held to. Null is the
  * scheduled sweep, so a caller acting for a person must always pass theirs.
  */
-export async function generateAndSaveBrief({
-  conversationId,
-  userId,
-  source,
-  onDraft,
-  allowance,
-  maxTurns = MAX_BRIEF_TURNS,
-}: {
+export async function generateAndSaveBrief(request: BriefRunRequest): Promise<BriefRunResult> {
+  let written = false;
+
+  try {
+    const result = await runBrief(request);
+    written = result.ok;
+
+    return result;
+  } finally {
+    await request.demo?.settle(written);
+  }
+}
+
+type BriefRunRequest = {
   conversationId: string;
   userId: string | null;
   source: BriefSource;
   onDraft?: (draft: BriefDraft) => void;
-  allowance?: CallAllowance;
+  demo?: DemoBriefTerms;
   /** Most model calls this brief may make. One sends everything at once, with no tools. */
   maxTurns?: number;
-}): Promise<BriefRunResult> {
-  const conversation = await loadConversationBriefContext(conversationId);
+};
+
+async function runBrief({
+  conversationId,
+  userId,
+  source,
+  onDraft,
+  demo,
+  maxTurns = MAX_BRIEF_TURNS,
+}: BriefRunRequest): Promise<BriefRunResult> {
+  const conversation = await loadConversationBriefContext(conversationId, demo?.sample);
 
   if (!conversation) {
     return { ok: false, reason: "not_found", message: "Conversation not found." };
@@ -259,10 +291,15 @@ export async function generateAndSaveBrief({
   });
   const dealershipName = dealershipSettings?.dealershipName ?? null;
   const model = getAiOpsBriefModel();
-  const toolbox = briefToolbox({ conversationId: conversation.id, staffUserId: userId, dealershipName });
+  const toolbox = briefToolbox({
+    conversationId: conversation.id,
+    staffUserId: userId,
+    dealershipName,
+    sample: demo?.sample,
+  });
   // A demo with one call left spends it on the single request that carries
   // everything, not on a first turn it could not follow up.
-  const turnsAllowed = allowance ? Math.min(maxTurns, await allowance.remaining()) : maxTurns;
+  const turnsAllowed = demo ? Math.min(maxTurns, await demo.callsLeft()) : maxTurns;
   let turns = 0;
 
   const trace = (outcome: { aiInsightId?: string; error?: string }) =>
@@ -284,11 +321,26 @@ export async function generateAndSaveBrief({
       toolbox,
       maxTurns: turnsAllowed,
       beforeTurn: async (turn) => {
-        await allowance?.file(conversation.id);
+        if (demo && !(await demo.takeCall())) {
+          throw new DemoCallsSpent("The demo has no model call left today.");
+        }
+
         turns = turn;
       },
     });
   } catch (error) {
+    if (error instanceof DemoCallsSpent) {
+      await recordEvent({
+        type: ProductEventType.AI_INSIGHT_FAILED,
+        userId,
+        conversationId: conversation.id,
+        metadata: { source, reason: "demo_daily_cap" },
+      });
+      await trace({ error: error.message });
+
+      return { ok: false, reason: "demo_daily_cap", message: error.message };
+    }
+
     const errorMessage = redactProviderSecrets(
       error instanceof Error ? error.message : "AI provider failed.",
     );

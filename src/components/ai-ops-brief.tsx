@@ -250,7 +250,7 @@ export function AiOpsBrief({
               land(event.insight, event.notice);
             } else {
               setDraft(null);
-              setError({ message: event.error, status: event.status });
+              setError({ message: event.error, status: event.status, reason: event.reason });
               // A demo visitor whose brief failed is no longer kept from the
               // thread's saved one; the server render hands it down.
               router.refresh();
@@ -671,10 +671,10 @@ export function AiOpsBrief({
         <div role="alert">
           {error ? (
             <Alert
-              // The demo's daily allowance being spent is not a fault: it is
-              // said plainly, and the brief already on screen stays.
+              // The demo's day or visit having no new brief left is not a fault:
+              // it is said plainly, and the brief already on screen stays.
               variant={
-                error.reason === "demo_daily_cap"
+                ["demo_daily_cap", "demo_visit_cap", "demo_not_ready"].includes(error.reason ?? "")
                   ? "info"
                   : error.status === 429 || error.status === 503
                     ? "warning"
