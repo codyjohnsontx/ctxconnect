@@ -44,6 +44,26 @@ let providerAsksForTools = false;
 let customerId = "";
 let advisorId = "";
 
+/** Records every thread as it stands as the demo's sample ones, as the reseed does. */
+async function recordAllAsSamples() {
+  const { recordSampleThreads } = await import("../src/lib/ai/demo-sample");
+  const conversations = await prisma.conversation.findMany({ include: { customer: true, messages: true, tasks: true } });
+
+  await recordSampleThreads(
+    Object.fromEntries(
+      conversations.map(({ id, customer, messages, tasks }) => [
+        id,
+        {
+          customerName: customer.name,
+          customerNotes: customer.notes ?? "",
+          messageIds: messages.map((message) => message.id),
+          taskIds: tasks.map((task) => task.id),
+        },
+      ]),
+    ),
+  );
+}
+
 const allowanceEntity = "DemoAiAllowance";
 
 const chunk = (delta: object, finish: string | null) =>
@@ -165,6 +185,8 @@ describe("the demo's daily AI allowance", { skip: !databaseUrl && "TEST_DATABASE
         },
       });
     }
+
+    await recordAllAsSamples();
   });
 
   beforeEach(async () => {
@@ -174,7 +196,7 @@ describe("the demo's daily AI allowance", { skip: !databaseUrl && "TEST_DATABASE
     providerSummary = null;
     providerOverloaded = false;
     providerStopsEarly = false;
-    await prisma.auditLog.deleteMany({ where: { entity: allowanceEntity } });
+    await prisma.auditLog.deleteMany({ where: { entity: { in: [allowanceEntity, "DemoAiBrief"] } } });
   });
 
   after(async () => {
@@ -196,20 +218,19 @@ describe("the demo's daily AI allowance", { skip: !databaseUrl && "TEST_DATABASE
 
   it("counts the calls filed today and nothing from the Pacific day before", async () => {
     process.env.DEMO_AI_DAILY_CALL_LIMIT = "3";
-    const today = new Date();
-    const yesterday = new Date(today.getTime() - 30 * 60 * 60 * 1000);
     const call = { source: "inbox", userId: null, conversationId: "c1" } as const;
+    const yesterday = demoCap.demoAiAllowanceDay(new Date(Date.now() - 30 * 60 * 60 * 1000));
 
-    await demoCap.recordDemoAiCall(call, prisma, yesterday);
-    await demoCap.recordDemoAiCall(call, prisma, today);
-    await demoCap.recordDemoAiCall(call, prisma, today);
+    await prisma.auditLog.create({ data: { action: "demo.ai.call", entity: allowanceEntity, entityId: yesterday } });
+    assert.equal(await demoCap.demoAiCallsLeft(), 3);
 
-    assert.deepEqual(await demoCap.remainingDemoAiCallsToday(prisma, today), { limit: 3, remaining: 1 });
+    assert.equal(await demoCap.takeDemoAiCall(call), true);
+    assert.equal(await demoCap.takeDemoAiCall(call), true);
+    assert.equal(await demoCap.demoAiCallsLeft(), 1);
 
-    await demoCap.recordDemoAiCall(call, prisma, today);
-    await demoCap.recordDemoAiCall(call, prisma, today);
-
-    assert.deepEqual(await demoCap.remainingDemoAiCallsToday(prisma, today), { limit: 3, remaining: 0 });
+    assert.equal(await demoCap.takeDemoAiCall(call), true);
+    assert.equal(await demoCap.takeDemoAiCall(call), false);
+    assert.equal(await demoCap.demoAiCallsLeft(), 0);
   });
 
   it("stops the sweep at the allowance and counts a failed call as spent", async () => {
@@ -220,7 +241,8 @@ describe("the demo's daily AI allowance", { skip: !databaseUrl && "TEST_DATABASE
     assert.equal(providerRequests, 2);
     assert.equal(first.briefed, 0);
     assert.equal(first.failed, 2);
-    assert.deepEqual(await demoCap.remainingDemoAiCallsToday(), { limit: 2, remaining: 0 });
+    assert.equal(await demoCap.demoAiCallsLeft(), 0);
+    assert.equal(first.stoppedBy, "demo_daily_cap");
 
     // Spent for the day: the next sweep reaches the provider not at all.
     const second = await (await sweep()).json();
@@ -282,7 +304,8 @@ describe("the demo's daily AI allowance", { skip: !databaseUrl && "TEST_DATABASE
       const { id: conversationId } = await prisma.conversation.findFirstOrThrow({
         where: { customerId, messages: { some: { body: "Question 0" } } },
       });
-      await (await postAs(visitor, POST, { conversationId })).text();
+      const nextVisitor = await signIn({ id: advisorId, isDemo: true, signedInAt: Date.now() + 1 });
+      await (await postAs(nextVisitor, POST, { conversationId })).text();
       assert.deepEqual(requestsPerThread().map((bodies) => bodies.length), [3, 0, 0]);
     });
   });
@@ -393,6 +416,7 @@ describe("the demo's daily AI allowance", { skip: !databaseUrl && "TEST_DATABASE
           },
         })
       ).id;
+      await recordAllAsSamples();
     });
 
     after(async () => {
@@ -437,7 +461,7 @@ describe("the demo's daily AI allowance", { skip: !databaseUrl && "TEST_DATABASE
 
         assert.equal(answer.status, 200);
         assert.equal(answer.insight.summary, "Saved brief.");
-        assert.equal(answer.notice, demoCap.DEMO_SAVED_BRIEF_MESSAGE);
+        assert.equal(answer.notice, demoCap.DEMO_SAVED_BRIEF_MESSAGES[`demo_${cap === "daily" ? "daily_" : ""}cap`]);
         assert.equal(providerRequests, 0);
         assert.equal((await onScreen(browser)).panel, "Saved brief.");
       });
@@ -482,9 +506,22 @@ describe("the demo's daily AI allowance", { skip: !databaseUrl && "TEST_DATABASE
         data: { createdAt: new Date(Date.now() - 120_000) },
       });
       const briefs = () => prisma.conversationAiInsight.count({ where: { conversationId } });
+      // Ahead of every other thread.
+      const putFirst = () =>
+        prisma.conversation.update({
+          where: { id: conversationId },
+          data: { lastMessageAt: new Date(Date.now() + 3_600_000) },
+        });
       const browser = await visitor();
 
-      await runAs(browser, runAiBriefPass);
+      await putFirst();
+      // Two, which leaves this visit one brief of its three.
+      process.env.AI_PASS_MAX_BRIEFS = "2";
+      try {
+        await runAs(browser, runAiBriefPass);
+      } finally {
+        delete process.env.AI_PASS_MAX_BRIEFS;
+      }
 
       assert.equal(await briefs(), 1);
       assert.equal((await onScreen(browser)).panel, null);
@@ -495,10 +532,7 @@ describe("the demo's daily AI allowance", { skip: !databaseUrl && "TEST_DATABASE
       // Staff press the same button and the thread is theirs like any other.
       // A pass takes the most recent threads up to its ceiling, and suites
       // running beside this one add threads too, so this one is put first.
-      await prisma.conversation.update({
-        where: { id: conversationId },
-        data: { lastMessageAt: new Date(Date.now() + 3_600_000) },
-      });
+      await putFirst();
       process.env.AI_PASS_MAX_BRIEFS = "1";
       try {
         await runAs(await signIn({ id: advisorId, isDemo: false }), runAiBriefPass);

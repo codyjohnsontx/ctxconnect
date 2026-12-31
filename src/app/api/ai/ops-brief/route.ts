@@ -3,16 +3,16 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { type ConversationAiInsight, ProductEventType } from "@/generated/prisma/client";
 import { BRIEF_STREAM_CONTENT_TYPE, type BriefStreamEvent } from "@/lib/ai/brief-draft";
-import { generateAndSaveBrief } from "@/lib/ai/brief-runner";
+import { type DemoBriefTerms, generateAndSaveBrief } from "@/lib/ai/brief-runner";
 import {
-  DEMO_DAILY_CAP_MESSAGE,
+  DEMO_LIMIT_MESSAGES,
   DEMO_PROVIDER_FAILURE_MESSAGE,
-  DEMO_SAVED_BRIEF_MESSAGE,
-  demoCallAllowance,
-  remainingDemoAiCallsToday,
-  remainingDemoBriefQuota,
+  DEMO_SAMPLE_TEXT_MESSAGE,
+  DEMO_SAVED_BRIEF_MESSAGES,
+  reserveDemoBrief,
   storedBriefToServe,
 } from "@/lib/ai/demo-cap";
+import { hasTextBeyondSample } from "@/lib/ai/demo-sample";
 import { DEMO_BRIEF_COOKIE, demoBriefCookieOptions, demoVisit, heldBackBriefPhone } from "@/lib/demo-visit";
 import { prisma } from "@/lib/prisma";
 import { requireConversationAccess } from "@/lib/permissions";
@@ -53,9 +53,10 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Failed to load conversation." }, { status: 500 });
   }
 
-  // What a demo visitor is shown if the provider fails. Null for a real
-  // account, which is told of the failure instead.
-  let briefIfProviderFails: ConversationAiInsight | null = null;
+  // What a demo visitor is shown when a new brief cannot be written. Null for a
+  // real account, which is told of the failure instead.
+  let savedBrief: ConversationAiInsight | null = null;
+  let demo: DemoBriefTerms | undefined;
 
   if (user.isDemo) {
     const conversation = await prisma.conversation.findUnique({
@@ -76,64 +77,46 @@ export async function POST(request: Request) {
       jar.set(DEMO_BRIEF_COOKIE, demoVisit(user) ?? "", demoBriefCookieOptions);
     }
 
-    briefIfProviderFails = conversation?.aiInsights[0] ?? null;
+    savedBrief = conversation?.aiInsights[0] ?? null;
 
     // A held-back thread is written for each visitor who asks, whoever has
     // already had it briefed; the saved brief is only for when the caps are
     // spent or the provider fails.
-    const savedBrief = heldBack ? (conversation?.aiInsights[0] ?? null) : null;
     const storedBrief = conversation && !heldBack ? storedBriefToServe(conversation) : null;
 
     if (storedBrief) {
       return NextResponse.json({ insight: storedBrief, notice: "Brief is up to date." });
     }
 
-    // The day's allowance first: once it is spent, waiting an hour changes
-    // nothing, so the visitor is told when new briefs actually resume.
-    const daily = await remainingDemoAiCallsToday();
+    const reserved = await reserveDemoBrief({
+      source: "inbox",
+      userId: user.id,
+      visit: demoVisit(user),
+      conversationId: parsed.data.conversationId,
+    });
 
-    if (daily.remaining <= 0) {
+    if (!reserved.ok) {
+      const { reason } = reserved;
+
       await prisma.productEvent.create({
         data: {
           type: ProductEventType.AI_INSIGHT_FAILED,
           userId: user.id,
           conversationId: parsed.data.conversationId,
-          metadata: { source: "inbox", reason: "demo_daily_cap", limit: daily.limit },
+          metadata: { source: "inbox", reason },
         },
       });
 
-      if (savedBrief) {
-        return NextResponse.json({ insight: savedBrief, notice: DEMO_SAVED_BRIEF_MESSAGE });
+      // Out of briefs for the day or the hour, the panel keeps whatever brief it
+      // is already showing, so only a held-back one has to be handed over.
+      if (savedBrief && (heldBack || reason === "demo_visit_cap" || reason === "demo_sample_only")) {
+        return NextResponse.json({ insight: savedBrief, notice: DEMO_SAVED_BRIEF_MESSAGES[reason] });
       }
 
-      return NextResponse.json({ error: DEMO_DAILY_CAP_MESSAGE, reason: "demo_daily_cap" }, { status: 429 });
+      return NextResponse.json({ error: DEMO_LIMIT_MESSAGES[reason], reason }, { status: 429 });
     }
 
-    const { limit, remaining } = await remainingDemoBriefQuota(user.id);
-
-    if (remaining <= 0) {
-      await prisma.productEvent.create({
-        data: {
-          type: ProductEventType.AI_INSIGHT_FAILED,
-          userId: user.id,
-          conversationId: parsed.data.conversationId,
-          metadata: {
-            source: "inbox",
-            reason: "demo_cap",
-            limit,
-          },
-        },
-      });
-
-      if (savedBrief) {
-        return NextResponse.json({ insight: savedBrief, notice: DEMO_SAVED_BRIEF_MESSAGE });
-      }
-
-      return NextResponse.json(
-        { error: "Demo limit reached: the shared demo writes a few new briefs an hour. Try again later." },
-        { status: 429 },
-      );
-    }
+    demo = reserved.terms;
   }
 
   // The brief is streamed: one JSON line for each draft of the panel's fields
@@ -165,14 +148,25 @@ export async function POST(request: Request) {
           userId: user.id,
           source: "inbox",
           onDraft: (draft) => send({ draft }),
-          allowance: user.isDemo ? demoCallAllowance({ source: "inbox", userId: user.id }) : undefined,
+          demo,
         });
 
         if (result.ok) {
-          send({ insight: result.insight });
-        } else if (result.reason === "provider_failure" && briefIfProviderFails) {
+          const leftOut = demo && (await hasTextBeyondSample(conversationId, demo.sample).catch(() => false));
+
+          send({ insight: result.insight, ...(leftOut ? { notice: DEMO_SAMPLE_TEXT_MESSAGE } : {}) });
+        } else if (result.reason === "demo_daily_cap") {
+          // Another request took the day's last call while this one was being written.
+          const { reason } = result;
+
+          send(
+            savedBrief
+              ? { insight: savedBrief, notice: DEMO_SAVED_BRIEF_MESSAGES[reason] }
+              : { error: DEMO_LIMIT_MESSAGES[reason], status: statusByReason[reason], reason },
+          );
+        } else if (result.reason === "provider_failure" && savedBrief) {
           // The runner has already logged and recorded the failure.
-          send({ insight: briefIfProviderFails, notice: DEMO_PROVIDER_FAILURE_MESSAGE });
+          send({ insight: savedBrief, notice: DEMO_PROVIDER_FAILURE_MESSAGE });
         } else {
           send({ error: result.message, status: statusByReason[result.reason] });
         }
@@ -199,4 +193,5 @@ const statusByReason = {
   openai_not_configured: 503,
   provider_failure: 502,
   persist_failure: 500,
+  demo_daily_cap: 429,
 } as const;

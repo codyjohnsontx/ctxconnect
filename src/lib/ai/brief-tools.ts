@@ -1,5 +1,6 @@
 import type OpenAI from "openai";
 import { Department, type Prisma, TaskStatus } from "@/generated/prisma/client";
+import type { SampleThread } from "@/lib/ai/demo-sample";
 import { followUpForModel, redactProviderSecrets } from "@/lib/ai/ops-brief";
 import { canAccessConversation } from "@/lib/conversation-access";
 import { isUnnamedCustomer } from "@/lib/customer-identity";
@@ -93,10 +94,14 @@ class BriefToolError extends Error {
   }
 }
 
-/** The conversation's follow-ups a brief reasons from: live ones, and any due in the last month. */
-export function briefTasksQuery() {
+/**
+ * The conversation's follow-ups a brief reasons from: live ones, and any due in the last month.
+ * `onlyIds` narrows them to the ones a demo brief may read.
+ */
+export function briefTasksQuery(onlyIds?: string[]) {
   return {
     where: {
+      id: { in: onlyIds },
       OR: [
         { dueDate: { gte: new Date(Date.now() - TASK_LOOKBACK_DAYS * 24 * 60 * 60 * 1000) } },
         { status: { in: [TaskStatus.OPEN, TaskStatus.IN_PROGRESS] } },
@@ -145,7 +150,11 @@ async function authorise(conversationId: string, staffUserId: string | null) {
   return conversation;
 }
 
-type ToolScope = { conversation: Awaited<ReturnType<typeof authorise>>; dealershipName: string | null };
+type ToolScope = {
+  conversation: Awaited<ReturnType<typeof authorise>>;
+  dealershipName: string | null;
+  sample?: SampleThread;
+};
 type ToolAnswer = { rows: TracedRows; content: unknown[] };
 
 const vehiclesQuery = (customerId: string) =>
@@ -171,8 +180,8 @@ const tracedVehicle = ({
 const TOOLS: Record<string, { description: string; read: (scope: ToolScope) => Promise<ToolAnswer> }> = {
   get_follow_ups: {
     description: "The follow-ups on this conversation: title, due time, status and priority of each.",
-    async read({ conversation }) {
-      const query = briefTasksQuery();
+    async read({ conversation, sample }) {
+      const query = briefTasksQuery(sample?.taskIds);
       const tasks = await prisma.task.findMany({
         ...query,
         where: { AND: [{ conversationId: conversation.id }, query.where] },
@@ -214,7 +223,7 @@ const TOOLS: Record<string, { description: string; read: (scope: ToolScope) => P
   get_reply_templates: {
     description:
       "The dealership's approved reply wording for this department, already filled in for this customer.",
-    async read({ conversation, dealershipName }) {
+    async read({ conversation, dealershipName, sample }) {
       const [templates, vehicles] = await Promise.all([
         prisma.template.findMany({
           where: { active: true, department: { in: [conversation.department, Department.GENERAL] } },
@@ -224,8 +233,9 @@ const TOOLS: Record<string, { description: string; read: (scope: ToolScope) => P
         prisma.customerVehicle.findMany({ ...vehiclesQuery(conversation.customerId), take: 1 }),
       ]);
       const { customer, assignedUser } = conversation;
+      const customerName = sample?.customerName ?? customer.name;
       const context = {
-        customerName: isUnnamedCustomer(customer.name, customer.phone) ? null : customer.name,
+        customerName: isUnnamedCustomer(customerName, customer.phone) ? null : customerName,
         advisorName: assignedUser?.name ?? null,
         dealershipName,
         unit: vehicles[0] ? `${vehicles[0].year} ${vehicles[0].make} ${vehicles[0].model}` : null,
@@ -308,10 +318,13 @@ export function briefToolbox({
   conversationId,
   staffUserId,
   dealershipName,
+  sample,
 }: {
   conversationId: string;
   staffUserId: string | null;
   dealershipName: string | null;
+  /** On the demo, the text its tools may answer with. */
+  sample?: SampleThread;
 }): BriefToolbox {
   const trace: BriefToolTraceEntry[] = [];
 
@@ -355,7 +368,7 @@ export function briefToolbox({
         }
 
         const conversation = await authorise(conversationId, staffUserId);
-        const { rows, content } = await TOOLS[name].read({ conversation, dealershipName });
+        const { rows, content } = await TOOLS[name].read({ conversation, dealershipName, sample });
 
         settle({ outcome: "OK", returned: content.length, rows });
 

@@ -1,5 +1,7 @@
 import { ConversationStatus, MessageDirection, type Prisma } from "@/generated/prisma/client";
-import { type CallAllowance, generateAndSaveBrief } from "@/lib/ai/brief-runner";
+import { generateAndSaveBrief } from "@/lib/ai/brief-runner";
+import type { DemoLimit, reserveDemoBrief } from "@/lib/ai/demo-cap";
+import { sampleThreads } from "@/lib/ai/demo-sample";
 import { isAiOpsBriefConfigured, startBriefBudget } from "@/lib/ai/ops-brief";
 import { prisma } from "@/lib/prisma";
 
@@ -25,6 +27,8 @@ export type AmbientPassResult = {
    * did rather than looking like a run that did everything.
    */
   deferred: number;
+  /** On the demo, the limit that ended the pass before it reached them all. */
+  stoppedBy?: DemoLimit;
 };
 
 export function maxBriefsPerPass() {
@@ -121,7 +125,7 @@ export async function runAmbientBriefPass({
   userId = null,
   maxBriefs,
   scope,
-  allowance,
+  reserve,
   maxTurns,
 }: {
   userId?: string | null;
@@ -129,10 +133,10 @@ export async function runAmbientBriefPass({
   /** Restricts the pass to conversations the caller can see. The cron passes none. */
   scope?: Prisma.ConversationWhereInput;
   /**
-   * Stops the pass once no provider call is left. Asked before each brief
-   * rather than counted once, because a brief may take several calls.
+   * On the demo: asked for each brief before it starts, and a refusal ends the
+   * pass. It also keeps the pass to the demo's sample conversations.
    */
-  allowance?: CallAllowance;
+  reserve?: (conversationId: string) => ReturnType<typeof reserveDemoBrief>;
   /** Most model calls each brief may make; see generateAndSaveBrief. */
   maxTurns?: number;
 } = {}): Promise<AmbientPassResult> {
@@ -145,11 +149,34 @@ export async function runAmbientBriefPass({
     return { status: "not_configured", eligible: 0, briefed: 0, failed: 0, deferred: 0 };
   }
 
-  const { eligible, selected } = await findConversationsNeedingBrief(limit, scope);
+  const { eligible, selected } = await findConversationsNeedingBrief(
+    limit,
+    reserve ? { AND: [scope ?? {}, { id: { in: Object.keys(await sampleThreads()) } }] } : scope,
+  );
 
   let briefed = 0;
   let failed = 0;
   let reached = 0;
+  let stoppedBy: DemoLimit | undefined;
+
+  async function briefOne(conversationId: string) {
+    const reserved = await reserve?.(conversationId);
+
+    if (reserved && !reserved.ok) {
+      return { stoppedBy: reserved.reason };
+    }
+
+    const result = await generateAndSaveBrief({
+      conversationId,
+      userId,
+      source: "ambient_pass",
+      demo: reserved?.terms,
+      maxTurns,
+    });
+
+    // Another request took the day's last call part way through this brief.
+    return !result.ok && result.reason === "demo_daily_cap" ? { stoppedBy: result.reason } : result;
+  }
 
   for (const conversation of selected) {
     // Checked before the call rather than after it, because the deadline exists
@@ -163,23 +190,10 @@ export async function runAmbientBriefPass({
       break;
     }
 
-    // An allowance that cannot be read is left to the brief, which fails alone.
-    if (allowance && (await allowance.remaining().catch(() => 1)) <= 0) {
-      break;
-    }
-
-    reached += 1;
-
     // One conversation is allowed to fail for any reason, including one the
     // brief runner does not model, without costing every conversation behind it
     // in the sweep its brief. A throw counts as failed, like a provider failure.
-    const result = await generateAndSaveBrief({
-      conversationId: conversation.id,
-      userId,
-      source: "ambient_pass",
-      allowance,
-      maxTurns,
-    }).catch((error) => {
+    const result = await briefOne(conversation.id).catch((error) => {
       console.error("Ambient brief pass failed on a conversation.", {
         conversationId: conversation.id,
         error: error instanceof Error ? error.message : error,
@@ -187,6 +201,13 @@ export async function runAmbientBriefPass({
 
       return null;
     });
+
+    if (result && "stoppedBy" in result) {
+      stoppedBy = result.stoppedBy;
+      break;
+    }
+
+    reached += 1;
 
     if (result?.ok) {
       briefed += 1;
@@ -201,5 +222,6 @@ export async function runAmbientBriefPass({
     briefed,
     failed,
     deferred: Math.max(0, eligible.length - reached),
+    ...(stoppedBy ? { stoppedBy } : {}),
   };
 }

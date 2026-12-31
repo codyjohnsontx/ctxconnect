@@ -31,7 +31,8 @@ import {
   isAiOpsBriefConfigured,
   redactProviderSecrets,
 } from "./ai/ops-brief";
-import { demoAiDailyCapApplies, recordDemoAiCall, remainingDemoAiCallsToday } from "./ai/demo-cap";
+import { demoAiDailyCapApplies, takeDemoAiCall } from "./ai/demo-cap";
+import { recordSampleThreads, type SampleThreads } from "./ai/demo-sample";
 import { inboundConsentEffect } from "./consent";
 import { lockedConsentStatus, recordConsentEvent } from "./consent-ledger";
 import { demoStaleBriefCustomerPhone, demoUnbriefedCustomerSavedBrief } from "./demo-fixtures";
@@ -326,14 +327,14 @@ export function withDemoScriptPins(subject: string | null, generated: AiOpsBrief
  * On the demo's deployment each call is also filed against the demo's daily
  * allowance, and the regeneration stops where that allowance does.
  */
-async function upgradeSeededBriefsWithRealAi(prisma: PrismaClient, hasBudget: BriefBudget) {
+async function upgradeSeededBriefsWithRealAi(prisma: PrismaClient, samples: SampleThreads, hasBudget: BriefBudget) {
   if (!isAiOpsBriefConfigured() || !seedAiBriefsEnabled()) {
     return;
   }
 
   const model = getAiOpsBriefModel();
   const fallbackInsights = await prisma.conversationAiInsight.findMany({
-    where: { model: SEEDED_FALLBACK_MODEL },
+    where: { model: SEEDED_FALLBACK_MODEL, conversationId: { in: Object.keys(samples) } },
     include: {
       events: { where: { type: ProductEventType.AI_INSIGHT_GENERATED } },
       conversation: {
@@ -346,25 +347,29 @@ async function upgradeSeededBriefsWithRealAi(prisma: PrismaClient, hasBudget: Br
     },
   });
 
-  const allowance = demoAiDailyCapApplies()
-    ? (await remainingDemoAiCallsToday(prisma)).remaining
-    : Number.POSITIVE_INFINITY;
+  let allowanceSpent = false;
   let regenerated = 0;
   let attempted = 0;
 
   for (const insight of fallbackInsights) {
-    if (!hasBudget() || attempted >= allowance) {
+    if (!hasBudget()) {
       break;
     }
 
-    attempted += 1;
-
     const { conversation } = insight;
+    // Only what this seed wrote: the demo may already be open to a visitor.
+    const sample = samples[conversation.id];
 
     try {
-      if (demoAiDailyCapApplies()) {
-        await recordDemoAiCall({ source: "seed", userId: null, conversationId: conversation.id }, prisma);
+      if (
+        demoAiDailyCapApplies() &&
+        !(await takeDemoAiCall({ source: "seed", userId: null, conversationId: conversation.id }, prisma))
+      ) {
+        allowanceSpent = true;
+        break;
       }
+
+      attempted += 1;
 
       const generated = await generateAiOpsBrief({
         dealershipName,
@@ -375,18 +380,18 @@ async function upgradeSeededBriefsWithRealAi(prisma: PrismaClient, hasBudget: Br
           priority: conversation.priority,
           subject: conversation.subject,
           customer: {
-            name: conversation.customer.name,
+            name: sample.customerName,
             smsConsent: conversation.customer.smsConsent,
-            notes: conversation.customer.notes,
+            notes: sample.customerNotes,
           },
-          messages: conversation.messages.map((message) => ({
+          messages: conversation.messages.filter(({ id }) => sample.messageIds.includes(id)).map((message) => ({
             direction: message.direction,
             body: message.body,
             deliveryStatus: message.deliveryStatus,
             createdAt: message.createdAt,
             senderName: message.sender?.name ?? null,
           })),
-          tasks: conversation.tasks.map((task) => ({
+          tasks: conversation.tasks.filter(({ id }) => sample.taskIds.includes(id)).map((task) => ({
             title: task.title,
             dueDate: task.dueDate,
             status: task.status,
@@ -455,7 +460,7 @@ async function upgradeSeededBriefsWithRealAi(prisma: PrismaClient, hasBudget: Br
     `Regenerated ${regenerated} of ${fallbackInsights.length} seeded AI briefs with ${model}.${
       unattempted > 0
         ? ` ${
-            attempted >= allowance ? "The demo's daily AI allowance" : "The invocation budget"
+            allowanceSpent ? "The demo's daily AI allowance" : "The invocation budget"
           } ran out, so ${unattempted} kept their written fallback untried.`
         : ""
     }`,
@@ -827,15 +832,18 @@ export async function seedDemoData(prisma: PrismaClient, hasBudget: BriefBudget 
     },
   ];
   const seededPhones = customerData.map((entry) => entry.phone);
+  // The text this seed writes, which is all the demo's model may read.
+  const samples: SampleThreads = {};
 
   for (const entry of customerData) {
+    const customerNotes = entry.customerNotes ?? `${entry.name} is part of the ${dealershipName} demo workflow.`;
     const customer = await prisma.customer.upsert({
       where: { phone: entry.phone },
       update: {
         name: entry.name,
         email: entry.email,
         preferredContactMethod: entry.preferredContactMethod ?? PreferredContactMethod.SMS,
-        notes: entry.customerNotes ?? `${entry.name} is part of the ${dealershipName} demo workflow.`,
+        notes: customerNotes,
         timeZone: null,
       },
       create: {
@@ -843,7 +851,7 @@ export async function seedDemoData(prisma: PrismaClient, hasBudget: BriefBudget 
         phone: entry.phone,
         email: entry.email,
         preferredContactMethod: entry.preferredContactMethod ?? PreferredContactMethod.SMS,
-        notes: entry.customerNotes ?? `${entry.name} is part of the ${dealershipName} demo workflow.`,
+        notes: customerNotes,
       },
     });
 
@@ -878,6 +886,9 @@ export async function seedDemoData(prisma: PrismaClient, hasBudget: BriefBudget 
       },
     });
 
+    const sample = { customerName: entry.name, customerNotes, messageIds: [] as string[], taskIds: [] as string[] };
+    samples[conversation.id] = sample;
+
     const inbound: Array<{ id: string; body: string; createdAt: Date }> = [];
 
     for (const [index, message] of entry.messages.entries()) {
@@ -899,6 +910,8 @@ export async function seedDemoData(prisma: PrismaClient, hasBudget: BriefBudget 
         },
       });
 
+      sample.messageIds.push(created.id);
+
       if (direction === MessageDirection.INBOUND) {
         inbound.push(created);
       }
@@ -913,7 +926,7 @@ export async function seedDemoData(prisma: PrismaClient, hasBudget: BriefBudget 
       }
     }
 
-    await prisma.task.create({
+    const task = await prisma.task.create({
       data: {
         title: entry.task,
         customerId: customer.id,
@@ -925,6 +938,7 @@ export async function seedDemoData(prisma: PrismaClient, hasBudget: BriefBudget 
         status: entry.taskStatus ?? TaskStatus.OPEN,
       },
     });
+    sample.taskIds.push(task.id);
 
     await seedCustomerConsent(prisma, {
       customerId: customer.id,
@@ -1134,7 +1148,7 @@ export async function seedDemoData(prisma: PrismaClient, hasBudget: BriefBudget 
         },
       ],
     });
-    await prisma.task.create({
+    const quoteTask = await prisma.task.create({
       data: {
         title: "Send OTD quote and confirm 1:30 visit",
         description: "Created from seeded AI Ops Brief recommendation.",
@@ -1148,6 +1162,7 @@ export async function seedDemoData(prisma: PrismaClient, hasBudget: BriefBudget 
         createdAt: followUpCreatedAt,
       },
     });
+    samples[panigaleLead.id]?.taskIds.push(quoteTask.id);
   }
 
   if (tigerService) {
@@ -1176,7 +1191,7 @@ export async function seedDemoData(prisma: PrismaClient, hasBudget: BriefBudget 
         },
       ],
     });
-    await prisma.message.create({
+    const estimateNote = await prisma.message.create({
       data: {
         conversationId: tigerService.id,
         senderUserId: service.id,
@@ -1187,6 +1202,7 @@ export async function seedDemoData(prisma: PrismaClient, hasBudget: BriefBudget 
         createdAt: noteCreatedAt,
       },
     });
+    samples[tigerService.id]?.messageIds.push(estimateNote.id);
     await prisma.conversation.update({
       where: { id: tigerService.id },
       data: { lastMessageAt: noteCreatedAt },
@@ -1448,7 +1464,8 @@ export async function seedDemoData(prisma: PrismaClient, hasBudget: BriefBudget 
     });
   }
 
-  await upgradeSeededBriefsWithRealAi(prisma, hasBudget);
+  await recordSampleThreads(samples, prisma);
+  await upgradeSeededBriefsWithRealAi(prisma, samples, hasBudget);
 
   console.log(`Seeded ${dealershipName}.`);
 }

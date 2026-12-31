@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import type { Prisma } from "@/generated/prisma/client";
 import { runAmbientBriefPass } from "@/lib/ai/ambient-pass";
-import { demoAiDailyCapApplies, demoCallAllowance } from "@/lib/ai/demo-cap";
+import { demoAiDailyCapApplies, reserveDemoBrief } from "@/lib/ai/demo-cap";
 import { demoStaleBriefCustomerPhone } from "@/lib/demo-fixtures";
 
 export const maxDuration = 300;
@@ -49,7 +49,10 @@ export async function GET(request: Request) {
     const result = await runAmbientBriefPass({
       scope: scheduledSweepScope,
       ...(demoAiDailyCapApplies()
-        ? { allowance: demoCallAllowance({ source: "sweep", userId: null }), maxTurns: 1 }
+        ? {
+            reserve: (conversationId) => reserveDemoBrief({ source: "sweep", userId: null, visit: null, conversationId }),
+            maxTurns: 1,
+          }
         : {}),
     });
     return NextResponse.json({ ...result, ranAt: new Date().toISOString() });

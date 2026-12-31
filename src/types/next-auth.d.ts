@@ -7,6 +7,8 @@ declare module "next-auth" {
       role: string;
       department: string | null;
       isDemo: boolean;
+      // Names one demo sign-in; null for a real account.
+      visitId?: string | null;
       // Milliseconds, stamped when this session was minted. Null for sessions
       // that predate the claim; the resolver treats those as unverifiable.
       signedInAt: number | null;
@@ -28,6 +30,7 @@ declare module "next-auth/jwt" {
     role?: string;
     department?: string | null;
     isDemo?: boolean;
+    visitId?: string;
     signedInAt?: number;
   }
 }

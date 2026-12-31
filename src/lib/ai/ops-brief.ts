@@ -408,8 +408,9 @@ function getAiOpsBriefReasoningEffort() {
  * counts its thinking against it too, and a brief cut off by it is refused
  * whole (see parseBriefOutput). The longest brief the schema allows is about a
  * thousand tokens, so this leaves room for a low thinking level on top - and
- * only that, so it is sent only where thinking is set low. Any other model
- * thinks at its own default, which can spend more than this on its own.
+ * only that, so it is sent where thinking is set low. Any other model thinks at
+ * its own default, which can spend more than this on its own, so elsewhere it is
+ * left unlimited - except on the demo's deployment, where every call has a ceiling.
  */
 export const BRIEF_MAX_OUTPUT_TOKENS = 2_048;
 
@@ -497,7 +498,8 @@ export function briefRequest(
       },
     },
     ...(options.tools ? { tools: options.tools } : {}),
-    ...(reasoningEffort ? { reasoning_effort: reasoningEffort, max_completion_tokens: BRIEF_MAX_OUTPUT_TOKENS } : {}),
+    ...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
+    ...(reasoningEffort || process.env.DEMO_USER_EMAIL ? { max_completion_tokens: BRIEF_MAX_OUTPUT_TOKENS } : {}),
     stream: true as const,
   };
 }
